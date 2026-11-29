@@ -5,10 +5,10 @@ concurrency:
   group: salts-utils-sdk-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 env:
-  VCPKG_CACHE_VERSION: ${{ inputs.vcpkg_cache_version || vars.VCPKG_CACHE_VERSION }}
-  SALTS_BASE_VERSION: ${{ inputs.salts_base_version || vars.SALTS_BASE_VERSION }}
-  CMETA_REF: ${{ inputs.cmeta_ref || vars.CMETA_REF }}
-  CMETA_VERSION: ${{ inputs.cmeta_version || vars.CMETA_VERSION }}
+  VCPKG_CACHE_VERSION: ${{ inputs.vcpkg_cache_version || '0.1.9' }}
+  SALTS_BASE_VERSION: ${{ inputs.salts_base_version || '0.1.11' }}
+  CMETA_REF: ${{ inputs.cmeta_ref || 'abf6b803f1377c6e0354d75ef471ea3ce566a1e0' }}
+  CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.12' }}
 jobs:
   prepare:
     name: Download shared SDK inputs once

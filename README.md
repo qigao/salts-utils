@@ -99,11 +99,12 @@ checks downloaded bytes and preserves immutable installations. Changing a
 version never overwrites an old SDK. CMake does not load `.env` or download
 the dependency SDK implicitly. Existing host-tool package locks remain exact.
 
-CI uses the same named repository Actions variables and selects local shared
-actions from the chosen infrastructure checkout. SaltsBase and SaltsCore
-prepare jobs resolve once, then distribute generated locks and verified blobs
-to all matrix workers. Set the CI variables before enabling these changes;
-the selected infrastructure release must contain `resolve-release`.
+CI selects local shared actions from the chosen infrastructure checkout.
+PR and master defaults pin vcpkg-cache 0.1.9, SaltsBase 0.1.11 and the
+immutable CMeta 0.1.12 source `abf6b803f1377c6e0354d75ef471ea3ce566a1e0`.
+The existing prepare job distributes verified inputs to the full graph.
+Manual dispatch can explicitly select another matched input set. No stale
+repository variable or old SDK fallback.
 
 This keeps consumer version policy in the environment, asset digests in the
 upstream release, and generated restore locks in build inputs. Updating a
@@ -117,12 +118,15 @@ built against the same Base version. Native platform/FS/process/parser/Unicode
 facilities come from Base. CMeta, CFlow, CSTL and Plugin come from CMeta. The
 product does not depend on the old monorepo SaltsCore SDK.
 
-The current selection uses SaltsBase 0.1.8 and CMeta 0.1.8 built from
-`fc4427f0e3f23487c34f1f5d595f96e605ba0191` against that Base SDK, including
-bounded asynchronous IOCP file FLUSH. Use the existing `.github/ci/build-cmeta-sdk.ps1` source SDK entry
-with the selected Base/cache inputs; its install path becomes `CMETA_ROOT`.
-Base 0.1.8 keeps JPEG/libyuv discovery in Media's direct consumers, so Utils
-configuration no longer discovers those unrelated dependencies.
+The 0.1.11 release candidate uses SaltsBase 0.1.11 and the exact CMeta
+0.1.12 source qualified in qigao/cmeta#1363. The existing
+`.github/ci/build-cmeta-sdk.ps1` source SDK entry builds that declared source
+against the selected Base/cache inputs; its install path becomes `CMETA_ROOT`.
+This is candidate source qualification, not a fallback or a claim that
+CMeta 0.1.12 is already published. Release publication requires the actual
+upstream tag to identify the same qualified source. The production SDK must
+not use an unpublished or differently qualified dependency. JPEG/libyuv remain
+owned by Media's direct consumers, not Utils.
 
 All modules belong to the one `SaltsUtils` CMake project, whose version
 identifies the SDK package. The root owns C11, C++17, extension modes and PIC;
