@@ -1,6 +1,0 @@
-@PACKAGE_INIT@
-include(CMakeFindDependencyMacro)
-include("${CMAKE_CURRENT_LIST_DIR}/SaltsUtilsTargets.cmake")
-set(SaltsUtils_IDLC_HINT "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_BINDIR@")
-include("${CMAKE_CURRENT_LIST_DIR}/IDL.cmake")
-

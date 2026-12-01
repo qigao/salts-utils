@@ -87,9 +87,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_projection_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -163,9 +160,6 @@
           "cmeta_cmeta",
           "saltsbase_core",
           "databind_compiler_tests_projection_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -236,9 +230,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_projection_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ],
         "defines": {
           "DATABIND_NATIVE_ENABLE_CMETA": null,
@@ -369,9 +360,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_projection_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ],
         "defines": {
           "DATABIND_NATIVE_ENABLE_CMETA": null,
@@ -506,9 +494,6 @@
           "saltsbase_core",
           "databind_compiler_tests_projection_codegen"
         ],
-        "libs": [
-          "ws2_32"
-        ],
         "defines": {
           "DATABIND_NATIVE_ENABLE_CMETA": null,
           "DATABIND_NATIVE_ENABLE_DATABIND": null
@@ -581,9 +566,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_projection_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ],
         "defines": {
           "DATABIND_NATIVE_ENABLE_CMETA": null,
@@ -711,9 +693,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_projection_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ],
         "defines": {
           "DATABIND_NATIVE_ENABLE_CMETA": null,

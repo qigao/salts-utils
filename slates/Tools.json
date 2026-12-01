@@ -4,7 +4,22 @@
       "program": "cmake"
     },
     "python": {
-      "program": "python3"
+      "program": "python3",
+      "variants": [
+        {
+          "when": { "os": "windows" },
+          "program": "python"
+        }
+      ]
+    },
+    "restore-build-tools": {
+      "tool": "python",
+      "cwd": "$root",
+      "args": [
+        "$root/slates/restore-build-tools.py",
+        "${envPath:VCPKG_CACHE_REPOSITORY_ROOT}",
+        "${host:rid}"
+      ]
     },
     "re2c": {
       "program": "${envPath:SLATE_RE2C_ROOT}/tools/${host:rid}/bin/re2c${host:exe}"

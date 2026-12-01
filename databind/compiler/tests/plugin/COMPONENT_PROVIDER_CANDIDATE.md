@@ -91,7 +91,7 @@ These source-built results do not qualify a published SDK.
 
 Provider metadata and runtime contracts come from `CMeta.Native`; the C11
 runtime utilities come from `SaltsCore.Native`. This repository validates the
-provider behavior in its normal CTest graph and does not maintain a separate
+provider behavior in its normal Slate test graph and does not maintain a separate
 published-SDK consumer gate.
 
 **DRAFT / DO NOT MERGE / DO NOT PUBLISH** until the immutable published-SDK
