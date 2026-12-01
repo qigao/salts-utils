@@ -25,6 +25,7 @@ typedef struct DataBindMessageFieldPlan {
   char *name;
   char *default_value;
   const cmeta_data_desc *data;
+  DataBindNativePlan *native_plan;
   size_t native_offset;
 
   int optional;
@@ -299,6 +300,27 @@ static DataBindStatus message_compile_default_token(
     DataBindMessagePlanDiagnostic *diagnostic);
 
 enum { DATA_BIND_MESSAGE_PLAN_NATIVE_GRAPH_MAX_DEPTH = 32u };
+
+/* The logical matcher uses zero-based depth. Native admission includes
+ * the field root and uses a one-based depth. Bound descriptor expansion
+ * by the existing MessagePlan field-capacity policy. */
+static DataBindStatus message_compile_native_field(
+    DataBindMessageFieldPlan *field, DataBindMessagePlanDiagnostic *diagnostic) {
+  const cmeta_data_desc *ancestors[DATA_BIND_MESSAGE_PLAN_NATIVE_GRAPH_MAX_DEPTH + 1u];
+  DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
+  DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
+  DataBindStatus status;
+  options.workspace = ancestors;
+  options.workspace_bytes = sizeof(ancestors);
+  options.max_depth = sizeof(ancestors) / sizeof(ancestors[0]);
+  options.max_items = DATA_BIND_MESSAGE_PLAN_MAX_PREPARED_FIELDS;
+  status = data_bind_native_plan_compile(
+      &options, field->data, &field->native_plan, &native);
+  if (status != DATA_BIND_OK)
+    return message_fail(diagnostic, status, field->name, "%s",
+                        native.error.message);
+  return DATA_BIND_OK;
+}
 
 static int message_schema_record_matches_native(
     DataBind *codec, const char *type_name,
@@ -842,9 +864,10 @@ static DataBindStatus message_compile_fields(
     }
 
     {
-      DataBindStatus default_status =
-          message_compile_default_token(field, diagnostic);
-      if (default_status != DATA_BIND_OK) return default_status;
+      DataBindStatus status = message_compile_native_field(field, diagnostic);
+      if (status != DATA_BIND_OK) return status;
+      status = message_compile_default_token(field, diagnostic);
+      if (status != DATA_BIND_OK) return status;
     }
   }
 
@@ -1147,6 +1170,7 @@ void data_bind_message_plan_free(DataBindMessagePlan *plan) {
   for (i = 0u; i < plan->field_count; ++i) {
     free(plan->fields[i].name);
     free(plan->fields[i].default_value);
+    data_bind_native_plan_free(plan->fields[i].native_plan);
   }
   free(plan->fields);
   data_bind_validation_plan_free(plan->validation);
@@ -1669,8 +1693,8 @@ static DataBindStatus message_decode_value(
         "Whole-message native item budget is exhausted");
 
   field_destination = destination + field->native_offset;
-  status = data_bind_native_decode_usage(
-      &field_options, field->data, reader,
+  status = data_bind_native_plan_decode_usage(
+      field->native_plan, &field_options, reader,
       field_destination, field->data->storage_type->size,
       &field_usage, &native);
   if (status != DATA_BIND_OK)

@@ -76,12 +76,13 @@ typedef struct DataBindMessagePlanDiagnostic {
  * Compile one canonical DataBind record against one exact generated native
  * binding.
  *
- * The plan owns DataBind presence/null/default/constraint facts and a compiled
- * ValidationPlan. It copies the native binding record and borrows its immutable
+ * The plan owns DataBind presence/null/default/constraint facts, compiled
+ * native field admission plans and a compiled ValidationPlan. It copies the native binding record and borrows its immutable
  * CMeta/state metadata. It owns no FunctionDesc, Service operation, format or transport.
  *
  * Native validation executes the compiled ValidationPlan directly. Admitted
- * nested Struct/list/set/map bindings traverse canonical CMeta field and borrow
+ * field decoding uses cached native descriptor/workspace admission; nested
+ * Struct/list/set/map bindings traverse canonical CMeta field and borrow
  * providers; no runtime schema/reflection lookup or dynamic value tree is used.
  */
 DATA_BIND_API DataBindStatus data_bind_message_plan_compile(

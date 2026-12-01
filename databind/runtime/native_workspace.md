@@ -19,7 +19,14 @@ A caller allocates the probe, measures, frees the probe, and allocates the exact
 private workspace with the reported alignment. One-shot lifecycle/decode calls still
 validate the graph; measurement alone is not cached admission. An immutable
 `DataBindNativePlan` instead retains measured descriptor requirements and
-checks runtime budgets without repeating descriptor admission. Allocation
+checks runtime budgets without repeating descriptor admission. Compiled plans
+retain execution requirements only: traversal/lifecycle workspace bytes are
+zero, and the decode requirement is aligned root staging plus peak recursive
+scratch. Unaligned bases are admitted by the actual checked arena layout.
+MessagePlan compiles each native field with its existing logical depth and
+field-capacity policy, then executes those plans with the caller's remaining
+whole-message item and owned-byte budgets. Root lifecycle and provider-backed
+object execution remain separate follow-up work. Allocation
 failure remains OOM, and callers can complete all preparation before opening a
 native cursor. Descriptor lifetime and immutability remain caller obligations.
 

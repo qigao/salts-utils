@@ -113,8 +113,11 @@ DATA_BIND_API DataBindStatus data_bind_native_measure(
 /**
  * Compile one immutable native admission plan from a canonical CMeta graph.
  *
- * Compilation performs the same graph admission and workspace measurement as
- * data_bind_native_measure(). The plan borrows shape and every descriptor,
+ * Compilation performs the same graph admission as data_bind_native_measure().
+ * The retained requirements describe admitted execution: traversal_bytes and
+ * lifecycle_bytes are zero; decode_bytes includes aligned staging and recursive
+ * scratch only. A caller may provide an unaligned workspace with sufficient
+ * padding (at most workspace_alignment - 1 bytes). The plan borrows shape and every descriptor,
  * type and provider reachable from it; those objects must remain immutable and
  * live until data_bind_native_plan_free().
  *
@@ -137,7 +140,7 @@ DATA_BIND_API void data_bind_native_plan_free(DataBindNativePlan *plan);
 DATA_BIND_API const cmeta_data_desc *
 data_bind_native_plan_data(const DataBindNativePlan *plan);
 
-/** Borrowed immutable measured requirements retained by the plan. */
+/** Borrowed immutable measured execution requirements retained by the plan. */
 DATA_BIND_API const DataBindNativeRequirements *
 data_bind_native_plan_requirements(const DataBindNativePlan *plan);
 
