@@ -156,7 +156,7 @@
       "hostArch": "x64",
       "cc": "gcc",
       "cxx": "g++",
-      "ar": "gcc-ar",
+      "ar": "llvm-ar",
       "ld": "g++"
     },
     "clang-linux-x64": {
@@ -174,7 +174,7 @@
       "hostArch": "x64",
       "cc": "clang",
       "cxx": "clang++",
-      "ar": "ar",
+      "ar": "llvm-ar",
       "ld": "clang++"
     },
     "ndk-x64": {
@@ -195,7 +195,7 @@
       "hostArch": "arm64",
       "cc": "gcc",
       "cxx": "g++",
-      "ar": "gcc-ar",
+      "ar": "llvm-ar",
       "ld": "g++"
     },
     "clang-linux-arm64": {
@@ -213,7 +213,7 @@
       "hostArch": "arm64",
       "cc": "clang",
       "cxx": "clang++",
-      "ar": "ar",
+      "ar": "llvm-ar",
       "ld": "clang++"
     },
     "ndk-arm64": {

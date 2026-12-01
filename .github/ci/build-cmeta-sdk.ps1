@@ -1,27 +1,27 @@
-param([string]$Preset)
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+
 if ($env:CMETA_REF -cnotmatch '^[0-9a-f]{40}$') { throw 'CMETA_REF must select an immutable commit' }
-$root = [IO.Path]::GetFullPath('build/upstream/cmeta')
+$root = (Resolve-Path -LiteralPath 'build/upstream/cmeta').Path
 $actual = git -C $root rev-parse HEAD
-if ($LASTEXITCODE -ne 0 -or $actual -cne $env:CMETA_REF) { throw 'Unexpected CMeta SDK source' }
-$prefix = "$root/build/$Preset/stage"
-Push-Location $root
-try {
-  if ($IsWindows) {
-    & ./cmake/WithVs.cmd cmake --preset $Preset -DBUILD_TESTS=OFF "-DCMAKE_INSTALL_PREFIX=$prefix"
-  } else {
-    cmake --preset $Preset -DBUILD_TESTS=OFF "-DCMAKE_INSTALL_PREFIX=$prefix"
-  }
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  if ($IsWindows) { & ./cmake/WithVs.cmd cmake --build --preset $Preset }
-  else { cmake --build --preset $Preset }
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  cmake --install "build/$Preset"
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-} finally { Pop-Location }
-$version = Select-String -LiteralPath "$prefix/lib/cmake/CMeta/CMetaConfigVersion.cmake" `
-  -Pattern '^set\(PACKAGE_VERSION "([^"]+)"\)$'
-if ($version.Matches.Groups[1].Value -cne $env:CMETA_VERSION) {
+if ($actual -cne $env:CMETA_REF) { throw "CMeta source is $actual, expected $env:CMETA_REF" }
+
+# Inherit the upstream matrix's compiler and sanitizer settings for the CI SDK.
+$manifestPath = Join-Path $root 'slate.json'
+$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+if ($manifest.version -cne $env:CMETA_VERSION) {
+  throw "CMeta source version is $($manifest.version), expected $env:CMETA_VERSION"
+}
+$manifest.presets['salts-utils-sdk'] = @{ inherits = $env:CI_PRESET; tests = $false }
+$manifest | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+
+$output = [IO.Path]::GetFullPath("build/$env:SDK_PROFILE/cmeta")
+$prefix = "$output/stage"
+slate install --root $root --preset salts-utils-sdk --platform $env:SLATE_PLATFORM `
+  --compiler $env:SLATE_COMPILER --build-dir "$output/slate" --components runtime,dev --prefix $prefix
+
+$package = Get-Content -LiteralPath "$prefix/share/slate/cmeta_cmeta/pkg.json" -Raw | ConvertFrom-Json
+if ($package.version -cne $env:CMETA_VERSION) {
   throw "Installed CMeta package version differs from CMETA_VERSION=$env:CMETA_VERSION"
 }
 "CMETA_ROOT=$($prefix.Replace('\', '/'))" >> $env:GITHUB_ENV

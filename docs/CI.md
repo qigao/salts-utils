@@ -10,26 +10,30 @@ lanes also run the formal Slate test suite. [Root workflow](../.github/workflows
   release descriptors resolved by the shared `resolve-release`/`locked` CLI.
 - `SALTS_BASE_VERSION` selects a published stable Base manifest and SDKs. The
   release API digest, manifest size/hash and producer qualification must agree.
-- `CMETA_REF` selects the immutable CMeta source commit. The source SDK uses
-  CMeta's own CMake product preset with `BUILD_TESTS=OFF` against the selected
-  Base SDK. The installed version must match `CMETA_VERSION`.
+- `CMETA_REF` selects the immutable CMeta source commit. The SDK build adds a
+  preset to the CI checkout that inherits CMeta's qualification preset with
+  tests disabled. This preserves the target compiler settings and TSan
+  instrumentation without requiring CNet, which CMeta uses in its own tests.
+  The installed version must match `CMETA_VERSION`.
 - `SLATE_VERSION` selects the Slate CLI release. Preparation downloads the
   release archives and verifies `SHA256SUMS`. Each lane installs its host CLI.
 - The cache release supplies the original re2c and Lemon NuGet archives named
   by `cmake/*.lock.json`. `slate exec restore-build-tools` uses the shared
   restore helper to verify package identities and the host tools' companion files.
 
-The preparation job invokes CMeta's exact-ref SDK input entry point, passing
-this repository's release descriptors. It downloads once and distributes the
-same verified blobs, generated locks and infrastructure snapshot. The product
-build reads the restored roots from the process environment.
+The preparation job invokes CMeta's exact-ref SDK input entry point. It uses
+the dependency descriptors and matrix in the pinned CMeta checkout. It
+downloads once and distributes the same verified blobs, generated locks and
+infrastructure snapshot. The product build reads the restored roots from the
+process environment.
 
 ## Matrix and host tools
 
 The twelve shared profiles cover Windows x64 and ARM64 with MSVC and
 LLVM-MinGW, Linux x64 and ARM64 with Clang and GCC, Linux x64 Clang TSan,
-macOS ARM64, and Android ARM64 and x64. The CI script derives the Slate
-platform and compiler from the selected profile. [SDK build script](../.github/ci/build-utils-sdk.ps1)
+macOS ARM64, and Android ARM64 and x64. Both SDK builds use the matrix's Slate
+platform and compiler. The SaltsUtils build uses its `tests-msvc` preset on
+both MSVC architectures. [SDK build script](../.github/ci/build-utils-sdk.ps1)
 
 Android builds use the host re2c and Lemon executables for grammar generation.
 They install Android binaries and check 16 KiB ELF load alignment. Native
