@@ -485,7 +485,7 @@ spec("data_bind dynamic CSTL storage") {
                              NULL, &source, &error),
                   DATA_BIND_OK);
     if (source != NULL)
-      check_equal(data_bind_object_serialize_json(codec, source, &json,
+      check_equal(data_bind_object_serialize_text(codec, source, DATA_BIND_FORMAT_JSON, &json,
                                                   &json_len, &error),
                   DATA_BIND_OK);
     check_not_null(json);
@@ -647,7 +647,7 @@ spec("data_bind dynamic CSTL storage") {
                   DATA_BIND_OK);
     check_not_null(source);
     if (source != NULL)
-      check_equal(data_bind_object_serialize_json(codec, source, &serialized,
+      check_equal(data_bind_object_serialize_text(codec, source, DATA_BIND_FORMAT_JSON, &serialized,
                                                   &serialized_len, &error),
                   DATA_BIND_OK);
     check_not_null(serialized);
