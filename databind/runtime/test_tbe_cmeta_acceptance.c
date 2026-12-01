@@ -616,7 +616,14 @@ suite("real generated and runtime CMeta acceptance") {
     check_equal(data_bind_object_from(left, "Value", DATA_BIND_FORMAT_JSON, alias_json, sizeof(alias_json) - 1u,
                              NULL, &object, &error), DATA_BIND_OK);
     if (object) {
-      check_equal(data_bind_value_as_int(data_bind_value_get(data_bind_object_value(object), "count")), 7);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_object_value(object), "count"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 7);
+        }
+      }
       data_bind_object_free(object);
     }
     {

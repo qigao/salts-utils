@@ -4,6 +4,7 @@
  */
 
 #include "data_bind.h"
+#include "data_bind_temporal_adapter.h"
 #include "tinytest.h"
 #include <stddef.h>
 #include <stdio.h>
@@ -53,7 +54,10 @@ static DataBindRecordAction collect_record(void *user_data, const DataBindValue 
       state->count >= sizeof(state->ids) / sizeof(state->ids[0])) {
     return DATA_BIND_RECORD_ERROR;
   }
-  state->ids[state->count++] = data_bind_value_as_int(id);
+  int32_t id_value;
+  if (data_bind_value_get_int32(id, &id_value) != DATA_BIND_OK)
+    return DATA_BIND_RECORD_ERROR;
+  state->ids[state->count++] = id_value;
   if (state->fail) return DATA_BIND_RECORD_ERROR;
   if (state->cancel) return DATA_BIND_RECORD_CANCEL;
   if (state->stop_after != 0 && state->count >= state->stop_after) {
@@ -145,7 +149,14 @@ spec("data_bind public API") {
       check_equal(data_bind_value_get_int32(data_bind_value_get(from_json, "id"), &id),
                    DATA_BIND_OK);
       check_equal(id, 7);
-      check_equal(data_bind_value_as_int(data_bind_value_get(from_json, "side")), 1);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(from_json, "side"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 1);
+        }
+      }
       check(data_bind_value_kind(data_bind_value_get(from_json, "active")) == DATA_BIND_VALUE_BOOL);
       check_equal(data_bind_value_get_bool(data_bind_value_get(from_json, "active"), &active),
                    DATA_BIND_OK);
@@ -155,11 +166,39 @@ spec("data_bind public API") {
                    DATA_BIND_OK);
       check_equal(symbol_len, 4);
       check_equal(symbol, "ABCD");
-      check_equal(data_bind_value_as_int(data_bind_value_get(from_xml, "id")), 8);
-      check_equal(data_bind_value_as_int(data_bind_value_get(from_xml, "side")), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(from_xml, "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 8);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(from_xml, "side"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
       check(data_bind_value_kind(data_bind_value_get(from_xml, "active")) == DATA_BIND_VALUE_BOOL);
-      check_equal(data_bind_value_as_bool(data_bind_value_get(from_xml, "active")), 0);
-      check_equal(data_bind_value_as_string(data_bind_value_get(from_xml, "symbol")), "WXYZ");
+      {
+        int actual = 0;
+        DataBindStatus read_status = data_bind_value_get_bool(data_bind_value_get(from_xml, "active"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 0);
+        }
+      }
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(from_xml, "symbol"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "WXYZ");
+        }
+      }
 
       data_bind_value_free(from_json);
       data_bind_value_free(from_xml);
@@ -183,7 +222,14 @@ spec("data_bind public API") {
       status = data_bind_parse_json(codec, "Order", json, strlen(json), &order, &err);
       check_equal(status, DATA_BIND_OK);
       check_not_null(order);
-      check_equal(data_bind_value_as_int(data_bind_value_get(order, "id")), 9);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(order, "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 9);
+        }
+      }
       data_bind_value_free(order);
       order = NULL;
 
@@ -284,9 +330,30 @@ spec("data_bind public API") {
         status = data_bind_stream_finish(stream);
         check_equal(status, DATA_BIND_OK);
         check_not_null(value);
-        check_equal(data_bind_value_as_int(data_bind_value_get(value, "id")), 1);
-        check_equal(data_bind_value_as_int(data_bind_value_get(value, "side")), 1);
-        check_equal(data_bind_value_as_string(data_bind_value_get(value, "symbol")), "ABCD");
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(value, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 1);
+          }
+        }
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(value, "side"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 1);
+          }
+        }
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(value, "symbol"), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, "ABCD");
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -309,7 +376,14 @@ spec("data_bind public API") {
         status = data_bind_stream_finish(stream);
         check_equal(status, DATA_BIND_OK);
         check_not_null(value);
-        check_equal(data_bind_value_as_int(data_bind_value_get(value, "id")), 3);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(value, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 3);
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -339,8 +413,22 @@ spec("data_bind public API") {
         check_equal(out_len, 2);
         item0 = data_bind_value_at(value, 0);
         item1 = data_bind_value_at(value, 1);
-        check_equal(data_bind_value_as_int(data_bind_value_get(item0, "id")), 3);
-        check_equal(data_bind_value_as_int(data_bind_value_get(item1, "id")), 4);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(item0, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 3);
+          }
+        }
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(item1, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 4);
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -368,12 +456,22 @@ spec("data_bind public API") {
         check_equal(data_bind_stream_finish(stream), DATA_BIND_OK);
         check_not_null(value);
         check_equal(data_bind_value_count(value), 2);
-        check_equal(data_bind_value_as_int(
-                         data_bind_value_get(data_bind_value_at(value, 0), "id")),
-                     7);
-        check_equal(data_bind_value_as_int(
-                         data_bind_value_get(data_bind_value_at(value, 1), "id")),
-                     8);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_value_at(value, 0), "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 7);
+          }
+        }
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_value_at(value, 1), "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 8);
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -396,7 +494,14 @@ spec("data_bind public API") {
         check_equal(data_bind_stream_feed(stream, nested, strlen(nested)), DATA_BIND_OK);
         check_equal(data_bind_stream_finish(stream), DATA_BIND_OK);
         check_not_null(value);
-        check_equal(data_bind_value_as_int(data_bind_value_get(value, "id")), 10);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(value, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 10);
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -420,9 +525,14 @@ spec("data_bind public API") {
         check_equal(data_bind_stream_finish(stream), DATA_BIND_OK);
         check_not_null(value);
         check_equal(data_bind_value_count(value), 1);
-        check_equal(data_bind_value_as_int(
-                         data_bind_value_get(data_bind_value_at(value, 0), "id")),
-                     12);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_value_at(value, 0), "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 12);
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -458,8 +568,22 @@ spec("data_bind public API") {
         check_equal(data_bind_value_count(value), 2);
         item0 = data_bind_value_at(value, 0);
         item1 = data_bind_value_at(value, 1);
-        check_equal(data_bind_value_as_int(data_bind_value_get(item0, "id")), 5);
-        check_equal(data_bind_value_as_string(data_bind_value_get(item1, "symbol")), "BBB");
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(item0, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 5);
+          }
+        }
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(item1, "symbol"), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, "BBB");
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -514,8 +638,22 @@ spec("data_bind public API") {
         out_len = data_bind_value_count(value);
         check_equal(out_len, 1);
         item0 = data_bind_value_at(value, 0);
-        check_equal(data_bind_value_as_int(data_bind_value_get(item0, "id")), 11);
-        check_equal(data_bind_value_as_string(data_bind_value_get(item0, "symbol")), "W,XYZ");
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(item0, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 11);
+          }
+        }
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(item0, "symbol"), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, "W,XYZ");
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -543,8 +681,22 @@ spec("data_bind public API") {
         check_not_null(value);
         check_equal(data_bind_value_count(value), 1);
         item0 = data_bind_value_at(value, 0);
-        check_equal(data_bind_value_as_int(data_bind_value_get(item0, "id")), 12);
-        check_equal(data_bind_value_as_string(data_bind_value_get(item0, "symbol")), "W\"XYZ");
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(item0, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 12);
+          }
+        }
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(item0, "symbol"), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, "W\"XYZ");
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -903,19 +1055,62 @@ spec("data_bind public API") {
         copy_entry = data_bind_value_map_entry_at(data_bind_value_get(copy, "attrs"), 0u);
         check_true(copy_header != source_header);
         check_true(copy_entry.key != source_entry.key);
-        check_true(data_bind_value_as_string(data_bind_value_get(copy, "symbol")) !=
-                   data_bind_value_as_string(data_bind_value_get(source, "symbol")));
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(copy, "symbol"), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          const char *actual2 = NULL;
+          DataBindStatus read_status2 = data_bind_value_get_string(data_bind_value_get(source, "symbol"), &actual2, NULL);
+          check_equal(read_status2, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK && read_status2 == DATA_BIND_OK) {
+            check_true(actual != actual2);
+          }
+        }
         data_bind_value_free(source);
         source = NULL;
 
-        check_equal(data_bind_value_as_int(data_bind_value_get(copy_header, "seq")), 7);
-        check_equal(data_bind_value_as_int64(data_bind_value_get(copy_header, "ts")), 99);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(copy_header, "seq"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 7);
+          }
+        }
+        {
+          int64_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int64(data_bind_value_get(copy_header, "ts"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 99);
+          }
+        }
         check_equal(data_bind_value_count(data_bind_value_get(copy, "values")), 2u);
-        check_equal(
-            data_bind_value_as_int(data_bind_value_at(data_bind_value_get(copy, "values"), 1u)), 4);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(data_bind_value_get(copy, "values"), 1u), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal( actual, 4);
+          }
+        }
         check_equal(copy_entry.key, "x");
-        check_equal(data_bind_value_as_int(copy_entry.value), 30);
-        check_equal(data_bind_value_as_string(data_bind_value_get(copy, "symbol")), "ABCD");
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(copy_entry.value, &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 30);
+          }
+        }
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(copy, "symbol"), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, "ABCD");
+          }
+        }
       }
       data_bind_value_free(source);
       data_bind_value_free(copy);
@@ -949,9 +1144,14 @@ spec("data_bind public API") {
     }
     if (object) {
       check_equal(data_bind_object_type_name(object), "Payload");
-      check_equal(
-          data_bind_value_as_int64(data_bind_value_get(data_bind_object_value(object), "id")),
-          INT64_C(9007199254740993));
+      {
+        int64_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int64(data_bind_value_get(data_bind_object_value(object), "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal( actual, INT64_C(9007199254740993));
+        }
+      }
       check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_JSON, &serialized, &serialized_len,
                                                    &err),
                    DATA_BIND_OK);
@@ -970,9 +1170,14 @@ spec("data_bind public API") {
                    DATA_BIND_OK);
       check_not_null(yaml_roundtrip);
       if (yaml_roundtrip) {
-        check_equal(data_bind_value_as_int64(
-                          data_bind_value_get(data_bind_object_value(yaml_roundtrip), "id")),
-                      INT64_C(9007199254740993));
+        {
+          int64_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int64(data_bind_value_get(data_bind_object_value(yaml_roundtrip), "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, INT64_C(9007199254740993));
+          }
+        }
       }
       data_bind_object_free(yaml_roundtrip);
       data_bind_serialized_free(yaml);
@@ -1070,47 +1275,102 @@ spec("data_bind public API") {
       check_equal(data_bind_value_get_uint64(data_bind_value_get(root, "id"), &unsigned_value),
                    DATA_BIND_OK);
       check(unsigned_value == UINT64_MAX);
-      check_true(data_bind_value_as_bool(data_bind_value_get(root, "active")));
-      check_within(data_bind_value_as_double(data_bind_value_get(root, "ratio")), 1.25, 0.0);
-      check_equal(data_bind_value_as_uuid_string(data_bind_value_get(root, "uid"), text,
+      {
+        int actual = 0;
+        DataBindStatus read_status = data_bind_value_get_bool(data_bind_value_get(root, "active"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_true(actual);
+        }
+      }
+      {
+        double actual = 0.0;
+        DataBindStatus read_status = data_bind_value_get_double(data_bind_value_get(root, "ratio"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_within(actual, 1.25, 0.0);
+        }
+      }
+      check_equal(data_bind_value_format_uuid(data_bind_value_get(root, "uid"), text,
                                                   sizeof(text)),
                    "01890f3e-5c5a-7cc2-9f2b-8b7f47f0c001");
-      check_equal(data_bind_value_as_datetime_string(data_bind_value_get(root, "created"), text,
+      check_equal(data_bind_value_format_datetime(data_bind_value_get(root, "created"), text,
                                                       sizeof(text)),
                    "Sat, 04 Mar 2006 13:27:54 GMT");
-      check_equal(data_bind_value_as_date_string(data_bind_value_get(root, "day"), text,
+      check_equal(data_bind_value_format_date(data_bind_value_get(root, "day"), text,
                                                   sizeof(text)),
                    "2026-07-15");
-      check_equal(data_bind_value_as_time_string(data_bind_value_get(root, "at"), text,
+      check_equal(data_bind_value_format_time(data_bind_value_get(root, "at"), text,
                                                   sizeof(text)),
                    "09:30:05.123");
-      check_equal((int)data_bind_value_as_duration_milliseconds(
-                       data_bind_value_get(root, "span")),
-                   3723000);
-      check_equal(data_bind_value_as_decimal_string(data_bind_value_get(root, "price"), text,
+      {
+        int64_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_duration_milliseconds(data_bind_value_get(root, "span"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 3723000);
+        }
+      }
+      check_equal(data_bind_value_format_decimal(data_bind_value_get(root, "price"), text,
                                                      sizeof(text)),
                    "12.34");
-      check_equal(data_bind_value_as_bigint_string(data_bind_value_get(root, "total")),
-                   "123456789012345678901234567890");
-      check_equal(data_bind_value_as_money_string(data_bind_value_get(root, "cost"), text,
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_bigint(data_bind_value_get(root, "total"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "123456789012345678901234567890");
+        }
+      }
+      check_equal(data_bind_value_format_money(data_bind_value_get(root, "cost"), text,
                                                    sizeof(text)),
                    "USD 12.34");
-      check_equal(data_bind_value_as_string(data_bind_value_get(root, "note")), "A,\"B\"\nC");
-      check_equal(data_bind_value_as_bytes(data_bind_value_get(root, "raw"), &bytes_len), "Az",
-                   2u);
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(root, "note"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "A,\"B\"\nC");
+        }
+      }
+      {
+        const uint8_t *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_bytes(data_bind_value_get(root, "raw"), &actual, &bytes_len);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "Az", 2u);
+        }
+      }
       check_equal(bytes_len, 2u);
-      check_equal(data_bind_value_as_int(
-                       data_bind_value_get(data_bind_value_get(root, "meta"), "seq")),
-                   7);
-      check_equal(data_bind_value_as_int(data_bind_value_at(data_bind_value_get(root, "fixed"),
-                                                              1u)),
-                   32767);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_value_get(root, "meta"), "seq"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 7);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(data_bind_value_get(root, "fixed"), 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 32767);
+        }
+      }
       check_equal(data_bind_value_get_uint64(
                        data_bind_value_at(data_bind_value_get(root, "values"), 1u),
                        &unsigned_value),
                    DATA_BIND_OK);
       check(unsigned_value == UINT32_MAX);
-      check_equal(data_bind_value_as_int(data_bind_value_get(root, "side")), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(root, "side"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
       check_equal(data_bind_value_count(data_bind_value_get(root, "tags")), 2u);
       entry = data_bind_value_map_entry_at(data_bind_value_get(root, "attrs"), 0u);
       check_equal(entry.key, "min_value");
@@ -1215,17 +1475,27 @@ spec("data_bind public API") {
       check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_YAML, yaml, strlen(yaml),
                              NULL, &object, &err),
                    DATA_BIND_OK);
-      check_equal(
-          data_bind_value_as_string(data_bind_value_get(data_bind_object_value(object), "name")),
-          "yaml");
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(data_bind_object_value(object), "name"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal( actual, "yaml");
+        }
+      }
       check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_YAML, &serialized, NULL, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_YAML, serialized, strlen(serialized),
                              NULL, &roundtrip, &err),
                    DATA_BIND_OK);
-      check_equal(
-          data_bind_value_as_string(data_bind_value_get(data_bind_object_value(roundtrip), "name")),
-          "yaml");
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(data_bind_object_value(roundtrip), "name"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal( actual, "yaml");
+        }
+      }
       data_bind_serialized_free(serialized);
       data_bind_object_free(roundtrip);
       data_bind_object_free(object);
@@ -1235,17 +1505,27 @@ spec("data_bind public API") {
       check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_XML, xml, strlen(xml),
                              NULL, &object, &err),
                    DATA_BIND_OK);
-      check_equal(
-          data_bind_value_as_string(data_bind_value_get(data_bind_object_value(object), "name")),
-          "xml");
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(data_bind_object_value(object), "name"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal( actual, "xml");
+        }
+      }
       check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_XML, &serialized, NULL, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_XML, serialized, strlen(serialized),
                              NULL, &roundtrip, &err),
                    DATA_BIND_OK);
-      check_equal(
-          data_bind_value_as_string(data_bind_value_get(data_bind_object_value(roundtrip), "name")),
-          "xml");
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(data_bind_object_value(roundtrip), "name"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal( actual, "xml");
+        }
+      }
       data_bind_serialized_free(serialized);
       data_bind_object_free(roundtrip);
       data_bind_object_free(object);
@@ -1329,8 +1609,14 @@ spec("data_bind public API") {
                    DATA_BIND_OK);
       check_equal(data_bind_object_clone(object, &copy), DATA_BIND_OK);
       check_true(data_bind_object_value(object) != data_bind_object_value(copy));
-      check_equal(data_bind_value_as_int(data_bind_value_get(data_bind_object_value(copy), "id")),
-                   5);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_object_value(copy), "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 5);
+        }
+      }
       data_bind_object_free(copy);
       data_bind_object_free(object);
       object = NULL;
@@ -1339,9 +1625,14 @@ spec("data_bind public API") {
       check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_CSV, csv, strlen(csv),
                              &(DataBindObjectOptions){sizeof(DataBindObjectOptions), 0u, 0}, &object, &err),
                    DATA_BIND_OK);
-      check_equal(
-          data_bind_value_as_string(data_bind_value_get(data_bind_object_value(object), "name")),
-          "csv");
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(data_bind_object_value(object), "name"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal( actual, "csv");
+        }
+      }
       data_bind_object_free(object);
       data_bind_free(codec);
     }
@@ -1374,10 +1665,38 @@ spec("data_bind public API") {
       if (roundtrip) {
         const DataBindValue *value = data_bind_object_value(roundtrip);
         check(data_bind_value_kind(data_bind_value_get(value, "id")) == DATA_BIND_VALUE_INT);
-        check_equal(data_bind_value_as_int(data_bind_value_get(value, "id")), 7);
-        check_equal(data_bind_value_as_int(data_bind_value_get(value, "side")), 1);
-        check_equal(data_bind_value_as_bool(data_bind_value_get(value, "active")), 1);
-        check_equal(data_bind_value_as_string(data_bind_value_get(value, "symbol")), "ABCD");
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(value, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 7);
+          }
+        }
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(value, "side"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 1);
+          }
+        }
+        {
+          int actual = 0;
+          DataBindStatus read_status = data_bind_value_get_bool(data_bind_value_get(value, "active"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 1);
+          }
+        }
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(value, "symbol"), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, "ABCD");
+          }
+        }
       }
       data_bind_binary_free(wire);
       data_bind_object_free(roundtrip);
@@ -1514,13 +1833,40 @@ spec("data_bind public API") {
       large_ids = data_bind_value_get(root, "large_ids");
       large_attrs = data_bind_value_get(root, "large_attrs");
       check_equal(data_bind_value_count(data_bind_value_get(root, "fixed")), 2u);
-      check(data_bind_value_as_int64(data_bind_value_at(data_bind_value_get(root, "fixed"), 1u)) ==
-            INT64_C(4294967295));
-      check(data_bind_value_as_int64(data_bind_value_at(values, 2u)) == INT64_C(4294967295));
-      check(data_bind_value_as_int64(data_bind_value_at(ids, 1u)) == INT64_C(4294967295));
+      {
+        int64_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int64(data_bind_value_at(data_bind_value_get(root, "fixed"), 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check(actual == INT64_C(4294967295));
+        }
+      }
+      {
+        int64_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int64(data_bind_value_at(values, 2u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check(actual == INT64_C(4294967295));
+        }
+      }
+      {
+        int64_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int64(data_bind_value_at(ids, 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check(actual == INT64_C(4294967295));
+        }
+      }
       entry = data_bind_value_map_entry_at(attrs, 0u);
       check_equal(entry.key, "max");
-      check(data_bind_value_as_int64(entry.value) == INT64_C(4294967295));
+      {
+        int64_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int64(entry.value, &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check(actual == INT64_C(4294967295));
+        }
+      }
       check_equal(data_bind_value_get_uint64(data_bind_value_at(large_ids, 1u), &exact),
                    DATA_BIND_OK);
       check(exact == UINT64_MAX);
@@ -1528,7 +1874,14 @@ spec("data_bind public API") {
       check_equal(entry.key, "max");
       check_equal(data_bind_value_get_uint64(entry.value, &exact), DATA_BIND_OK);
       check(exact == UINT64_MAX);
-      check_equal(data_bind_value_as_bytes(data_bind_value_get(root, "raw"), &raw_len), "Az", 2u);
+      {
+        const uint8_t *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_bytes(data_bind_value_get(root, "raw"), &actual, &raw_len);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "Az", 2u);
+        }
+      }
       check_equal(raw_len, 2u);
       data_bind_binary_free(wire);
       data_bind_object_free(roundtrip);
@@ -1575,10 +1928,38 @@ spec("data_bind public API") {
                    DATA_BIND_OK);
 
       root = data_bind_object_value(roundtrip);
-      check_equal(data_bind_value_as_int(data_bind_value_get(root, "a")), -128);
-      check_equal(data_bind_value_as_int(data_bind_value_get(root, "b")), 255);
-      check_equal(data_bind_value_as_int(data_bind_value_get(root, "c")), -32768);
-      check_equal(data_bind_value_as_int(data_bind_value_get(root, "d")), 65535);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(root, "a"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, -128);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(root, "b"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 255);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(root, "c"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, -32768);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(root, "d"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 65535);
+        }
+      }
       check_equal(data_bind_value_get_int64(data_bind_value_get(root, "e"), &signed_value),
                    DATA_BIND_OK);
       check(signed_value == INT64_C(-2147483648));
@@ -1596,8 +1977,22 @@ spec("data_bind public API") {
       signed_list = data_bind_value_get(root, "signed_list");
       unsigned_set = data_bind_value_get(root, "unsigned_set");
       check_equal(data_bind_value_count(fixed), 2u);
-      check_equal(data_bind_value_as_int(data_bind_value_at(fixed, 1u)), 65535);
-      check_equal(data_bind_value_as_int(data_bind_value_at(signed_list, 1u)), -32768);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(fixed, 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 65535);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(signed_list, 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, -32768);
+        }
+      }
       check_equal(data_bind_value_get_uint64(data_bind_value_at(unsigned_set, 1u),
                                               &unsigned_value),
                    DATA_BIND_OK);
@@ -1659,17 +2054,39 @@ spec("data_bind public API") {
                    DATA_BIND_OK);
       root = data_bind_object_value(roundtrip);
       bids = data_bind_value_get(root, "bids");
-      check_equal(data_bind_value_as_int(
-                       data_bind_value_get(data_bind_value_get(root, "header"), "seq")),
-                   7);
-      check_equal(data_bind_value_as_int64(
-                       data_bind_value_get(data_bind_value_get(root, "header"), "ts")),
-                   9);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_value_get(root, "header"), "seq"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 7);
+        }
+      }
+      {
+        int64_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int64(data_bind_value_get(data_bind_value_get(root, "header"), "ts"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 9);
+        }
+      }
       check_equal(data_bind_value_count(bids), 2u);
-      check_equal(data_bind_value_as_int64(
-                       data_bind_value_get(data_bind_value_at(bids, 1u), "price")),
-                   200);
-      check_equal(data_bind_value_as_string(data_bind_value_get(root, "symbol")), "ABCD");
+      {
+        int64_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int64(data_bind_value_get(data_bind_value_at(bids, 1u), "price"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 200);
+        }
+      }
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(root, "symbol"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "ABCD");
+        }
+      }
       data_bind_binary_free(wire);
       data_bind_object_free(roundtrip);
       data_bind_object_free(object);
@@ -1721,8 +2138,22 @@ spec("data_bind public API") {
                              NULL, &roundtrip, &error), DATA_BIND_OK);
       const DataBindValue *root = data_bind_object_value(roundtrip);
       const DataBindValue *child = data_bind_value_at(data_bind_value_get(root, "children"), 0u);
-      check_equal(data_bind_value_as_int(data_bind_value_get(child, "id")), 4660);
-      check_equal(data_bind_value_as_int(data_bind_value_get(root, "last")), 22136);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(child, "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 4660);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(root, "last"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 22136);
+        }
+      }
     }
     it("rejects unsupported selected roots and reachable children without publication") {
       check_equal(data_bind_parse(codec, "Unrelated", expected, sizeof(expected), &value, &error),
@@ -1884,16 +2315,25 @@ spec("data_bind public API") {
       check_not_null(source);
       if (source) {
         source_tags = data_bind_value_get(source, "tags");
-        source_bytes = data_bind_value_as_bytes(data_bind_value_get(source, "raw"), &source_len);
+        check_equal(data_bind_value_get_bytes(data_bind_value_get(source, "raw"), &source_bytes, &source_len), DATA_BIND_OK);
         check_equal(data_bind_value_clone(source, &copy), DATA_BIND_OK);
         check_not_null(copy);
         copy_tags = data_bind_value_get(copy, "tags");
-        copy_bytes = data_bind_value_as_bytes(data_bind_value_get(copy, "raw"), &copy_len);
+        check_equal(data_bind_value_get_bytes(data_bind_value_get(copy, "raw"), &copy_bytes, &copy_len), DATA_BIND_OK);
         check(data_bind_value_kind(copy_tags) == DATA_BIND_VALUE_SET);
         check_equal(data_bind_value_count(copy_tags), 2u);
         check_true(copy_tags != source_tags);
-        check_true(data_bind_value_as_string(data_bind_value_at(copy_tags, 0u)) !=
-                   data_bind_value_as_string(data_bind_value_at(source_tags, 0u)));
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_string(data_bind_value_at(copy_tags, 0u), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          const char *actual2 = NULL;
+          DataBindStatus read_status2 = data_bind_value_get_string(data_bind_value_at(source_tags, 0u), &actual2, NULL);
+          check_equal(read_status2, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK && read_status2 == DATA_BIND_OK) {
+            check_true(actual != actual2);
+          }
+        }
         check_equal(copy_len, source_len);
         check_true(copy_bytes != source_bytes);
         check_equal(copy_bytes, source_bytes, source_len);
@@ -1901,10 +2341,15 @@ spec("data_bind public API") {
       data_bind_value_free(source);
       source = NULL;
       if (copy) {
-        check_equal(
-            data_bind_value_as_string(data_bind_value_at(data_bind_value_get(copy, "tags"), 1u)),
-            "beta");
-        copy_bytes = data_bind_value_as_bytes(data_bind_value_get(copy, "raw"), &copy_len);
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_string(data_bind_value_at(data_bind_value_get(copy, "tags"), 1u), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal( actual, "beta");
+          }
+        }
+        check_equal(data_bind_value_get_bytes(data_bind_value_get(copy, "raw"), &copy_bytes, &copy_len), DATA_BIND_OK);
         check_equal(copy_len, 2u);
         check_equal(copy_bytes, "Az", 2u);
       }
@@ -1940,35 +2385,63 @@ spec("data_bind public API") {
                    DATA_BIND_OK);
       check_not_null(source);
       if (source) {
-        source_bigint = data_bind_value_as_bigint_string(data_bind_value_get(source, "count"));
+        check_equal(data_bind_value_get_bigint(data_bind_value_get(source, "count"), &source_bigint, NULL), DATA_BIND_OK);
         check_equal(data_bind_value_clone(source, &copy), DATA_BIND_OK);
         check_not_null(copy);
         check_true(copy != source);
-        check_true(data_bind_value_as_bigint_string(data_bind_value_get(copy, "count")) !=
-                   source_bigint);
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_bigint(data_bind_value_get(copy, "count"), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_true(actual != source_bigint);
+          }
+        }
       }
       data_bind_value_free(source);
       source = NULL;
       if (copy) {
-        check(data_bind_value_as_uuid(data_bind_value_get(copy, "id"), uuid));
+        check_equal(data_bind_value_get_uuid(data_bind_value_get(copy, "id"), uuid), DATA_BIND_OK);
         check_equal(
-            data_bind_value_as_uuid_string(data_bind_value_get(copy, "id"), text, sizeof(text)),
+            data_bind_value_format_uuid(data_bind_value_get(copy, "id"), text, sizeof(text)),
             "01890f3e-5c5a-7cc2-9f2b-8b7f47f0c001");
-        check_within(data_bind_value_as_datetime_timestamp(data_bind_value_get(copy, "at")),
-                        1141478874.0, 0.001);
+        {
+          DataBindDateTime datetime;
+          int64_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_datetime(data_bind_value_get(copy, "at"), &datetime);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            read_status = data_bind_temporal_to_unix_seconds(&datetime, &actual);
+            check_equal(read_status, DATA_BIND_OK);
+          }
+          if (read_status == DATA_BIND_OK) {
+            check(actual == INT64_C(1141478874));
+          }
+        }
         check_equal(data_bind_value_get_date(data_bind_value_get(copy, "d"), &date), DATA_BIND_OK);
         check_equal(date.year, 2026);
         check_equal(data_bind_value_get_time(data_bind_value_get(copy, "t"), &time), DATA_BIND_OK);
         check_equal(time.millisecond, 123);
-        check_equal(
-            (int)data_bind_value_as_duration_milliseconds(data_bind_value_get(copy, "span")),
-            5405250);
+        {
+          int64_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_duration_milliseconds(data_bind_value_get(copy, "span"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal( actual, 5405250);
+          }
+        }
         check_equal(data_bind_value_get_decimal(data_bind_value_get(copy, "price"), &decimal),
                      DATA_BIND_OK);
         check_equal((int)decimal.mantissa, 12345);
         check_equal(decimal.scale, 2);
-        check_equal(data_bind_value_as_bigint_string(data_bind_value_get(copy, "count")),
-                     "123456789012345678901234567890");
+        {
+          const char *actual = NULL;
+          DataBindStatus read_status = data_bind_value_get_bigint(data_bind_value_get(copy, "count"), &actual, NULL);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, "123456789012345678901234567890");
+          }
+        }
         check_equal(data_bind_value_get_money(data_bind_value_get(copy, "total"), &money),
                      DATA_BIND_OK);
         check_equal(money.currency, "EUR");
@@ -2008,7 +2481,14 @@ spec("data_bind public API") {
       record_callback_state state = {0};
       status = data_bind_parse_yaml(codec, "Order", yaml_root, strlen(yaml_root), &value, &err);
       check_equal(status, DATA_BIND_OK);
-      check_equal(data_bind_value_as_int(data_bind_value_get(value, "id")), 9);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(value, "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 9);
+        }
+      }
       data_bind_value_free(value);
       value = NULL;
 
@@ -2026,15 +2506,35 @@ spec("data_bind public API") {
           data_bind_parse_yaml_path(codec, "Order", yaml, strlen(yaml), "/orders[1]", &value, &err);
       check_equal(status, DATA_BIND_OK);
       check_not_null(value);
-      check_equal(data_bind_value_as_int(data_bind_value_get(value, "id")), 8);
-      check_equal(data_bind_value_as_int(data_bind_value_get(value, "side")), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(value, "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 8);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(value, "side"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
 
       status = data_bind_parse_yaml_path_all(codec, "Order", yaml, strlen(yaml), "/orders[*]", &all,
                                              &err);
       check_equal(status, DATA_BIND_OK);
       check_equal(data_bind_value_count(all), 2);
-      check_equal(data_bind_value_as_int(data_bind_value_get(data_bind_value_at(all, 0), "id")),
-                   7);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_value_at(all, 0), "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 7);
+        }
+      }
       check_equal(
           data_bind_validate_yaml_path(codec, "Order", yaml, strlen(yaml), "/orders[0]", &err),
           DATA_BIND_OK);
@@ -2460,7 +2960,14 @@ spec("data_bind public API") {
         check_not_null(value);
         check_equal(data_bind_value_count(value), 1);
         item = data_bind_value_at(value, 0);
-        check_equal(data_bind_value_as_int(data_bind_value_get(item, "id")), 11);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(item, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 11);
+          }
+        }
         data_bind_value_free(value);
         value = NULL;
         data_bind_stream_destroy(stream);
@@ -2484,7 +2991,14 @@ spec("data_bind public API") {
         check_not_null(value);
         check_equal(data_bind_value_count(value), 2);
         item = data_bind_value_at(value, 1);
-        check_equal(data_bind_value_as_int(data_bind_value_get(item, "id")), 11);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(item, "id"), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 11);
+          }
+        }
         data_bind_value_free(value);
         data_bind_stream_destroy(stream);
       }
@@ -2527,7 +3041,7 @@ spec("data_bind public API") {
           data_bind_value_get_duration_milliseconds(data_bind_value_get(event, "span"), &span_ms),
           DATA_BIND_OK);
       check_equal((int)span_ms, 5405250);
-      check_equal(data_bind_value_as_duration_string(data_bind_value_get(event, "span"), text,
+      check_equal(data_bind_value_format_duration(data_bind_value_get(event, "span"), text,
                                                       sizeof(text)),
                    "1:30:05.250");
       data_bind_value_free(event);
@@ -2558,7 +3072,7 @@ spec("data_bind public API") {
                    DATA_BIND_OK);
       check_equal((int)decimal.mantissa, 12345);
       check_equal(decimal.scale, 2);
-      check_equal(data_bind_value_as_decimal_string(data_bind_value_get(quote, "price"), text,
+      check_equal(data_bind_value_format_decimal(data_bind_value_get(quote, "price"), text,
                                                      sizeof(text)),
                    "123.45");
       data_bind_value_free(quote);
@@ -2575,7 +3089,7 @@ spec("data_bind public API") {
 
       status = data_bind_parse_xml(codec, "Quote", xml, strlen(xml), &quote, &err);
       check_equal(status, DATA_BIND_OK);
-      check_equal(data_bind_value_as_decimal_string(data_bind_value_get(quote, "price"), text,
+      check_equal(data_bind_value_format_decimal(data_bind_value_get(quote, "price"), text,
                                                      sizeof(text)),
                    "42");
       data_bind_value_free(quote);
@@ -2621,7 +3135,7 @@ spec("data_bind public API") {
       check_equal(money.currency, "USD");
       check_equal((int)money.amount.mantissa, 12345);
       check_equal(money.amount.scale, 2);
-      check_equal(data_bind_value_as_money_string(data_bind_value_get(invoice, "total"), text,
+      check_equal(data_bind_value_format_money(data_bind_value_get(invoice, "total"), text,
                                                    sizeof(text)),
                    "USD 123.45");
 
@@ -2647,33 +3161,58 @@ spec("data_bind public API") {
       check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, json, strlen(json),
                              NULL, &object, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_value_as_int(
-                       data_bind_value_get(data_bind_object_value(object), "id")),
-                   7);
-      check_equal(data_bind_value_as_string(
-                       data_bind_value_get(data_bind_object_value(object), "name")),
-                   "JSON");
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_object_value(object), "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 7);
+        }
+      }
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(data_bind_object_value(object), "name"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "JSON");
+        }
+      }
       data_bind_object_free(object);
       object = NULL;
 
       check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, legacy_json, strlen(legacy_json),
                              NULL, &object, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_value_as_int(
-                       data_bind_value_get(data_bind_object_value(object), "id")),
-                   8);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_object_value(object), "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 8);
+        }
+      }
       data_bind_object_free(object);
       object = NULL;
 
       check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_YAML, yaml, strlen(yaml),
                              NULL, &object, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_value_as_int(
-                       data_bind_value_get(data_bind_object_value(object), "id")),
-                   9);
-      check_equal(data_bind_value_as_string(
-                       data_bind_value_get(data_bind_object_value(object), "name")),
-                   "YAML");
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_object_value(object), "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 9);
+        }
+      }
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(data_bind_object_value(object), "name"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "YAML");
+        }
+      }
       data_bind_object_free(object);
       data_bind_free(codec);
     }
@@ -2696,24 +3235,44 @@ spec("data_bind public API") {
       check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_XML, xml, strlen(xml),
                              NULL, &object, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_value_as_int(
-                       data_bind_value_get(data_bind_object_value(object), "id")),
-                   10);
-      check_equal(data_bind_value_as_string(
-                       data_bind_value_get(data_bind_object_value(object), "name")),
-                   "XML");
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_object_value(object), "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 10);
+        }
+      }
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(data_bind_object_value(object), "name"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "XML");
+        }
+      }
       data_bind_object_free(object);
       object = NULL;
 
       check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_CSV, csv, strlen(csv),
                              &(DataBindObjectOptions){sizeof(DataBindObjectOptions), 0u, 0}, &object, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_value_as_int(
-                       data_bind_value_get(data_bind_object_value(object), "id")),
-                   11);
-      check_equal(data_bind_value_as_string(
-                       data_bind_value_get(data_bind_object_value(object), "name")),
-                   "CSV");
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_object_value(object), "id"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 11);
+        }
+      }
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_get(data_bind_object_value(object), "name"), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "CSV");
+        }
+      }
       data_bind_object_free(object);
       data_bind_free(codec);
     }
@@ -2792,7 +3351,14 @@ spec("data_bind public API") {
                              NULL, &object, &err),
           DATA_BIND_OK);
       choice = data_bind_value_get(data_bind_object_value(object), "choice");
-      check_equal(data_bind_value_as_int(data_bind_value_get(choice, "buy")), 21);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(choice, "buy"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 21);
+        }
+      }
       data_bind_object_free(object);
       object = NULL;
 
@@ -2801,7 +3367,14 @@ spec("data_bind public API") {
                              NULL, &object, &err),
           DATA_BIND_OK);
       choice = data_bind_value_get(data_bind_object_value(object), "choice");
-      check_equal(data_bind_value_as_int(data_bind_value_get(choice, "buy")), 22);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(choice, "buy"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 22);
+        }
+      }
       data_bind_object_free(object);
       object = NULL;
 
@@ -2810,7 +3383,14 @@ spec("data_bind public API") {
                              NULL, &object, &err),
           DATA_BIND_OK);
       choice = data_bind_value_get(data_bind_object_value(object), "choice");
-      check_equal(data_bind_value_as_int(data_bind_value_get(choice, "buy")), 23);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(choice, "buy"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 23);
+        }
+      }
       data_bind_object_free(object);
       object = NULL;
 
@@ -2819,7 +3399,14 @@ spec("data_bind public API") {
                              &(DataBindObjectOptions){sizeof(DataBindObjectOptions), 0u, 0}, &object, &err),
           DATA_BIND_OK);
       choice = data_bind_value_get(data_bind_object_value(object), "choice");
-      check_equal(data_bind_value_as_int(data_bind_value_get(choice, "buy")), 24);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(choice, "buy"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 24);
+        }
+      }
       data_bind_object_free(object);
       data_bind_free(codec);
     }
@@ -2961,7 +3548,7 @@ spec("data_bind public API") {
     }
   }
 
-  it("should bound convenience double to integer conversions") {
+  it("rejects double-to-integer reads without publishing a value") {
     const char *schema = "message Number { double value; }\n";
     const char *inputs[] = {"{\"value\":1e300}", "{\"value\":-1e300}",
                             "{\"value\":42.75}"};
@@ -2978,12 +3565,22 @@ spec("data_bind public API") {
                    DATA_BIND_OK);
       number = data_bind_value_get(value, "value");
       check_not_null(number);
-      if (i < 2u) {
-        check_equal(data_bind_value_as_int(number), 0);
-        check(data_bind_value_as_int64(number) == INT64_C(0));
-      } else {
-        check_equal(data_bind_value_as_int(number), 42);
-        check(data_bind_value_as_int64(number) == INT64_C(42));
+      {
+        int32_t i32 = 17;
+        int64_t i64 = 19;
+        uint64_t u64 = 23;
+        int boolean = 1;
+        double actual = 0.0;
+        check_equal(data_bind_value_get_int32(number, &i32), DATA_BIND_ERR_TYPE_MISMATCH);
+        check_equal(data_bind_value_get_int64(number, &i64), DATA_BIND_ERR_TYPE_MISMATCH);
+        check_equal(data_bind_value_get_uint64(number, &u64), DATA_BIND_ERR_TYPE_MISMATCH);
+        check_equal(data_bind_value_get_bool(number, &boolean), DATA_BIND_ERR_TYPE_MISMATCH);
+        check_equal(i32, 17);
+        check(i64 == INT64_C(19));
+        check(u64 == UINT64_C(23));
+        check_equal(boolean, 1);
+        check_equal(data_bind_value_get_double(number, &actual), DATA_BIND_OK);
+        check(actual == (i == 0u ? 1e300 : i == 1u ? -1e300 : 42.75));
       }
       data_bind_value_free(value);
       value = NULL;

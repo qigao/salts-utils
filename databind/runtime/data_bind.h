@@ -32,7 +32,7 @@
   (DATA_BIND_VERSION_MAJOR * 10000 + DATA_BIND_VERSION_MINOR * 100 + DATA_BIND_VERSION_PATCH)
 
 /* Increment when the public C ABI changes incompatibly. */
-#define DATA_BIND_ABI_VERSION 14
+#define DATA_BIND_ABI_VERSION 15
 
 #ifdef __cplusplus
 extern "C" {
@@ -1136,43 +1136,33 @@ DATA_BIND_API const DataBindValue *data_bind_value_at(const DataBindValue *value
 DATA_BIND_API DataBindMapEntry data_bind_value_map_entry_at(const DataBindValue *value,
                                                             size_t index);
 /**
- * Compatibility conversions. Numeric functions return zero on mismatch and
- * therefore cannot distinguish failure from a legitimate zero. Floating-point
- * to integer conversion truncates only finite in-range values. New code should
- * use the status-returning data_bind_value_get_* family below.
+ * Format the indicated scalar into caller-owned text storage. The returned
+ * pointer is out on success, NULL on type mismatch or insufficient capacity.
+ * These are formatting operations, not value reads.
  */
-DATA_BIND_API int32_t data_bind_value_as_int(const DataBindValue *value);
-DATA_BIND_API int64_t data_bind_value_as_int64(const DataBindValue *value);
-/** Convert a non-negative integer-compatible value to uint64, or return zero on mismatch. */
-DATA_BIND_API uint64_t data_bind_value_as_uint64(const DataBindValue *value);
-DATA_BIND_API double data_bind_value_as_double(const DataBindValue *value);
-DATA_BIND_API int data_bind_value_as_bool(const DataBindValue *value);
-DATA_BIND_API const char *data_bind_value_as_string(const DataBindValue *value);
-DATA_BIND_API const uint8_t *data_bind_value_as_bytes(const DataBindValue *value, size_t *len);
-DATA_BIND_API int data_bind_value_as_uuid(const DataBindValue *value,
-                                          uint8_t out[DATA_BIND_UUID_SIZE]);
-DATA_BIND_API const char *data_bind_value_as_uuid_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_uuid(const DataBindValue *value, char *out,
                                                          size_t len);
-DATA_BIND_API int data_bind_value_as_datetime(const DataBindValue *value, DataBindDateTime *out);
-DATA_BIND_API double data_bind_value_as_datetime_timestamp(const DataBindValue *value);
-DATA_BIND_API const char *data_bind_value_as_datetime_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_datetime(const DataBindValue *value, char *out,
                                                              size_t len);
-DATA_BIND_API int data_bind_value_as_date(const DataBindValue *value, DataBindDate *out);
-DATA_BIND_API const char *data_bind_value_as_date_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_date(const DataBindValue *value, char *out,
                                                          size_t len);
-DATA_BIND_API int data_bind_value_as_time(const DataBindValue *value, DataBindTime *out);
-DATA_BIND_API const char *data_bind_value_as_time_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_time(const DataBindValue *value, char *out,
                                                          size_t len);
-DATA_BIND_API int64_t data_bind_value_as_duration_milliseconds(const DataBindValue *value);
-DATA_BIND_API const char *data_bind_value_as_duration_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_duration(const DataBindValue *value, char *out,
                                                              size_t len);
-DATA_BIND_API int data_bind_value_as_decimal(const DataBindValue *value, DataBindDecimal *out);
-DATA_BIND_API const char *data_bind_value_as_decimal_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_decimal(const DataBindValue *value, char *out,
                                                             size_t len);
-DATA_BIND_API const char *data_bind_value_as_bigint_string(const DataBindValue *value);
-DATA_BIND_API int data_bind_value_as_money(const DataBindValue *value, DataBindMoney *out);
-DATA_BIND_API const char *data_bind_value_as_money_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_money(const DataBindValue *value, char *out,
                                                           size_t len);
+
+/**
+ * Read a typed value with explicit status. Numeric mismatch or overflow
+ * returns TYPE_MISMATCH rather than silently returning zero; integer getters
+ * do not truncate floating point values. Boolean getter requires BOOL.
+ * Pointer/length getters return borrowed storage and clear outputs on failure.
+ * Numeric and value-struct outputs are unchanged on failure.
+ * For UTC Unix seconds read a datetime then use data_bind_temporal_to_unix_seconds.
+ */
 DATA_BIND_API DataBindStatus data_bind_value_get_int32(const DataBindValue *value, int32_t *out);
 DATA_BIND_API DataBindStatus data_bind_value_get_int64(const DataBindValue *value, int64_t *out);
 /** Read an exact non-negative integer into @p out, rejecting negative or non-integer values. */
