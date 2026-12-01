@@ -182,7 +182,8 @@ spec("data_bind dynamic CSTL storage") {
       decoded = NULL;
       wire = NULL;
       check_equal(data_bind_create_from_text(schema, sizeof(schema) - 1u, &codec, NULL), DATA_BIND_OK);
-      check_equal(data_bind_object_from_json(codec, type, json, sizeof(json) - 1u, &source, NULL), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, type, DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &source, NULL), DATA_BIND_OK);
     }
     after_each() {
       data_bind_binary_free(wire);
@@ -201,7 +202,8 @@ spec("data_bind dynamic CSTL storage") {
                                                      &length, NULL), DATA_BIND_OK);
       check_equal(length, sizeof(expected));
       check_equal(bounded, expected, sizeof(expected));
-      check_equal(data_bind_object_from_bin(codec, type, expected, sizeof(expected), &decoded, NULL), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, type, DATA_BIND_FORMAT_BINARY, expected, sizeof(expected),
+                             NULL, &decoded, NULL), DATA_BIND_OK);
       const DataBindValue *root = data_bind_object_value(decoded);
       check_equal(data_bind_value_as_int(data_bind_value_get(root, "prefix")), 4660);
       check_equal(data_bind_value_as_int(data_bind_value_get(root, "trailer")), -2);
@@ -231,8 +233,8 @@ spec("data_bind dynamic CSTL storage") {
       check_equal(data_bind_object_serialize_bin_into(codec, source, bounded, sizeof(bounded),
                                                      &length, NULL), DATA_BIND_OK);
       check_equal(bounded, expected, sizeof(expected));
-      check_equal(data_bind_object_from_bin(codec, type, expected, sizeof(expected) - 1u,
-                                           &decoded, NULL), DATA_BIND_ERR_PARSE);
+      check_equal(data_bind_object_from(codec, type, DATA_BIND_FORMAT_BINARY, expected, sizeof(expected) - 1u,
+                             NULL, &decoded, NULL), DATA_BIND_ERR_PARSE);
       check_null(decoded);
     }
   }
@@ -396,8 +398,8 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_bin(codec, "Attributes", wire,
-                                            sizeof(wire), &object, &error),
+      check_equal(data_bind_object_from(codec, "Attributes", DATA_BIND_FORMAT_BINARY, wire, sizeof(wire),
+                             NULL, &object, &error),
                   DATA_BIND_OK);
 
     if (object != NULL)
@@ -479,10 +481,8 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_json(codec, "Attributes",
-                                             DATA_BIND_MAP_JSON,
-                                             strlen(DATA_BIND_MAP_JSON),
-                                             &source, &error),
+      check_equal(data_bind_object_from(codec, "Attributes", DATA_BIND_FORMAT_JSON, DATA_BIND_MAP_JSON, strlen(DATA_BIND_MAP_JSON),
+                             NULL, &source, &error),
                   DATA_BIND_OK);
     if (source != NULL)
       check_equal(data_bind_object_serialize_json(codec, source, &json,
@@ -498,8 +498,8 @@ spec("data_bind dynamic CSTL storage") {
                                                  &wire_len, &error),
                   DATA_BIND_OK);
     if (wire != NULL)
-      check_equal(data_bind_object_from_bin(codec, "Attributes", wire,
-                                            wire_len, &roundtrip, &error),
+      check_equal(data_bind_object_from(codec, "Attributes", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             NULL, &roundtrip, &error),
                   DATA_BIND_OK);
 
     if (roundtrip != NULL)
@@ -642,10 +642,8 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_json(codec, "NumberSet",
-                                             DATA_BIND_SET_INT_DUPLICATES_JSON,
-                                             strlen(DATA_BIND_SET_INT_DUPLICATES_JSON),
-                                             &source, &error),
+      check_equal(data_bind_object_from(codec, "NumberSet", DATA_BIND_FORMAT_JSON, DATA_BIND_SET_INT_DUPLICATES_JSON, strlen(DATA_BIND_SET_INT_DUPLICATES_JSON),
+                             NULL, &source, &error),
                   DATA_BIND_OK);
     check_not_null(source);
     if (source != NULL)
@@ -656,8 +654,8 @@ spec("data_bind dynamic CSTL storage") {
     if (serialized != NULL) {
       check_equal(serialized_len, strlen(expected_json));
       check_equal(serialized, expected_json);
-      check_equal(data_bind_object_from_json(codec, "NumberSet", serialized,
-                                             serialized_len, &roundtrip, &error),
+      check_equal(data_bind_object_from(codec, "NumberSet", DATA_BIND_FORMAT_JSON, serialized, serialized_len,
+                             NULL, &roundtrip, &error),
                   DATA_BIND_OK);
     }
 
@@ -691,10 +689,8 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_json(codec, "NumberSet",
-                                             DATA_BIND_SET_INT_DUPLICATES_JSON,
-                                             strlen(DATA_BIND_SET_INT_DUPLICATES_JSON),
-                                             &source, &error),
+      check_equal(data_bind_object_from(codec, "NumberSet", DATA_BIND_FORMAT_JSON, DATA_BIND_SET_INT_DUPLICATES_JSON, strlen(DATA_BIND_SET_INT_DUPLICATES_JSON),
+                             NULL, &source, &error),
                   DATA_BIND_OK);
     check_not_null(source);
     if (source != NULL)
@@ -703,8 +699,8 @@ spec("data_bind dynamic CSTL storage") {
                   DATA_BIND_OK);
     check_not_null(wire);
     if (wire != NULL)
-      check_equal(data_bind_object_from_bin(codec, "NumberSet", wire, wire_len,
-                                            &roundtrip, &error),
+      check_equal(data_bind_object_from(codec, "NumberSet", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             NULL, &roundtrip, &error),
                   DATA_BIND_OK);
 
     if (roundtrip != NULL)
@@ -1055,8 +1051,8 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_json(codec, "RouteItem", json,
-                                             strlen(json), &object, &error),
+      check_equal(data_bind_object_from(codec, "RouteItem", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &error),
                   DATA_BIND_OK);
     if (object != NULL)
       check_equal(data_bind_object_serialize_bin(codec, object, &wire, &wire_len,

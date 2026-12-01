@@ -3438,14 +3438,10 @@ static DataBindValue *bind_json_typed_value(Node *schema_root, const char *type_
 
 
 #define DATA_BIND_JSON_MAX_DEPTH 64u
-#define DATA_BIND_JSON_KNOWN_FLAGS \
-  (DATA_BIND_JSON_BIND_EXACT_SCALAR_TOKENS | DATA_BIND_JSON_BIND_REJECT_UNKNOWN_FIELDS)
-
-static int db_json_options_valid(const DataBindJsonOptions *options) {
-  return options == NULL ||
-         (options->size >= sizeof(*options) &&
-          (options->flags & ~DATA_BIND_JSON_KNOWN_FLAGS) == 0u);
-}
+#define DATA_BIND_OBJECT_JSON_FLAGS \
+  (DATA_BIND_OBJECT_JSON_EXACT_SCALAR_TOKENS | DATA_BIND_OBJECT_JSON_REJECT_UNKNOWN_FIELDS)
+#define DATA_BIND_OBJECT_KNOWN_FLAGS \
+  (DATA_BIND_OBJECT_REQUIRE_RECORD | DATA_BIND_OBJECT_JSON_FLAGS)
 
 static int db_json_preflight_typed(Node *schema_root, const char *type_name,
                                    const json_value_t *value, uint32_t flags,
@@ -3494,7 +3490,7 @@ static int db_json_exact_scalar_token(Node *schema_root, const char *type_name,
         json_type(amount) != JSON_STRING ||
         json_type(currency) != JSON_STRING)
       return 0;
-    if ((flags & DATA_BIND_JSON_BIND_REJECT_UNKNOWN_FIELDS) != 0u &&
+    if ((flags & DATA_BIND_OBJECT_JSON_REJECT_UNKNOWN_FIELDS) != 0u &&
         json_object_size(value) != 2u)
       return 0;
     return 1;
@@ -3585,7 +3581,7 @@ static int db_json_preflight_record(Node *schema_root, Node *record,
   fields = fields_node_for_record(record);
   if (fields == NULL) return 0;
 
-  if ((flags & DATA_BIND_JSON_BIND_REJECT_UNKNOWN_FIELDS) != 0u) {
+  if ((flags & DATA_BIND_OBJECT_JSON_REJECT_UNKNOWN_FIELDS) != 0u) {
     for (i = 0; i < json_object_size(object); ++i) {
       const char *key = json_object_key(object, i);
       if (key == NULL || db_json_record_field_for_key(record, key) == NULL)
@@ -3642,7 +3638,7 @@ static int db_json_preflight_typed(Node *schema_root, const char *type_name,
   if (union_node != NULL)
     return db_json_preflight_union(schema_root, union_node, value, flags, depth);
   kind = bind_type_kind(schema_root, type_name);
-  if ((flags & DATA_BIND_JSON_BIND_EXACT_SCALAR_TOKENS) == 0u)
+  if ((flags & DATA_BIND_OBJECT_JSON_EXACT_SCALAR_TOKENS) == 0u)
     return kind != DB_TEXT_UNSUPPORTED;
   return db_json_exact_scalar_token(schema_root, type_name, kind, value, flags,
                                     depth);
@@ -8711,7 +8707,7 @@ static DataBindStatus data_bind_json_root_to_value(DataBind *codec, const char *
 }
 
 static DataBindStatus data_bind_parse_json_without_dynamic_identity(DataBind *codec, const char *type_name, const char *json,
-                                    size_t len, DataBindValue **out_value, DataBindError *error) {
+                                    size_t len, uint32_t flags, DataBindValue **out_value, DataBindError *error) {
   json_value_t *root = NULL;
   DataBindStatus status;
   char error_path[128];
@@ -8728,15 +8724,23 @@ static DataBindStatus data_bind_parse_json_without_dynamic_identity(DataBind *co
     db_error_format_path(error_path, sizeof(error_path), "json", NULL);
     return db_error_set(error, DATA_BIND_ERR_PARSE, error_path, -1, -1, "JSON parse failed");
   }
+  if ((flags & DATA_BIND_OBJECT_JSON_FLAGS) != 0u &&
+      !db_json_preflight_typed(codec->schema_root, type_name, root, flags, 0u)) {
+    json_free(root);
+    db_error_format_path(error_path, sizeof(error_path), "json", "$");
+    return db_error_set(error, DATA_BIND_ERR_TYPE_MISMATCH, error_path, -1, -1,
+                        "JSON failed exact binding preflight for type: %s", type_name);
+  }
   status = data_bind_json_root_to_value(codec, type_name, root, out_value, error);
-  (json_free(root), root = NULL);
+  json_free(root);
   return status;
 }
 
-DataBindStatus data_bind_parse_json(DataBind *codec, const char *type_name, const char *json,
-                                    size_t len, DataBindValue **out_value, DataBindError *error) {
+static DataBindStatus data_bind_parse_json_policy(
+    DataBind *codec, const char *type_name, const char *json, size_t len,
+    uint32_t flags, DataBindValue **out_value, DataBindError *error) {
   DataBindStatus status = data_bind_parse_json_without_dynamic_identity(
-      codec, type_name, json, len, out_value, error);
+      codec, type_name, json, len, flags, out_value, error);
   if (status != DATA_BIND_OK || out_value == NULL || *out_value == NULL) return status;
   {
     DataBindValue *value = *out_value;
@@ -8746,6 +8750,10 @@ DataBindStatus data_bind_parse_json(DataBind *codec, const char *type_name, cons
   }
 }
 
+DataBindStatus data_bind_parse_json(DataBind *codec, const char *type_name, const char *json,
+                                    size_t len, DataBindValue **out_value, DataBindError *error) {
+  return data_bind_parse_json_policy(codec, type_name, json, len, 0u, out_value, error);
+}
 
 DataBindStatus data_bind_parse_json_all(DataBind *codec, const char *type_name, const char *json,
                                         size_t len, DataBindValue **out_value,
@@ -9697,66 +9705,6 @@ static DataBindStatus data_bind_object_take(
                       "Out of memory creating DataBind object");
 }
 
-DataBindStatus data_bind_record_from_json_ex(
-    DataBind *codec, const char *type_name, const char *json, size_t len,
-    const DataBindJsonOptions *options, DataBindRecord **out_record,
-    DataBindError *error) {
-  json_value_t *root = NULL;
-  DataBindValue *value = NULL;
-  uint32_t flags = options != NULL ? options->flags : 0u;
-  DataBindStatus status;
-  char error_path[128];
-
-  if (out_record != NULL) *out_record = NULL;
-  if (codec == NULL || codec->schema_root == NULL || type_name == NULL ||
-      json == NULL || out_record == NULL || !db_json_options_valid(options))
-    return db_codec_error(codec, error, DATA_BIND_ERR_INVALID_ARG,
-                          "Invalid exact JSON record bind arguments");
-  if (!bind_type_supported(codec->schema_root, type_name)) {
-    db_error_format_path(error_path, sizeof(error_path), "json", NULL);
-    return db_error_set(error, DATA_BIND_ERR_TYPE_NOT_FOUND, error_path, -1, -1,
-                        "Type not found: %s", type_name);
-  }
-  root = json_parse(json, len);
-  if (root == NULL) {
-    db_error_format_path(error_path, sizeof(error_path), "json", NULL);
-    return db_error_set(error, DATA_BIND_ERR_PARSE, error_path, -1, -1,
-                        "JSON parse failed");
-  }
-  if (flags != 0u &&
-      !db_json_preflight_typed(codec->schema_root, type_name, root, flags, 0u)) {
-    json_free(root);
-    db_error_format_path(error_path, sizeof(error_path), "json", "$");
-    return db_error_set(error, DATA_BIND_ERR_TYPE_MISMATCH, error_path, -1, -1,
-                        "JSON record failed exact binding preflight for type: %s",
-                        type_name);
-  }
-  status = data_bind_json_root_to_value(codec, type_name, root, &value, error);
-  json_free(root);
-  if (status != DATA_BIND_OK) return status;
-  if (value == NULL || data_bind_value_kind(value) != DATA_BIND_VALUE_OBJECT) {
-    data_bind_value_free(value);
-    return db_error_set(error, DATA_BIND_ERR_TYPE_MISMATCH, type_name, -1, -1,
-                        "Record root must be an object value");
-  }
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value,
-                               (DataBindObject **)out_record, error);
-}
-
-DataBindStatus data_bind_object_from_json(DataBind *codec, const char *type_name, const char *json,
-                                          size_t len, DataBindObject **out_object,
-                                          DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
-    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse_json(codec, type_name, json, len, &value, error);
-  if (status != DATA_BIND_OK) return status;
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
 DataBindStatus data_bind_object_from_json_value(DataBind *codec, const char *type_name,
                                                 json_value_t *json,
                                                 DataBindObject **out_object,
@@ -9779,78 +9727,55 @@ DataBindStatus data_bind_object_from_json_value(DataBind *codec, const char *typ
   return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
 }
 
-DataBindStatus data_bind_object_from_bin(DataBind *codec, const char *type_name,
-                                         const uint8_t *data, size_t len,
-                                         DataBindObject **out_object, DataBindError *error) {
+DataBindStatus data_bind_object_from(
+    DataBind *codec, const char *type_name, DataBindFormat format,
+    const void *data, size_t len, const DataBindObjectOptions *options,
+    DataBindObject **out_object, DataBindError *error) {
   DataBindValue *value = NULL;
   DataBindStatus status;
+  uint32_t flags = 0u;
+  size_t row = 0u;
   if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
+  if (out_object == NULL || (options != NULL && options->size < sizeof(*options)))
     return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse(codec, type_name, data, len, &value, error);
-  if (status != DATA_BIND_OK) return status;
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
-DataBindStatus data_bind_record_from_bin(DataBind *codec, const char *type_name,
-                                         const uint8_t *data, size_t len,
-                                         DataBindRecord **out_object, DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
+                        "Invalid DataBind object decode arguments");
+  if (options != NULL) {
+    flags = options->flags;
+    row = options->csv_row;
+  }
+  if ((flags & ~DATA_BIND_OBJECT_KNOWN_FLAGS) != 0u ||
+      (format != DATA_BIND_FORMAT_JSON && (flags & DATA_BIND_OBJECT_JSON_FLAGS) != 0u) ||
+      (format != DATA_BIND_FORMAT_CSV && row != 0u))
     return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind Record output");
-  status = data_bind_parse(codec, type_name, data, len, &value, error);
+                        "Invalid DataBind object format/options");
+  switch (format) {
+  case DATA_BIND_FORMAT_BINARY:
+    status = data_bind_parse(codec, type_name, (const uint8_t *)data, len, &value, error);
+    break;
+  case DATA_BIND_FORMAT_JSON:
+    status = data_bind_parse_json_policy(codec, type_name, (const char *)data, len,
+                                        flags, &value, error);
+    break;
+  case DATA_BIND_FORMAT_YAML:
+    status = data_bind_parse_yaml(codec, type_name, (const char *)data, len, &value, error);
+    break;
+  case DATA_BIND_FORMAT_XML:
+    status = data_bind_parse_xml(codec, type_name, (const char *)data, len, &value, error);
+    break;
+  case DATA_BIND_FORMAT_CSV:
+    status = data_bind_parse_csv(codec, type_name, (const char *)data, len, row, &value, error);
+    break;
+  default:
+    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
+                        "Invalid DataBind object format");
+  }
   if (status != DATA_BIND_OK) return status;
-  if (value == NULL || value->kind != DATA_BIND_VALUE_OBJECT) {
+  if ((flags & DATA_BIND_OBJECT_REQUIRE_RECORD) != 0u &&
+      data_bind_value_kind(value) != DATA_BIND_VALUE_OBJECT) {
     data_bind_value_free(value);
     return db_error_set(error, DATA_BIND_ERR_TYPE_MISMATCH, type_name, -1, -1,
                         "Record root must be an object value");
   }
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
-DataBindStatus data_bind_object_from_yaml(DataBind *codec, const char *type_name, const char *yaml,
-                                          size_t len, DataBindObject **out_object,
-                                          DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
-    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse_yaml(codec, type_name, yaml, len, &value, error);
-  if (status != DATA_BIND_OK) return status;
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
-DataBindStatus data_bind_object_from_xml(DataBind *codec, const char *type_name, const char *xml,
-                                         size_t len, DataBindObject **out_object,
-                                         DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
-    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse_xml(codec, type_name, xml, len, &value, error);
-  if (status != DATA_BIND_OK) return status;
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
-DataBindStatus data_bind_object_from_csv(DataBind *codec, const char *type_name, const char *csv,
-                                         size_t len, size_t row, DataBindObject **out_object,
-                                         DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
-    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse_csv(codec, type_name, csv, len, row, &value, error);
-  if (status != DATA_BIND_OK) return status;
   return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
 }
 

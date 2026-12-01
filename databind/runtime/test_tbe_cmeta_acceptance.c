@@ -600,7 +600,8 @@ suite("real generated and runtime CMeta acceptance") {
     check(data_bind_schema_field_at(left, "Value", 0, &field));
     check_equal(field.name, "count");
     check_equal(field.default_value, "9");
-    check_equal(data_bind_object_from_json(left, "Value", "{}", 2u, &object, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(left, "Value", DATA_BIND_FORMAT_JSON, "{}", 2u,
+                             NULL, &object, &error), DATA_BIND_OK);
     if (object) {
       check_equal(data_bind_object_serialize_json(left, object, &json, &length, &error), DATA_BIND_OK);
       check_equal(json, "{\"wire_a\":9}");
@@ -612,7 +613,8 @@ suite("real generated and runtime CMeta acceptance") {
       check_not_null(strstr(error.message, "fingerprint"));
       data_bind_object_free(object); object = NULL;
     }
-    check_equal(data_bind_object_from_json(left, "Value", alias_json, sizeof(alias_json) - 1u, &object, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(left, "Value", DATA_BIND_FORMAT_JSON, alias_json, sizeof(alias_json) - 1u,
+                             NULL, &object, &error), DATA_BIND_OK);
     if (object) {
       check_equal(data_bind_value_as_int(data_bind_value_get(data_bind_object_value(object), "count")), 7);
       data_bind_object_free(object);
