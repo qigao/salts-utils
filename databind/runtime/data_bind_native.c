@@ -2030,13 +2030,56 @@ DataBindStatus data_bind_native_plan_clear(
   return DATA_BIND_OK;
 }
 
+/* One transaction for every admitted native decode. Only admission and
+ * scratch layout differ between a one-shot descriptor and a compiled plan. */
+static DataBindStatus native_decode_admitted(
+    const DataBindNativeOptions *options, const cmeta_data_desc *shape,
+    cserde_reader *reader, void *destination, void *temporary,
+    NativeArena scratch, const char *root_path, size_t max_buffer_bytes,
+    DataBindNativeDecodeUsage *usage,
+    DataBindNativeDiagnostic *diagnostic) {
+  NativeDecode decode;
+  DataBindStatus status;
+
+  if (!native_value_is_zero(shape, destination))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK, root_path,
+                       "Destination is not in canonical semantic-zero state");
+
+  status = native_init_value(diagnostic, shape, temporary, root_path);
+  if (status != DATA_BIND_OK) return status;
+
+  memset(&decode, 0, sizeof(decode));
+  decode.options = options;
+  decode.diagnostic = diagnostic;
+  decode.reader = reader;
+  decode.max_buffer_bytes = max_buffer_bytes;
+  status = native_decode_value(&decode, shape, temporary, 1u, root_path, &scratch);
+  if (status == DATA_BIND_OK) {
+    status = native_publish_value(diagnostic, shape, destination, temporary, root_path);
+    if (status != DATA_BIND_OK &&
+        native_restore_value(shape, destination) != DATA_BIND_OK)
+      status = native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
+                           "Destination rollback did not restore semantic zero");
+  }
+
+  if (native_restore_value(shape, temporary) != DATA_BIND_OK && status == DATA_BIND_OK)
+    status = native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
+                         "Temporary native storage did not restore semantic zero");
+  if (status == DATA_BIND_OK) {
+    if (usage != NULL) {
+      usage->items = decode.items;
+      usage->owned_bytes = decode.owned_bytes;
+    }
+    native_reset_diagnostic(diagnostic);
+  }
+  return status;
+}
+
 static DataBindStatus native_plan_decode_bounded(
     const DataBindNativePlan *plan, const DataBindNativeOptions *options,
     cserde_reader *reader, void *destination, size_t destination_bytes,
     size_t max_buffer_bytes, DataBindNativeDiagnostic *diagnostic) {
   NativeArena arena;
-  NativeArena scratch;
-  NativeDecode decode;
   void *temporary;
   const char *root_path = NULL;
   DataBindStatus status = native_plan_decode_preflight(
@@ -2044,11 +2087,6 @@ static DataBindStatus native_plan_decode_bounded(
       diagnostic, &arena, &root_path);
 
   if (status != DATA_BIND_OK) return status;
-  if (!native_value_is_zero(plan->shape, destination))
-    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
-                       root_path,
-                       "Destination is not in canonical semantic-zero state");
-
   temporary = native_arena_alloc(
       &arena, plan->shape->storage_type->size,
       plan->shape->storage_type->align);
@@ -2059,34 +2097,9 @@ static DataBindStatus native_plan_decode_bounded(
         diagnostic, DATA_BIND_ERR_LIMIT, CSERDE_OK, root_path,
         "Runtime workspace cannot realize admitted native plan layout");
 
-  status = native_init_value(diagnostic, plan->shape, temporary, root_path);
-  if (status != DATA_BIND_OK) return status;
-
-  scratch = arena;
-  memset(&decode, 0, sizeof(decode));
-  decode.options = options;
-  decode.diagnostic = diagnostic;
-  decode.reader = reader;
-  decode.max_buffer_bytes = max_buffer_bytes;
-  status = native_decode_value(
-      &decode, plan->shape, temporary, 1u, root_path, &scratch);
-  if (status == DATA_BIND_OK) {
-    status = native_publish_value(
-        diagnostic, plan->shape, destination, temporary, root_path);
-    if (status != DATA_BIND_OK &&
-        native_restore_value(plan->shape, destination) != DATA_BIND_OK)
-      status = native_fail(
-          diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-          "Destination rollback did not restore semantic zero");
-  }
-
-  if (native_restore_value(plan->shape, temporary) != DATA_BIND_OK &&
-      status == DATA_BIND_OK)
-    status = native_fail(
-        diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-        "Temporary native storage did not restore semantic zero");
-  if (status == DATA_BIND_OK) native_reset_diagnostic(diagnostic);
-  return status;
+  return native_decode_admitted(
+      options, plan->shape, reader, destination, temporary, arena,
+      root_path, max_buffer_bytes, NULL, diagnostic);
 }
 
 DataBindStatus data_bind_native_plan_decode(
@@ -2243,13 +2256,10 @@ static DataBindStatus native_decode_bounded(
     size_t max_buffer_bytes, DataBindNativeDecodeUsage *usage,
     DataBindNativeDiagnostic *diagnostic) {
   NativeArena arena;
-  NativeArena scratch;
   NativePlan plan;
-  NativeDecode decode;
   void *temporary;
   const cmeta_data_desc **ancestors;
   size_t ancestor_bytes;
-  size_t scratch_offset;
   const char *root_path;
   DataBindStatus status;
 
@@ -2337,42 +2347,9 @@ static DataBindStatus native_decode_bounded(
       plan.scratch_peak > arena.size - arena.offset)
     return native_fail(diagnostic, DATA_BIND_ERR_LIMIT, CSERDE_OK, root_path,
                        "Workspace cannot hold recursive native container scratch");
-  scratch_offset = arena.offset;
-
-  if (!native_value_is_zero(shape, destination))
-    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK, root_path,
-                       "Destination is not in canonical semantic-zero state");
-
-  status = native_init_value(diagnostic, shape, temporary, root_path);
-  if (status != DATA_BIND_OK) return status;
-
-  scratch = arena;
-  scratch.offset = scratch_offset;
-  memset(&decode, 0, sizeof(decode));
-  decode.options = options;
-  decode.diagnostic = diagnostic;
-  decode.reader = reader;
-  decode.max_buffer_bytes = max_buffer_bytes;
-  status = native_decode_value(&decode, shape, temporary, 1u, root_path, &scratch);
-  if (status == DATA_BIND_OK) {
-    status = native_publish_value(diagnostic, shape, destination, temporary, root_path);
-    if (status != DATA_BIND_OK &&
-        native_restore_value(shape, destination) != DATA_BIND_OK)
-      status = native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-                           "Destination rollback did not restore semantic zero");
-  }
-
-  if (native_restore_value(shape, temporary) != DATA_BIND_OK && status == DATA_BIND_OK)
-    status = native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-                         "Temporary native storage did not restore semantic zero");
-  if (status == DATA_BIND_OK) {
-    if (usage != NULL) {
-      usage->items = decode.items;
-      usage->owned_bytes = decode.owned_bytes;
-    }
-    native_reset_diagnostic(diagnostic);
-  }
-  return status;
+  return native_decode_admitted(
+      options, shape, reader, destination, temporary, arena,
+      root_path, max_buffer_bytes, usage, diagnostic);
 }
 
 /* Both entry points use the same validator, decoder and rollback path. The
