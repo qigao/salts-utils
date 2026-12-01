@@ -1,25 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
-switch -Regex ($env:SDK_PROFILE) {
-  '^(windows|linux|macos)-(msvc|llvm-mingw|gcc|clang)-(x64|arm64)(-tsan)?$' {
-    $platform = "$($Matches[1])-$($Matches[3])"
-    $compiler = $Matches[2]
-    $preset = switch ($compiler) {
-      'msvc' { 'tests-msvc' }
-      'clang' { if ($Matches[4]) { 'tsan' } else { 'tests' } }
-      default { 'tests' }
-    }
-  }
-  '^android-(arm64|x64)$' {
-    $platform = $env:SDK_PROFILE
-    $compiler = 'clang'
-    $preset = 'release'
-  }
-  default { throw "Unsupported SaltsUtils SDK profile: $env:SDK_PROFILE" }
-}
+$preset = if ($env:CI_PRESET -eq 'tests-msvc-arm64') { 'tests-msvc' } else { $env:CI_PRESET }
 
-if ($compiler -eq 'msvc') {
+if ($env:SLATE_COMPILER -eq 'msvc') {
   $env:VCPKG_INSTALLED_DIR_MSVC = $env:VCPKG_INSTALLED_DIR
   $env:SALTS_BASE_ROOT_MSVC = $env:SALTS_BASE_ROOT
   $env:CMETA_ROOT_MSVC = $env:CMETA_ROOT
@@ -27,7 +11,7 @@ if ($compiler -eq 'msvc') {
 
 $output = "build/$env:CI_PRESET"
 $stage = "$output/stage"
-$selectors = @('--preset', $preset, '--platform', $platform, '--compiler', $compiler,
+$selectors = @('--preset', $preset, '--platform', $env:SLATE_PLATFORM, '--compiler', $env:SLATE_COMPILER,
                '--build-dir', "$output/slate")
 slate doctor @selectors
 slate build @selectors
@@ -36,7 +20,7 @@ if ($env:RUN_NATIVE_TESTS -eq 'true') {
 }
 slate install @selectors --components runtime,dev --prefix $stage
 
-if ($platform.StartsWith('android-')) {
+if ($env:SLATE_PLATFORM.StartsWith('android-')) {
   $readelf = Join-Path $env:ANDROID_NDK_TOOLCHAIN_DIR 'bin/llvm-readelf'
   foreach ($library in @('libdata_bind.so', 'libjinja_cmeta.so')) {
     $headers = & $readelf --program-headers --wide "$stage/lib/$library"

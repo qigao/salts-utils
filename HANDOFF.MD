@@ -201,3 +201,28 @@
   shared-inputs artifact. Only the successful preparation job's attempt-1
   artifact existed. The Slate workflow passes the artifact name through the
   preparation job output so a lane rerun can retrieve the verified inputs.
+
+## CMeta 0.1.13 SDK
+
+- CMeta v0.1.13 at `6ff225143afee9beb66270c0dcf7992cbf895a5d` uses the
+  selected SaltsBase 0.1.11 and vcpkg-cache 0.1.9 releases. Its preparation
+  helper supplies the twelve CI profiles and their Slate selectors. The
+  CMeta SDK build inherits the upstream preset with tests disabled in the
+  CI checkout. It keeps the compiler and TSan settings while dropping the
+  CNet test dependency. [CMeta release](https://github.com/qigao/cmeta/releases/tag/v0.1.13)
+- Slate 0.1.21 passes the archive command through a response file. The Linux
+  GCC and macOS presets use `llvm-ar` like CMeta. On macOS the workflow adds
+  the archiver alone to PATH so the graph selects Apple Clang.
+- A long Windows build directory reproduced a failure in the FlowMQ and
+  socket projection fixtures. The backend appends a temporary suffix to the
+  compiler's staged filename. The failed FlowMQ path was 261 characters.
+  The same command succeeded with a shorter directory. The CI product graph
+  uses `build/<preset>/slate` to keep the generated paths short.
+- Windows x64 LLVM-MinGW and MSVC passed all 188 tests and installed
+  `runtime,dev` with Slate 0.1.21. The MinGW run used the published CMeta SDK,
+  then passed again through the CI preparation, source SDK and packaging
+  scripts. MSVC used the matching source SDK. The MinGW DataBind and Jinja
+  DLLs retain the previous 288 and 30 named ordinal exports.
+- Android ARM64 and x64 cross-built with NDK 28.2.13676358 and produced SDK
+  archives. Every DataBind and Jinja ELF LOAD segment had 16 KiB alignment.
+  Linux, macOS and Windows ARM64 SaltsUtils qualification remain for CI.

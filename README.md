@@ -30,6 +30,7 @@ your compiler and architecture. See [Upstream dependency versions](#upstream-dep
 The project uses [Slate 0.1.21](https://github.com/qigao/slates-build/releases/tag/v0.1.21),
 Ninja and Python 3.12. Run commands from the repository root. Slate reads the
 declared settings from `.env`. A value in the parent process takes precedence.
+Linux and macOS builds also require `llvm-ar` on `PATH`.
 
 ```sh
 slate doctor --preset release
@@ -99,7 +100,7 @@ and the exact host-tool package locks.
 
 CI selects local shared actions from the chosen infrastructure checkout.
 PR and master defaults pin vcpkg-cache 0.1.9, SaltsBase 0.1.11 and the
-immutable CMeta 0.1.12 source `abf6b803f1377c6e0354d75ef471ea3ce566a1e0`.
+immutable CMeta 0.1.13 source `6ff225143afee9beb66270c0dcf7992cbf895a5d`.
 The existing prepare job distributes verified inputs to the full graph.
 Manual dispatch can explicitly select another matched input set. No stale
 repository variable or old SDK fallback.
@@ -116,12 +117,13 @@ built against the same Base version. Native platform/FS/process/parser/Unicode
 facilities come from Base. CMeta, CFlow, CSTL and Plugin come from CMeta. The
 product does not depend on the old monorepo SaltsCore SDK.
 
-The 0.1.11 release candidate uses SaltsBase 0.1.11 and the exact CMeta
-0.1.12 source qualified in qigao/cmeta#1363. The existing
-`.github/ci/build-cmeta-sdk.ps1` source SDK entry builds that declared source
-against the selected Base/cache inputs; its install path becomes `CMETA_ROOT`.
-CI builds the immutable CMeta source through CMeta's own build entry point.
-The published Base SDK and the matching cache provide the other build inputs.
+Use the published CMeta SDK for the matching compiler and architecture where
+available. For MSVC, build the v0.1.13 source with Slate against the matching
+SaltsBase 0.1.11 SDK and set `CMETA_ROOT_MSVC` to the install prefix.
+[CMeta v0.1.13 SDKs](https://github.com/qigao/cmeta/releases/tag/v0.1.13)
+
+In CI, `.github/ci/build-cmeta-sdk.ps1` builds CMeta from the pinned source using
+the corresponding Slate preset and installs the SDK at `CMETA_ROOT`.
 
 The version in `slate.json` identifies the SDK. The manifests build C11 and
 C++17, keep Unix library code position-independent and declare the POSIX
@@ -176,7 +178,9 @@ Base and CMeta targets when calling APIs owned by those libraries.
 
 CMake consumers can continue using the installed `SaltsUtils` package and
 `salts_idl_target()` helper. Resolve the matching Base, CMeta and any Lua or
-QuickJS targets used by the consumer before importing SaltsUtils.
+QuickJS targets used by the consumer before importing SaltsUtils. CMeta 0.1.13
+publishes Slate metadata, so CMake builds need to supply the matching `CMeta::`
+targets themselves.
 
 ```cmake
 find_package(SaltsUtils CONFIG REQUIRED

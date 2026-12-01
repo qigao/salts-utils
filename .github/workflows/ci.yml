@@ -7,8 +7,8 @@ concurrency:
 env:
   VCPKG_CACHE_VERSION: ${{ inputs.vcpkg_cache_version || '0.1.9' }}
   SALTS_BASE_VERSION: ${{ inputs.salts_base_version || '0.1.11' }}
-  CMETA_REF: ${{ inputs.cmeta_ref || 'abf6b803f1377c6e0354d75ef471ea3ce566a1e0' }}
-  CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.12' }}
+  CMETA_REF: ${{ inputs.cmeta_ref || '6ff225143afee9beb66270c0dcf7992cbf895a5d' }}
+  CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.13' }}
   SLATE_VERSION: '0.1.21'
 jobs:
   prepare:
@@ -84,9 +84,9 @@ jobs:
       VCPKG_TARGET_TRIPLET: ${{ matrix.triplet }}
       CI_PRESET: ${{ matrix.preset }}
       SDK_PROFILE: ${{ matrix.sdk }}
+      SLATE_PLATFORM: ${{ matrix.platform }}
+      SLATE_COMPILER: ${{ matrix.compiler }}
       RUN_NATIVE_TESTS: ${{ matrix.test }}
-      ANDROID_ABI: ${{ matrix.android_abi }}
-      CMAKE_BUILD_PARALLEL_LEVEL: 3
     steps:
     - uses: actions/checkout@v4
       with:
@@ -139,7 +139,7 @@ jobs:
       with:
         target: ${{ matrix.sdk == 'windows-llvm-mingw-arm64' && 'arm64' || 'x64' }}
     - name: Locate Visual Studio developer environment
-      if: runner.os == 'Windows'
+      if: matrix.compiler == 'msvc'
       run: |
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
         $arch = $env:RUNNER_ARCH.ToLowerInvariant()
@@ -147,20 +147,37 @@ jobs:
         $root = & $vswhere -latest -products '*' -requires "Microsoft.VisualStudio.Component.VC.Tools.$tools" -property installationPath
         if ($LASTEXITCODE -ne 0 -or !$root) { throw 'Visual Studio C++ tools are required' }
         "VSDEVCMD_BAT=$root/Common7/Tools/VsDevCmd.bat" >> $env:GITHUB_ENV
-        "VSDEVCMD_ARCH=$arch" >> $env:GITHUB_ENV
+    - name: Install Ninja on Windows
+      if: runner.os == 'Windows'
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+          choco install ninja --yes --no-progress
+        }
     - name: Install Linux system development dependencies
       if: runner.os == 'Linux'
       shell: bash
       run: |
         set -euo pipefail
         sudo apt-get update
-        sudo apt-get install --yes --no-install-recommends ninja-build pkg-config libpipewire-0.3-dev libx11-dev libxext-dev
+        sudo apt-get install --yes --no-install-recommends ninja-build llvm pkg-config libpipewire-0.3-dev libx11-dev libxext-dev
+    - name: Install Ninja and llvm-ar on macOS
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        set -euo pipefail
+        brew install ninja llvm
+        bin="$RUNNER_TEMP/utils-llvm-bin"
+        mkdir "$bin"
+        ln -s "$(brew --prefix llvm)/bin/llvm-ar" "$bin/llvm-ar"
+        echo "$bin" >> "$GITHUB_PATH"
     - name: Select the Android NDK toolchain
       if: startsWith(matrix.sdk, 'android-')
       run: |
         "ANDROID_NDK_TOOLCHAIN_DIR=$env:ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64" >> $env:GITHUB_ENV
     - name: Build the source-selected target CMeta SDK
-      run: .github/ci/build-cmeta-sdk.ps1 -Preset $env:CI_PRESET
+      run: .github/ci/build-cmeta-sdk.ps1
     - name: Build, test and archive SaltsUtils with Slate
       run: .github/ci/build-utils-sdk.ps1
     - uses: actions/upload-artifact@v4
@@ -177,7 +194,8 @@ jobs:
           build/${{ matrix.preset }}/slate/build.ninja
           build/${{ matrix.preset }}/slate/compile_commands.json
           build/${{ matrix.preset }}/slate-tests.log
-          build/upstream/cmeta/build/${{ matrix.preset }}/CMakeFiles/CMakeConfigureLog.yaml
+          build/${{ matrix.sdk }}/cmeta/slate/build.ninja
+          build/${{ matrix.sdk }}/cmeta/slate/compile_commands.json
         if-no-files-found: warn
   result:
     name: SaltsUtils CI result
