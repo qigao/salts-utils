@@ -1682,7 +1682,7 @@ int data_bind_binding_call_is_live(
 
 static DataBindStatus plan_decode_value(
     const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
+    DataBindNativeUsage *usage,
     const DataBindBindingPlanEntryOwned *owned,
     cserde_reader *reader,
     void *destination,
@@ -1690,7 +1690,7 @@ static DataBindStatus plan_decode_value(
     DataBindBindingPlanDiagnostic *diagnostic) {
   const DataBindBindingPlanEntry *entry = owned != NULL ? &owned->view : NULL;
   DataBindNativeOptions field_options;
-  DataBindNativeDecodeUsage field_usage = {0u, 0u};
+  DataBindNativeUsage field_usage = {0u, 0u};
   DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
   DataBindStatus status;
 
@@ -1749,7 +1749,7 @@ DataBindStatus data_bind_binding_plan_bind_inputs(
   size_t initialized_params = 0u;
   int request_initialized = 0;
   DataBindStatus status;
-  DataBindNativeDecodeUsage usage = {0u, 0u};
+  DataBindNativeUsage usage = {0u, 0u};
 
   if (!plan_diag_header_valid(diagnostic)) return DATA_BIND_ERR_INVALID_ARG;
   plan_diag_clear(diagnostic);
@@ -2482,7 +2482,7 @@ static DataBindStatus plan_client_bind_success(
     DataBindBindingCallFrame *frame,
     DataBindBindingPlanDiagnostic *diagnostic) {
   DataBindStatus status;
-  DataBindNativeDecodeUsage usage = {0u, 0u};
+  DataBindNativeUsage usage = {0u, 0u};
   size_t initialized_param_limit = 0u;
   int root_initialized = 0;
   size_t i;
@@ -2910,7 +2910,7 @@ DataBindStatus data_bind_binding_plan_bind_outcome(
     const DataBindBindingPlanEntry *entry;
     const DataBindNativePlan *native_plan;
     DataBindError error = DATA_BIND_ERROR_INIT;
-    DataBindNativeDecodeUsage usage = {0u, 0u};
+    DataBindNativeUsage usage = {0u, 0u};
     cserde_reader reader = {0};
     DataBindBindingValueState state = DATA_BIND_VALUE_STATE_ABSENT;
     unsigned char *envelope;
