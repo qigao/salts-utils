@@ -4280,7 +4280,13 @@ static JINJA_CMETA_STATUS jinja_create_iterator(JINJA_CMETA_PROVIDER *provider,
   status = jinja_ensure_collection_storage(provider, 1u);
   if (status != JINJA_CMETA_OK) return status;
   source = jinja_cmeta_values_at(&provider->shared.values, provider->shared.collection_value_count++);
-  *source = *operand;
+  /* Batch, slice and transform own their input in their dedicated state;
+   * only items, reverse and loop need a retained copy in the source slot. */
+  if (kind == JINJA_CMETA_ITERATOR_ITEMS || kind == JINJA_CMETA_ITERATOR_REVERSE ||
+      kind == JINJA_CMETA_ITERATOR_LOOP)
+    *source = *operand;
+  else
+    *source = (JINJA_CMETA_VALUE){0};
   source->iterator_cursor = 0u;
   source->iterator_kind = kind;
   *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_ITERATOR, .iterator = source};
@@ -10165,18 +10171,14 @@ static int jinja_dump(void *opaque_node, int (*out_fn)(const char *, size_t, voi
     return out_fn(node->instance->module_body.data, node->instance->module_body.len, renderer_data);
   }
   if (node->is_loop_object || node->is_missing) {
-    JINJA_CMETA_VALUE value = {.kind = node->is_missing ? JINJA_CMETA_VALUE_MISSING : JINJA_CMETA_VALUE_LOOP,
-        .loop = node->loop_receiver};
+    JINJA_CMETA_VALUE value = jinja_value_from_node(node);
     JINJA_CMETA_STATUS status = jinja_dump_value_repr(provider, &value, 0u, out_fn, renderer_data);
     if (status != JINJA_CMETA_OK) jinja_provider_fail(provider, status);
     return status == JINJA_CMETA_OK ? 0 : -1;
   }
   if (node->expression_kind == JINJA_CMETA_EXPRESSION_NAMESPACE ||
       node->expression_kind == JINJA_CMETA_EXPRESSION_CALL) {
-    JINJA_CMETA_VALUE value = {.kind = node->expression_kind == JINJA_CMETA_EXPRESSION_CALL
-        ? JINJA_CMETA_VALUE_CALLABLE : JINJA_CMETA_VALUE_NAMESPACE,
-        .callable_kind = node->callable_kind, .namespace_dict = node->namespace_dict,
-        .closure = node->closure, .host_callable = node->host_callable};
+    JINJA_CMETA_VALUE value = jinja_value_from_node(node);
     JINJA_CMETA_STATUS status = jinja_dump_value_repr(provider, &value, 0u, out_fn, renderer_data);
     if (status != JINJA_CMETA_OK) jinja_provider_fail(provider, status);
     return status == JINJA_CMETA_OK ? 0 : -1;
