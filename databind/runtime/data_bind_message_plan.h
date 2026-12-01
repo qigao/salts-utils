@@ -77,11 +77,12 @@ typedef struct DataBindMessagePlanDiagnostic {
  * binding.
  *
  * The plan owns DataBind presence/null/default/constraint facts, compiled
- * native field admission plans and a compiled ValidationPlan. It copies the native binding record and borrows its immutable
- * CMeta/state metadata. It owns no FunctionDesc, Service operation, format or transport.
+ * native root and field admission plans and a compiled ValidationPlan.
+ * It copies the native binding record and borrows immutable CMeta/state
+ * metadata. It owns no FunctionDesc, Service operation, format or transport.
  *
- * Native validation executes the compiled ValidationPlan directly. Admitted
- * field decoding uses cached native descriptor/workspace admission; nested
+ * Native validation executes the compiled ValidationPlan directly. Root
+ * lifecycle and field decode use cached descriptor/workspace admission; nested
  * Struct/list/set/map bindings traverse canonical CMeta field and borrow
  * providers; no runtime schema/reflection lookup or dynamic value tree is used.
  */
@@ -201,8 +202,11 @@ DATA_BIND_API DataBindStatus data_bind_message_plan_validate_object(
  * The function consumes one MAP value and does not probe for a following value
  * or EOF. It uses only the caller-provided DataBindNativeOptions workspace:
  * a bounded field-seen bitmap is reserved from the front, and exact field
- * native decoders use the remaining workspace. No runtime heap allocation is
- * performed by MessagePlan.
+ * native decoders use the remaining workspace. No descriptor traversal
+ * scratch is required for root lifecycle or field admission at execution.
+ * Runtime descriptor depth/item limits, aggregate payload budgets and
+ * disjoint destination/workspace/reader ranges are still enforced.
+ * No runtime heap allocation is performed by MessagePlan.
  *
  * Lists, fixed arrays and sets admit exact builtin and enum semantics,
  * owned STRING/BYTES providers, or admitted nested Struct descriptors.
