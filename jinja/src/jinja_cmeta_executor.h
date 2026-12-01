@@ -183,28 +183,40 @@ JINJA_CMETA_STATUS jinja_loop_attribute(JINJA_CMETA_PROVIDER *provider,
 JINJA_CMETA_STATUS jinja_filtered_cache_until(JINJA_CMETA_PROVIDER *provider,
                                                     JINJA_CMETA_NODE *node, size_t index);
 
-JINJA_CMETA_STATUS jinja_lookup_item(JINJA_CMETA_PROVIDER *provider,
-                                            const JINJA_CMETA_VALUE *base,
-                                            const JINJA_CMETA_VALUE *key, size_t depth,
-                                            JINJA_CMETA_VALUE *result);
-
 JINJA_CMETA_STATUS jinja_value_truthy(JINJA_CMETA_PROVIDER *provider,
                                              const JINJA_CMETA_VALUE *value, int *result);
 
 /* Shared render services used by builtin execution. */
 
-JINJA_CMETA_STATUS jinja_lookup_struct_item(JINJA_CMETA_PROVIDER *provider,
-    JINJA_CMETA_BORROWED_VIEW base, vstr name, JINJA_CMETA_VALUE *result);
-
-JINJA_CMETA_STATUS jinja_invoke_host_function(JINJA_CMETA_PROVIDER *provider,
-    const JINJA_CMETA_CALLABLE *callable, const JINJA_CMETA_CALL_INPUT *input,
-    const JINJA_CMETA_VALUE *leading, JINJA_CMETA_VALUE *value);
-
-JINJA_CMETA_STATUS jinja_build_mapping(JINJA_CMETA_PROVIDER *provider,
-    const vstr *keywords, size_t count,
-    JINJA_CMETA_EXPRESSION_KIND kind, size_t positional,
-    JINJA_CMETA_VALUE *value, JINJA_CMETA_VALUE *arguments);
-
 void jinja_provider_fail(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_STATUS status);
+
+/* Executor services used by expression evaluation and callable dispatch. */
+JINJA_CMETA_STATUS jinja_resolve_path(JINJA_CMETA_PROVIDER *provider,
+                                             JINJA_CMETA_NODE *context, vstr path,
+                                             JINJA_CMETA_NODE *result, int *found);
+
+JINJA_CMETA_NODE *jinja_nearest_loop_node(JINJA_CMETA_NODE *context);
+
+const JINJA_CMETA_VALUE *jinja_binding_find(JINJA_CMETA_PROVIDER *provider, vstr name);
+
+JINJA_CMETA_STATUS jinja_module_export(JINJA_CMETA_TEMPLATE_INSTANCE *instance,
+    vstr name, JINJA_CMETA_VALUE *value);
+
+JINJA_CMETA_STATUS jinja_block_value(JINJA_CMETA_PROVIDER *provider,
+    JINJA_CMETA_TEMPLATE_INSTANCE *start, vstr name,
+    JINJA_CMETA_CONTEXT *context, JINJA_CMETA_VALUE *value);
+
+JINJA_CMETA_STATUS jinja_super_value(JINJA_CMETA_PROVIDER *provider,
+    const JINJA_CMETA_CLOSURE *block, JINJA_CMETA_VALUE *value);
+
+JINJA_CMETA_STATUS jinja_dict_snapshot_write(JINJA_CMETA_PROVIDER *provider,
+    JINJA_CMETA_VALUE *dict, const JINJA_CMETA_VALUE *key, const JINJA_CMETA_VALUE *value);
+
+JINJA_CMETA_STATUS jinja_invoke_loop(JINJA_CMETA_PROVIDER *provider,
+    JINJA_CMETA_NODE *sequence, const JINJA_CMETA_CALL_INPUT *call, JINJA_CMETA_VALUE *value);
+
+JINJA_CMETA_STATUS jinja_invoke_function(JINJA_CMETA_PROVIDER *provider,
+    const JINJA_CMETA_CLOSURE *closure, const JINJA_CMETA_CALL_INPUT *input,
+    JINJA_CMETA_VALUE *value);
 
 #endif

@@ -6,8 +6,6 @@
 #include <stdint.h>
 #include <cstl/allocator.h>
 
-int jinja_cmeta_is_builtin_global(vstr name);
-
 #define JINJA_CMETA_EXPRESSION_NAME_PREFIX "@jinja_expr:"
 #define JINJA_CMETA_CURRENT_LOOP_NAME "@jinja_current_loop"
 #define JINJA_CMETA_MAX_COMPILED_EXPRESSIONS JINJA_CMETA_MAX_CONDITION_BRANCHES
@@ -436,6 +434,7 @@ JINJA_CMETA_TEMPLATE *jinja_cmeta_compile_with_environment(vstr source,
 
 void jinja_cmeta_error_clear(JINJA_CMETA_ERROR *error);
 void jinja_cmeta_error_name(JINJA_CMETA_ERROR *error, vstr name);
+JINJA_CMETA_EXPRESSION_KIND jinja_builtin_global_kind(vstr name);
 int jinja_builtin_filter_kind(vstr name, JINJA_CMETA_EXPRESSION_KIND *kind);
 int jinja_builtin_test_kind(vstr name, JINJA_CMETA_TEST_KIND *kind);
 void jinja_cmeta_error_set(JINJA_CMETA_ERROR *error, JINJA_CMETA_STATUS status, size_t offset,
