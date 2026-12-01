@@ -2,6 +2,9 @@
   "targets": {
     "databind_monocypher": {
       "kind": "static",
+      "options": {
+        "symbolVisibility": "hidden"
+      },
       "sources": {
         "files": [
           "databind_monocypher.c"
