@@ -188,22 +188,28 @@ int jinja_string_bytes_fit(const JINJA_CMETA_PROVIDER *provider, size_t size);
 JINJA_CMETA_STATUS jinja_value_truthy(JINJA_CMETA_PROVIDER *provider,
                                              const JINJA_CMETA_VALUE *value, int *result);
 
-JINJA_CMETA_STATUS jinja_attribute_parts(JINJA_CMETA_PROVIDER *provider,
-    const JINJA_CMETA_VALUE *attribute, JINJA_CMETA_VALUE *parts);
 
-JINJA_CMETA_STATUS jinja_project_attribute(JINJA_CMETA_PROVIDER *provider,
-    const JINJA_CMETA_VALUE *parts, const JINJA_CMETA_VALUE *default_value, JINJA_CMETA_VALUE *item);
 
-JINJA_CMETA_STATUS jinja_case_value(JINJA_CMETA_PROVIDER *provider,
-    JINJA_CMETA_VALUE *operand, unicode_case_mode mode, JINJA_CMETA_VALUE *result);
 
-JINJA_CMETA_STATUS jinja_apply_filter(JINJA_CMETA_PROVIDER *provider,
-    JINJA_CMETA_NODE *context, JINJA_CMETA_EXPRESSION_KIND kind, vstr name,
-    JINJA_CMETA_VALUE *operand,
-    const JINJA_CMETA_CALL_INPUT *input, JINJA_CMETA_VALUE *value);
 
-JINJA_CMETA_STATUS jinja_apply_test(JINJA_CMETA_PROVIDER *provider,
-    JINJA_CMETA_TEST_KIND kind, vstr name, JINJA_CMETA_VALUE *operand,
-    const JINJA_CMETA_CALL_INPUT *input, size_t depth, JINJA_CMETA_VALUE *value);
+
+/* Shared render services used by builtin execution. */
+JINJA_CMETA_STATUS jinja_dump_value_repr(JINJA_CMETA_PROVIDER *provider,
+    const JINJA_CMETA_VALUE *value, size_t depth,
+    int (*out_fn)(const char *, size_t, void *), void *renderer_data);
+
+JINJA_CMETA_STATUS jinja_lookup_struct_item(JINJA_CMETA_PROVIDER *provider,
+    JINJA_CMETA_BORROWED_VIEW base, vstr name, JINJA_CMETA_VALUE *result);
+
+JINJA_CMETA_STATUS jinja_invoke_host_function(JINJA_CMETA_PROVIDER *provider,
+    const JINJA_CMETA_CALLABLE *callable, const JINJA_CMETA_CALL_INPUT *input,
+    const JINJA_CMETA_VALUE *leading, JINJA_CMETA_VALUE *value);
+
+JINJA_CMETA_STATUS jinja_build_mapping(JINJA_CMETA_PROVIDER *provider,
+    const vstr *keywords, size_t count,
+    JINJA_CMETA_EXPRESSION_KIND kind, size_t positional,
+    JINJA_CMETA_VALUE *value, JINJA_CMETA_VALUE *arguments);
+
+void jinja_provider_fail(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_STATUS status);
 
 #endif
