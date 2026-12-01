@@ -138,17 +138,19 @@ root suite. Dynamic container/optional support is not added by this fix.
 
 ## Encode path
 
-The native writer uses the same `DataBindNativeOptions` graph and budget
-policy as the direct-reader path. `data_bind_native_encode()` calls the
-existing native measurement/preflight logic before the first CSerde writer
-callback, so descriptor validation is not duplicated.
-
-The encoder does not need staging storage because it never mutates the source.
-The configured workspace is still required for bounded descriptor traversal.
-`max_depth` and `max_items` bound the same canonical graph, while
-`max_owned_bytes` bounds the aggregate STRING/BYTES payload exposed through
-CMeta buffer read views.
+The standalone native encoder uses existing native measurement/admission before
+the first writer token, with caller-provided traversal scratch. Native and
+provider-backed MessagePlan encoders instead reuse their immutable field plans
+and cached root requirements. Both execute the same canonical value encoder.
+MessagePlan encoding needs no traversal or staging workspace; a NULL workspace
+with zero bytes is valid. Source size/alignment, supplied workspace disjointness
+and writer controls remain checked. Root descriptor admission applies before
+output; actual VALUE item and owned-byte usage is cumulative across fields,
+including the logical MAP root item. State-only ABSENT/NULL fields keep the
+existing decode usage policy. Owned-byte accounting covers logical STRING/BYTES
+payload, not provider allocation capacity.
 
 The CSerde writer remains caller-owned and is left READY on successful encode;
 the caller decides when outer framing is complete and when to call
-`cserde_writer_finish()`.
+`cserde_writer_finish()`. A failure may occur after earlier tokens were accepted;
+MessagePlan does not provide transport output rollback.
