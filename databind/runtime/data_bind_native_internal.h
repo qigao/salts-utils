@@ -31,6 +31,13 @@ typedef struct DataBindNativeDecodeUsage {
   size_t owned_bytes;
 } DataBindNativeDecodeUsage;
 
+/* Decode an already-admitted field; usage is written only on success.
+ * The caller owns the immutable plan and supplies remaining runtime budgets. */
+DataBindStatus data_bind_native_plan_decode_usage(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    cserde_reader *reader, void *destination, size_t destination_bytes,
+    DataBindNativeDecodeUsage *usage, DataBindNativeDiagnostic *diagnostic);
+
 /*
  * Decode one canonical native value and publish exact runtime budget usage.
  *
