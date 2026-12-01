@@ -107,13 +107,15 @@ spec("Jinja retained VALUE spans") {
     static const char text[] = "Ada";
     static const int64_t native_integer = 73;
     JINJA_CMETA_VALUE dictionary = {.kind = JINJA_CMETA_VALUE_DICT};
+    JINJA_CMETA_NODE loop = {0};
+    JINJA_CMETA_RANGE range = {.start = 1, .stop = 9, .step = 2, .count = 4, .identity = 71};
     store.limit = SLOT_LIMIT;
     JINJA_CMETA_VALUE *addresses[SLOT_LIMIT] = {0};
     for (size_t i = 0u; i < SLOT_LIMIT; ++i) {
       check_equal(jinja_cmeta_values_prepare(&store, i, 1u), JINJA_CMETA_OK);
       addresses[i] = jinja_cmeta_values_at(&store, i);
       check_not_null(addresses[i]);
-      switch (i % 6u) {
+      switch (i % 9u) {
       case 0u:
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_INTEGER, .integer = (int64_t)i};
@@ -130,16 +132,30 @@ spec("Jinja retained VALUE spans") {
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_STRING,
             .string = vstr_from_buf(text, sizeof(text) - 1u),
-            .string_safe = (i / 6u % 2u) != 0u};
+            .string_safe = (i / 9u % 2u) != 0u};
         break;
       case 4u:
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_BORROWED,
             .borrowed = {.object = &native_integer, .desc = &cmeta_data_int64}};
         break;
-      default:
+      case 5u:
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_NAMESPACE, .namespace_dict = &dictionary};
+        break;
+      case 6u:
+        *addresses[i] = (JINJA_CMETA_VALUE){
+            .kind = JINJA_CMETA_VALUE_RANGE, .range = range};
+        break;
+      case 7u:
+        *addresses[i] = (JINJA_CMETA_VALUE){
+            .kind = JINJA_CMETA_VALUE_CALLABLE,
+            .callable = {.kind = JINJA_CMETA_EXPRESSION_RANGE_INDEX, .range = range}};
+        break;
+      default:
+        *addresses[i] = (JINJA_CMETA_VALUE){
+            .kind = JINJA_CMETA_VALUE_CALLABLE,
+            .callable = {.kind = JINJA_CMETA_EXPRESSION_LOOP_CHANGED, .loop = &loop}};
         break;
       }
       addresses[i]->identity.serial = i + 1u;
@@ -148,7 +164,7 @@ spec("Jinja retained VALUE spans") {
       const JINJA_CMETA_VALUE *saved = jinja_cmeta_values_at(&store, i);
       check_true(saved == addresses[i]);
       check_equal(saved->identity.serial, i + 1u);
-      switch (i % 6u) {
+      switch (i % 9u) {
       case 0u:
         check_equal(saved->kind, JINJA_CMETA_VALUE_INTEGER);
         check_equal(saved->integer, (int64_t)i);
@@ -164,7 +180,7 @@ spec("Jinja retained VALUE spans") {
       case 3u:
         check_equal(saved->kind, JINJA_CMETA_VALUE_STRING);
         check_true(vstr_eq(saved->string, vstr_from_cstr(text)));
-        check_equal(saved->string_safe, (i / 6u % 2u) != 0u);
+        check_equal(saved->string_safe, (i / 9u % 2u) != 0u);
         break;
       case 4u:
         check_equal(saved->kind, JINJA_CMETA_VALUE_BORROWED);
@@ -172,10 +188,26 @@ spec("Jinja retained VALUE spans") {
         check_true(saved->borrowed.desc == &cmeta_data_int64);
         check_equal(*(const int64_t *)saved->borrowed.object, native_integer);
         break;
-      default:
+      case 5u:
         check_equal(saved->kind, JINJA_CMETA_VALUE_NAMESPACE);
         check_true(saved->namespace_dict == &dictionary);
         check_equal(saved->namespace_dict->kind, JINJA_CMETA_VALUE_DICT);
+        break;
+      case 6u:
+        check_equal(saved->kind, JINJA_CMETA_VALUE_RANGE);
+        check_equal(saved->range.identity, range.identity);
+        check_equal(saved->range.count, range.count);
+        break;
+      case 7u:
+        check_equal(saved->kind, JINJA_CMETA_VALUE_CALLABLE);
+        check_equal(saved->callable.kind, JINJA_CMETA_EXPRESSION_RANGE_INDEX);
+        check_equal(saved->callable.range.identity, range.identity);
+        check_equal(saved->callable.range.stop, range.stop);
+        break;
+      default:
+        check_equal(saved->kind, JINJA_CMETA_VALUE_CALLABLE);
+        check_equal(saved->callable.kind, JINJA_CMETA_EXPRESSION_LOOP_CHANGED);
+        check_true(saved->callable.loop == &loop);
         break;
       }
     }

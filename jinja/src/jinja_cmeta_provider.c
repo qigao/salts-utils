@@ -738,7 +738,6 @@ static JINJA_CMETA_NODE *jinja_provider_collection_node(JINJA_CMETA_PROVIDER *pr
   node->object = &node->owned_sequence;
   node->desc = &cmeta_data_sequence;
   node->parent = parent;
-  node->first_collection_item = value->first_collection_item;
   node->collection_item_count = value->collection_item_count;
   node->collection_values = value->collection_values;
   node->expression_kind = value->kind == JINJA_CMETA_VALUE_LIST    ? JINJA_CMETA_EXPRESSION_LIST
@@ -788,7 +787,7 @@ static int jinja_range_named_value(const JINJA_CMETA_RANGE *range, vstr name, JI
   if (jinja_name_equal(name.data, name.len, "count")) method = JINJA_CMETA_EXPRESSION_RANGE_COUNT;
   else if (jinja_name_equal(name.data, name.len, "index")) method = JINJA_CMETA_EXPRESSION_RANGE_INDEX;
   else return 0;
-  *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .range = *range, .callable_kind = method};
+  *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable = {.kind = method, .range = *range}};
   return 1;
 }
 
@@ -995,9 +994,9 @@ static JINJA_CMETA_STATUS jinja_loop_attribute(JINJA_CMETA_PROVIDER *provider,
   const JINJA_CMETA_NODE *loop = sequence->loop_current;
   *result = (JINJA_CMETA_VALUE){0};
   if (vstr_eq(name, vstr_from_cstr("cycle")) || vstr_eq(name, vstr_from_cstr("changed"))) {
-    *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .loop = sequence,
-        .callable_kind = vstr_eq(name, vstr_from_cstr("cycle"))
-            ? JINJA_CMETA_EXPRESSION_LOOP_CYCLE : JINJA_CMETA_EXPRESSION_LOOP_CHANGED};
+    *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable = {.loop = sequence,
+        .kind = vstr_eq(name, vstr_from_cstr("cycle"))
+            ? JINJA_CMETA_EXPRESSION_LOOP_CYCLE : JINJA_CMETA_EXPRESSION_LOOP_CHANGED}};
     return JINJA_CMETA_OK;
   }
   if (vstr_eq(name, vstr_from_cstr("previtem")) || vstr_eq(name, vstr_from_cstr("nextitem"))) {
@@ -2689,18 +2688,33 @@ static JINJA_CMETA_STATUS jinja_compare_values_impl(JINJA_CMETA_PROVIDER *provid
       return JINJA_CMETA_ERR_RENDER;
     int equal = left_value->kind == JINJA_CMETA_VALUE_CALLABLE &&
                 right_value->kind == JINJA_CMETA_VALUE_CALLABLE &&
-                left_value->callable_kind == right_value->callable_kind &&
-                left_value->helper == right_value->helper &&
-                left_value->host_callable == right_value->host_callable;
-    if (equal && (left_value->callable_kind == JINJA_CMETA_EXPRESSION_RANGE_COUNT ||
-                  left_value->callable_kind == JINJA_CMETA_EXPRESSION_RANGE_INDEX))
-      equal = left_value->range.identity == right_value->range.identity;
-    if (equal && (left_value->callable_kind == JINJA_CMETA_EXPRESSION_MACRO ||
-                  left_value->callable_kind == JINJA_CMETA_EXPRESSION_BLOCK))
-      equal = left_value->closure == right_value->closure;
-    if (equal && (left_value->callable_kind == JINJA_CMETA_EXPRESSION_LOOP_CYCLE ||
-                  left_value->callable_kind == JINJA_CMETA_EXPRESSION_LOOP_CHANGED))
-      equal = left_value->loop == right_value->loop;
+                left_value->callable.kind == right_value->callable.kind;
+    if (equal) {
+      const JINJA_CMETA_CALLABLE_VALUE *left = &left_value->callable;
+      const JINJA_CMETA_CALLABLE_VALUE *right = &right_value->callable;
+      if (left->kind == 0) equal = left->host == right->host;
+      else switch (left->kind) {
+      case JINJA_CMETA_EXPRESSION_RANGE_COUNT:
+      case JINJA_CMETA_EXPRESSION_RANGE_INDEX:
+        equal = left->range.identity == right->range.identity;
+        break;
+      case JINJA_CMETA_EXPRESSION_MACRO:
+      case JINJA_CMETA_EXPRESSION_BLOCK:
+        equal = left->closure == right->closure;
+        break;
+      case JINJA_CMETA_EXPRESSION_LOOP_CYCLE:
+      case JINJA_CMETA_EXPRESSION_LOOP_CHANGED:
+        equal = left->loop == right->loop;
+        break;
+      case JINJA_CMETA_EXPRESSION_CYCLER_NEXT:
+      case JINJA_CMETA_EXPRESSION_CYCLER_RESET:
+      case JINJA_CMETA_EXPRESSION_JOINER_CALL:
+        equal = left->helper == right->helper;
+        break;
+      default:
+        break;
+      }
+    }
     *result = comparison == JINJA_CMETA_COMPARISON_EQUAL ? equal : !equal;
     return JINJA_CMETA_OK;
   }
@@ -3080,12 +3094,7 @@ static JINJA_CMETA_VALUE jinja_value_from_node(const JINJA_CMETA_NODE *node) {
     break;
   case JINJA_CMETA_EXPRESSION_CALL:
     value.kind = JINJA_CMETA_VALUE_CALLABLE;
-    value.callable_kind = node->callable_kind;
-    value.range = node->range;
-    value.closure = node->closure;
-    value.helper = node->helper;
-    value.host_callable = node->host_callable;
-    value.loop = node->loop_receiver;
+    value.callable = node->callable;
     break;
   case JINJA_CMETA_EXPRESSION_NAMESPACE:
     value.kind = JINJA_CMETA_VALUE_NAMESPACE;
@@ -3128,7 +3137,6 @@ static JINJA_CMETA_VALUE jinja_value_from_node(const JINJA_CMETA_NODE *node) {
     value.kind = node->expression_kind == JINJA_CMETA_EXPRESSION_LIST
         ? JINJA_CMETA_VALUE_LIST : node->expression_kind == JINJA_CMETA_EXPRESSION_TUPLE
         ? JINJA_CMETA_VALUE_TUPLE : JINJA_CMETA_VALUE_DICT;
-    value.first_collection_item = node->first_collection_item;
     value.collection_item_count = node->collection_item_count;
     value.collection_values = node->collection_values;
     break;
@@ -3235,7 +3243,6 @@ static JINJA_CMETA_STATUS jinja_evaluate_collection(JINJA_CMETA_PROVIDER *provid
   value->kind = dict                                              ? JINJA_CMETA_VALUE_DICT
                 : expression->kind == JINJA_CMETA_EXPRESSION_LIST ? JINJA_CMETA_VALUE_LIST
                                                                   : JINJA_CMETA_VALUE_TUPLE;
-  value->first_collection_item = expression->first_collection_item;
   value->collection_item_count = expression->collection_item_count;
   value->collection_values = count != 0u ? jinja_cmeta_values_at(&provider->shared.values, offset) : NULL;
   if (dict) {
@@ -3441,10 +3448,10 @@ static JINJA_CMETA_STATUS jinja_call_range_method(JINJA_CMETA_PROVIDER *provider
     const JINJA_CMETA_VALUE *receiver, const JINJA_CMETA_VALUE *argument, JINJA_CMETA_VALUE *value) {
   uint64_t position;
   int found;
-  JINJA_CMETA_STATUS status = jinja_range_find(provider, &receiver->range, argument, &found, &position);
+  JINJA_CMETA_STATUS status = jinja_range_find(provider, &receiver->callable.range, argument, &found, &position);
   if (status != JINJA_CMETA_OK) return status;
   value->kind = JINJA_CMETA_VALUE_INTEGER;
-  if (receiver->callable_kind == JINJA_CMETA_EXPRESSION_RANGE_COUNT) value->integer = found ? 1 : 0;
+  if (receiver->callable.kind == JINJA_CMETA_EXPRESSION_RANGE_COUNT) value->integer = found ? 1 : 0;
   else {
     if (!found) return JINJA_CMETA_ERR_RENDER;
     if (position > INT64_MAX) return JINJA_CMETA_ERR_CAPACITY;
@@ -3649,7 +3656,7 @@ static void jinja_helper_attribute(const JINJA_CMETA_VALUE *base, vstr name, JIN
     else if (vstr_eq(name, vstr_from_cstr("__call__"))) method = JINJA_CMETA_EXPRESSION_JOINER_CALL;
   }
   if (method != 0)
-    *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable_kind = method, .helper = helper};
+    *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable = {.kind = method, .helper = helper}};
 }
 
 static const char jinja_groupby_identity = 0;
@@ -3688,24 +3695,24 @@ static JINJA_CMETA_STATUS jinja_lookup_item(JINJA_CMETA_PROVIDER *provider,
     if (status != JINJA_CMETA_OK || !valid) return status;
     return jinja_loop_attribute(provider, base->loop, name, result);
   }
-  if (base->kind == JINJA_CMETA_VALUE_CALLABLE && base->callable_kind == JINJA_CMETA_EXPRESSION_MACRO) {
+  if (base->kind == JINJA_CMETA_VALUE_CALLABLE && base->callable.kind == JINJA_CMETA_EXPRESSION_MACRO) {
     vstr name;
     status = jinja_lookup_string_key(provider, key, &name, &valid);
     if (status != JINJA_CMETA_OK || !valid) return status;
-    return jinja_macro_attribute(provider, base->closure, name, result);
+    return jinja_macro_attribute(provider, base->callable.closure, name, result);
   }
-  if (base->kind == JINJA_CMETA_VALUE_CALLABLE && base->callable_kind == JINJA_CMETA_EXPRESSION_BLOCK) {
+  if (base->kind == JINJA_CMETA_VALUE_CALLABLE && base->callable.kind == JINJA_CMETA_EXPRESSION_BLOCK) {
     vstr name;
     status = jinja_lookup_string_key(provider, key, &name, &valid);
     if (status != JINJA_CMETA_OK || !valid) return status;
     if (vstr_eq(name, vstr_from_cstr("super")))
-      return jinja_super_value(provider, base->closure, result);
+      return jinja_super_value(provider, base->callable.closure, result);
     if (vstr_eq(name, vstr_from_cstr("name"))) {
-      if (base->closure == NULL || base->closure->instance == NULL ||
-          base->closure->function >= base->closure->instance->templ->function_count)
+      if (base->callable.closure == NULL || base->callable.closure->instance == NULL ||
+          base->callable.closure->function >= base->callable.closure->instance->templ->function_count)
         return JINJA_CMETA_ERR_METADATA;
-      const JINJA_CMETA_TEMPLATE *templ = base->closure->instance->templ;
-      const JINJA_CMETA_FUNCTION *function = &templ->functions[base->closure->function];
+      const JINJA_CMETA_TEMPLATE *templ = base->callable.closure->instance->templ;
+      const JINJA_CMETA_FUNCTION *function = &templ->functions[base->callable.closure->function];
       *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_STRING,
           .string = vstr_from_buf(templ->program_strings + function->name_offset, function->name_length)};
     }
@@ -3866,10 +3873,10 @@ static JINJA_CMETA_STATUS jinja_resolve_value_path(JINJA_CMETA_PROVIDER *provide
       if (host == NULL) host = jinja_cmeta_env_find_tag(
           provider->instance->templ->env, vstr_from_buf(path.data, end));
       if (host != NULL && !found)
-        *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .host_callable = host};
+        *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable = {.host = host}};
       return JINJA_CMETA_OK;
     }
-    if (!found) *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable_kind = builtin};
+    if (!found) *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable = {.kind = builtin}};
   }
   else *value = *binding;
   while (end < path.len) {
@@ -3952,12 +3959,12 @@ static JINJA_CMETA_STATUS jinja_global_value(JINJA_CMETA_PROVIDER *provider,
     return JINJA_CMETA_OK;
   }
   JINJA_CMETA_EXPRESSION_KIND kind = jinja_global_kind(name);
-  if (kind != 0) *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable_kind = kind};
+  if (kind != 0) *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable = {.kind = kind}};
   else {
     const JINJA_CMETA_CALLABLE *host = jinja_cmeta_env_find_function(
         provider->instance->templ->env, name);
     if (host == NULL) host = jinja_cmeta_env_find_tag(provider->instance->templ->env, name);
-    if (host != NULL) *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .host_callable = host};
+    if (host != NULL) *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable = {.host = host}};
   }
   return JINJA_CMETA_OK;
 }
@@ -5597,7 +5604,7 @@ static JINJA_CMETA_STATUS jinja_collect_call_input(JINJA_CMETA_PROVIDER *provide
       if (caller != NULL && item->expansion == JINJA_CMETA_EXPAND_KEYWORD) {
         const vstr keyword = vstr_from_cstr("caller");
         JINJA_CMETA_VALUE injected = {.kind = JINJA_CMETA_VALUE_CALLABLE,
-            .callable_kind = JINJA_CMETA_EXPRESSION_MACRO, .closure = caller};
+            .callable = {.kind = JINJA_CMETA_EXPRESSION_MACRO, .closure = caller}};
         JINJA_CMETA_STATUS status = jinja_call_input_append(provider, input, &injected, &keyword);
         if (status != JINJA_CMETA_OK) return status;
         caller = NULL;
@@ -5612,7 +5619,7 @@ static JINJA_CMETA_STATUS jinja_collect_call_input(JINJA_CMETA_PROVIDER *provide
   if (caller != NULL) {
     const vstr keyword = vstr_from_cstr("caller");
     JINJA_CMETA_VALUE injected = {.kind = JINJA_CMETA_VALUE_CALLABLE,
-        .callable_kind = JINJA_CMETA_EXPRESSION_MACRO, .closure = caller};
+        .callable = {.kind = JINJA_CMETA_EXPRESSION_MACRO, .closure = caller}};
     return jinja_call_input_append(provider, input, &injected, &keyword);
   }
   return JINJA_CMETA_OK;
@@ -5833,27 +5840,27 @@ static JINJA_CMETA_STATUS jinja_invoke_callable(JINJA_CMETA_PROVIDER *provider,
   if (target->kind == JINJA_CMETA_VALUE_JOINER)
     return jinja_call_helper(target->helper, JINJA_CMETA_EXPRESSION_JOINER_CALL, &input, value);
   if (target->kind != JINJA_CMETA_VALUE_CALLABLE) return JINJA_CMETA_ERR_RENDER;
-  if (target->host_callable != NULL)
-    return jinja_invoke_host_function(provider, target->host_callable, &input, NULL, value);
-  switch (target->callable_kind) {
+  if (target->callable.kind == 0)
+    return jinja_invoke_host_function(provider, target->callable.host, &input, NULL, value);
+  switch (target->callable.kind) {
   case JINJA_CMETA_EXPRESSION_CYCLER:
   case JINJA_CMETA_EXPRESSION_JOINER:
-    return jinja_build_helper(provider, target->callable_kind, &input, value);
+    return jinja_build_helper(provider, target->callable.kind, &input, value);
   case JINJA_CMETA_EXPRESSION_CYCLER_NEXT:
   case JINJA_CMETA_EXPRESSION_CYCLER_RESET:
   case JINJA_CMETA_EXPRESSION_JOINER_CALL:
-    return jinja_call_helper(target->helper, target->callable_kind, &input, value);
+    return jinja_call_helper(target->callable.helper, target->callable.kind, &input, value);
   case JINJA_CMETA_EXPRESSION_LOOP_CYCLE:
   case JINJA_CMETA_EXPRESSION_LOOP_CHANGED:
-    return jinja_call_loop_method(provider, target->loop, target->callable_kind, &input, depth, value);
+    return jinja_call_loop_method(provider, target->callable.loop, target->callable.kind, &input, depth, value);
   case JINJA_CMETA_EXPRESSION_MACRO:
   case JINJA_CMETA_EXPRESSION_BLOCK:
-    return jinja_invoke_function(provider, target->closure, &input, value);
+    return jinja_invoke_function(provider, target->callable.closure, &input, value);
   case JINJA_CMETA_EXPRESSION_DICT_CALL:
   case JINJA_CMETA_EXPRESSION_NAMESPACE:
     if (input.positional > 1u) return JINJA_CMETA_ERR_RENDER;
     return jinja_build_mapping(provider, input.keywords, input.count,
-        target->callable_kind, input.positional, value, input.values);
+        target->callable.kind, input.positional, value, input.values);
   case JINJA_CMETA_EXPRESSION_RANGE:
     if (input.positional != input.count) return JINJA_CMETA_ERR_RENDER;
     return jinja_build_range(provider, input.values, input.positional, value);
@@ -5894,7 +5901,7 @@ static JINJA_CMETA_STATUS jinja_attribute_parts(JINJA_CMETA_PROVIDER *provider,
   JINJA_CMETA_STATUS status;
   size_t count = 1u;
   const size_t offset = provider->shared.collection_value_count;
-  memset(parts, 0, sizeof(*parts));
+  *parts = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_LIST};
   if (attribute == NULL || attribute->kind == JINJA_CMETA_VALUE_NONE) return JINJA_CMETA_OK;
   const int string = jinja_value_is_string(attribute);
   if (string) {
@@ -7348,7 +7355,8 @@ static JINJA_CMETA_STATUS jinja_urlize_value(JINJA_CMETA_PROVIDER *provider,
     const JINJA_CMETA_VALUE *nofollow_value, const JINJA_CMETA_VALUE *target_value,
     const JINJA_CMETA_VALUE *rel_value, const JINJA_CMETA_VALUE *extra_value,
     JINJA_CMETA_VALUE *result) {
-  JINJA_CMETA_VALUE string, target = {0}, rel = {0}, extras = {0};
+  JINJA_CMETA_VALUE string, target = {0}, rel = {0};
+  JINJA_CMETA_VALUE extras = {.kind = JINJA_CMETA_VALUE_LIST};
   int has_limit = 0;
   int64_t limit = 0;
   int nofollow = 0;
@@ -7438,8 +7446,8 @@ static JINJA_CMETA_STATUS jinja_attr_value(JINJA_CMETA_PROVIDER *provider,
       operand->kind == JINJA_CMETA_VALUE_NAMESPACE || operand->kind == JINJA_CMETA_VALUE_RANGE ||
       operand->kind == JINJA_CMETA_VALUE_CYCLER || operand->kind == JINJA_CMETA_VALUE_JOINER ||
       (operand->kind == JINJA_CMETA_VALUE_TUPLE && operand->identity.source == &jinja_groupby_identity) ||
-      (operand->kind == JINJA_CMETA_VALUE_CALLABLE && (operand->callable_kind == JINJA_CMETA_EXPRESSION_MACRO ||
-          operand->callable_kind == JINJA_CMETA_EXPRESSION_BLOCK)))
+      (operand->kind == JINJA_CMETA_VALUE_CALLABLE && (operand->callable.kind == JINJA_CMETA_EXPRESSION_MACRO ||
+          operand->callable.kind == JINJA_CMETA_EXPRESSION_BLOCK)))
     return jinja_lookup_item(provider, operand, &key, 0u, result);
   if (operand->kind == JINJA_CMETA_VALUE_BORROWED) {
     if (operand->borrowed.object == NULL || !cmeta_data_desc_valid(operand->borrowed.desc))
@@ -7901,6 +7909,7 @@ static JINJA_CMETA_STATUS jinja_transform_value(JINJA_CMETA_PROVIDER *provider,
   transform->source.max_items = provider->shared.node_capacity;
   transform->context = context;
   transform->kind = kind;
+  transform->parts = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_LIST};
   transform->call = *input;
   transform->call.values = input->count != 0u ?
       jinja_cmeta_values_at(&provider->shared.values, offset) : NULL;
@@ -8198,15 +8207,14 @@ static JINJA_CMETA_STATUS jinja_same_value(JINJA_CMETA_PROVIDER *provider,
     *result = left->loop == right->loop;
     break;
   case JINJA_CMETA_VALUE_CALLABLE:
-    if (left->callable_kind != right->callable_kind) break;
-    if (left->host_callable != right->host_callable) break;
-    if (left->callable_kind == JINJA_CMETA_EXPRESSION_MACRO || left->callable_kind == JINJA_CMETA_EXPRESSION_BLOCK)
-      *result = left->closure == right->closure;
-    else if (left->callable_kind == JINJA_CMETA_EXPRESSION_RANGE ||
-             left->callable_kind == JINJA_CMETA_EXPRESSION_DICT_CALL ||
-             left->callable_kind == JINJA_CMETA_EXPRESSION_NAMESPACE ||
-             left->callable_kind == JINJA_CMETA_EXPRESSION_CYCLER ||
-             left->callable_kind == JINJA_CMETA_EXPRESSION_JOINER)
+    if (left->callable.kind != right->callable.kind) break;
+    if (left->callable.kind == JINJA_CMETA_EXPRESSION_MACRO || left->callable.kind == JINJA_CMETA_EXPRESSION_BLOCK)
+      *result = left->callable.closure == right->callable.closure;
+    else if (left->callable.kind == JINJA_CMETA_EXPRESSION_RANGE ||
+             left->callable.kind == JINJA_CMETA_EXPRESSION_DICT_CALL ||
+             left->callable.kind == JINJA_CMETA_EXPRESSION_NAMESPACE ||
+             left->callable.kind == JINJA_CMETA_EXPRESSION_CYCLER ||
+             left->callable.kind == JINJA_CMETA_EXPRESSION_JOINER)
       *result = 1;
     break;
   case JINJA_CMETA_VALUE_TUPLE:
@@ -8911,12 +8919,7 @@ static void *jinja_provider_value_node_impl(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_NODE *node = jinja_provider_reserve(provider);
     if (node == NULL) return NULL;
     node->expression_kind = JINJA_CMETA_EXPRESSION_CALL;
-    node->callable_kind = value->callable_kind;
-    node->closure = value->closure;
-    node->helper = value->helper;
-    node->host_callable = value->host_callable;
-    node->loop_receiver = value->loop;
-    node->range = value->range;
+    node->callable = value->callable;
     node->parent = context;
     return node;
   }
@@ -9163,23 +9166,23 @@ static JINJA_CMETA_STATUS jinja_dump_value_repr_impl(JINJA_CMETA_PROVIDER *provi
     return jinja_repr_write(provider, out_fn, renderer_data, buffer, (size_t)written);
   }
   if (value->kind == JINJA_CMETA_VALUE_CALLABLE) {
-    if (value->host_callable != NULL) {
+    if (value->callable.kind == 0) {
       static const char prefix[] = "<function ";
       status = jinja_repr_write(provider, out_fn, renderer_data, prefix, sizeof(prefix) - 1u);
       if (status == JINJA_CMETA_OK)
         status = jinja_repr_write(provider, out_fn, renderer_data,
-            value->host_callable->name.data, value->host_callable->name.len);
+            value->callable.host->name.data, value->callable.host->name.len);
       if (status == JINJA_CMETA_OK) status = jinja_repr_write(provider, out_fn, renderer_data, ">", 1u);
       return status;
     }
     const char *text;
-    switch (value->callable_kind) {
+    switch (value->callable.kind) {
     case JINJA_CMETA_EXPRESSION_MACRO: {
-      if (value->closure == NULL || value->closure->instance == NULL ||
-          value->closure->function >= value->closure->instance->templ->function_count)
+      if (value->callable.closure == NULL || value->callable.closure->instance == NULL ||
+          value->callable.closure->function >= value->callable.closure->instance->templ->function_count)
         return JINJA_CMETA_ERR_METADATA;
-      const JINJA_CMETA_TEMPLATE *templ = value->closure->instance->templ;
-      const JINJA_CMETA_FUNCTION *function = &templ->functions[value->closure->function];
+      const JINJA_CMETA_TEMPLATE *templ = value->callable.closure->instance->templ;
+      const JINJA_CMETA_FUNCTION *function = &templ->functions[value->callable.closure->function];
       static const char prefix[] = "<Macro ";
       static const char anonymous[] = "anonymous";
       status = jinja_repr_write(provider, out_fn, renderer_data, prefix, sizeof(prefix) - 1u);
@@ -10215,7 +10218,6 @@ static int jinja_dump(void *opaque_node, int (*out_fn)(const char *, size_t, voi
         .kind = node->expression_kind == JINJA_CMETA_EXPRESSION_LIST    ? JINJA_CMETA_VALUE_LIST
                 : node->expression_kind == JINJA_CMETA_EXPRESSION_TUPLE ? JINJA_CMETA_VALUE_TUPLE
                                                                         : JINJA_CMETA_VALUE_DICT,
-        .first_collection_item = node->first_collection_item,
         .collection_values = node->collection_values,
         .collection_item_count = node->collection_item_count};
     JINJA_CMETA_STATUS status = jinja_dump_value_repr(provider, &value, 0u, out_fn, renderer_data);
@@ -10414,7 +10416,6 @@ static JINJA_CMETA_NODE *jinja_iteration_child_at(JINJA_CMETA_NODE *node, unsign
   }
   if (node->expression_kind == JINJA_CMETA_EXPRESSION_DICT) {
     JINJA_CMETA_VALUE dict = {.kind = JINJA_CMETA_VALUE_DICT,
-                              .first_collection_item = node->first_collection_item,
                               .collection_values = node->collection_values,
                               .collection_item_count = node->collection_item_count};
     JINJA_CMETA_VALUE key;
@@ -10989,8 +10990,8 @@ static JINJA_CMETA_STATUS jinja_function_value(JINJA_CMETA_PROVIDER *provider,
   provider->shared.closures = closure;
   ++provider->shared.closure_count;
   *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE,
-      .callable_kind = provider->instance->templ->functions[function].is_block
-          ? JINJA_CMETA_EXPRESSION_BLOCK : JINJA_CMETA_EXPRESSION_MACRO, .closure = closure};
+      .callable = {.kind = provider->instance->templ->functions[function].is_block
+          ? JINJA_CMETA_EXPRESSION_BLOCK : JINJA_CMETA_EXPRESSION_MACRO, .closure = closure}};
   return JINJA_CMETA_OK;
 }
 
@@ -11014,8 +11015,8 @@ static JINJA_CMETA_STATUS jinja_block_value(JINJA_CMETA_PROVIDER *provider,
       provider->instance = saved_instance;
       provider->activation = saved_activation;
       if (status == JINJA_CMETA_OK) {
-        value->closure->activation = NULL;
-        value->closure->context = context;
+        value->callable.closure->activation = NULL;
+        value->callable.closure->context = context;
       }
       return status;
     }
@@ -11559,7 +11560,7 @@ static JINJA_CMETA_STATUS jinja_execute_range_impl(JINJA_CMETA_PROVIDER *provide
           vstr_from_buf(templ->program_strings + function->name_offset, function->name_length),
           block_context, &value);
       if (status != JINJA_CMETA_OK) return status;
-      status = jinja_invoke_function(provider, value.closure, &input, NULL);
+      status = jinja_invoke_function(provider, value.callable.closure, &input, NULL);
       if (status != JINJA_CMETA_OK) return status;
       pc = function->body_end;
       break;
@@ -11574,7 +11575,7 @@ static JINJA_CMETA_STATUS jinja_execute_range_impl(JINJA_CMETA_PROVIDER *provide
       } else {
         JINJA_CMETA_CLOSURE *saved_caller = provider->caller;
         size_t saved_expression = provider->caller_expression;
-        provider->caller = value.closure;
+        provider->caller = value.callable.closure;
         provider->caller_expression = function->call_expression;
         status = jinja_expression_value(provider, context, function->call_expression, 0u, &value);
         provider->caller = saved_caller;

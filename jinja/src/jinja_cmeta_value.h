@@ -30,6 +30,19 @@ typedef struct JINJA_CMETA_RANGE {
   size_t identity;
 } JINJA_CMETA_RANGE;
 
+/* A callable's expression kind selects its sole receiver. Zero denotes a
+ * registered host callable; builtin constructors carry no receiver. */
+typedef struct JINJA_CMETA_CALLABLE_VALUE {
+  JINJA_CMETA_EXPRESSION_KIND kind;
+  union {
+    JINJA_CMETA_RANGE range;
+    struct JINJA_CMETA_NODE *loop;
+    JINJA_CMETA_CLOSURE *closure;
+    struct JINJA_CMETA_HELPER *helper;
+    const JINJA_CMETA_CALLABLE *host;
+  };
+} JINJA_CMETA_CALLABLE_VALUE;
+
 typedef struct JINJA_CMETA_LOOP_STATE {
   struct JINJA_CMETA_TEMPLATE_INSTANCE *instance;
   struct JINJA_CMETA_CONTEXT *template_context;
@@ -50,10 +63,7 @@ typedef struct JINJA_CMETA_NODE {
   JINJA_CMETA_IDENTITY value_identity;
   /* A value's receiver survives being used as an element of another loop. */
   struct JINJA_CMETA_NODE *loop_receiver;
-  JINJA_CMETA_CLOSURE *closure;
   struct JINJA_CMETA_HELPER *helper;
-  const JINJA_CMETA_CALLABLE *host_callable;
-  JINJA_CMETA_EXPRESSION_KIND callable_kind;
   JINJA_CMETA_LOOP_STATE *loop_state;
   struct JINJA_CMETA_VALUE *namespace_dict;
   vstr loop_alias;
@@ -63,7 +73,10 @@ typedef struct JINJA_CMETA_NODE {
   size_t iterator_cache_capacity;
   int iterator_initialized;
   int iterator_done;
-  JINJA_CMETA_RANGE range;
+  union {
+    JINJA_CMETA_RANGE range;
+    JINJA_CMETA_CALLABLE_VALUE callable;
+  };
   const void *object;
   const cmeta_data_desc *desc;
   struct JINJA_CMETA_NODE *parent;
@@ -77,7 +90,6 @@ typedef struct JINJA_CMETA_NODE {
   };
   int string_safe;
   cmeta_data_collection_view owned_sequence;
-  size_t first_collection_item;
   size_t collection_item_count;
   const struct JINJA_CMETA_VALUE *collection_values;
   size_t loop_index;
@@ -144,8 +156,8 @@ typedef struct JINJA_CMETA_BORROWED_VIEW {
 typedef struct JINJA_CMETA_VALUE {
   JINJA_CMETA_IDENTITY identity;
   JINJA_CMETA_VALUE_KIND kind;
-  /* Scalar, borrowed, template/module and namespace values have exclusive
-   * payloads. Identity and string safety are independent of this storage. */
+  /* kind selects exactly one payload. Mutable execution owners are borrowed
+   * handles; a callable in turn selects one receiver by its callable kind. */
   union {
     bool boolean;
     int64_t integer;
@@ -158,17 +170,16 @@ typedef struct JINJA_CMETA_VALUE {
     };
     struct JINJA_CMETA_VALUE *namespace_dict;
     struct JINJA_CMETA_ITERATOR_STATE *iterator;
+    JINJA_CMETA_NODE *loop;
+    struct JINJA_CMETA_HELPER *helper;
+    JINJA_CMETA_RANGE range;
+    JINJA_CMETA_CALLABLE_VALUE callable;
+    struct {
+      size_t collection_item_count;
+      const struct JINJA_CMETA_VALUE *collection_values;
+    };
   };
   int string_safe;
-  JINJA_CMETA_NODE *loop;
-  JINJA_CMETA_CLOSURE *closure;
-  struct JINJA_CMETA_HELPER *helper;
-  JINJA_CMETA_EXPRESSION_KIND callable_kind;
-  const JINJA_CMETA_CALLABLE *host_callable;
-  JINJA_CMETA_RANGE range;
-  size_t first_collection_item;
-  size_t collection_item_count;
-  const struct JINJA_CMETA_VALUE *collection_values;
 } JINJA_CMETA_VALUE;
 
 /* A handle borrows this fixed-address execution owner for the render lifetime.
