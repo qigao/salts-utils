@@ -6,7 +6,7 @@ DataBind 使用纯 C schema parser、动态值树和 canonical CMeta/native bind
 ## 版本边界
 
 - library version: `3.0.0`
-- C ABI: `10`
+- C ABI: `11` (D1a removes eight redundant owning Record exports)
 - schema codec provider ABI: `tbe_schema_codec_v1_t`
 - public datetime/query diagnostic types are DataBind-owned and do not expose SaltsUtils parser/query headers
 - concrete parser/query implementations remain private implementation dependencies of the SaltsUtils DataBind component
@@ -24,8 +24,11 @@ DataBind 使用纯 C schema parser、动态值树和 canonical CMeta/native bind
 ## 对象与所有权
 
 - `DataBind` 持有解析后的 schema AST；`data_bind_free()` 释放它。
-- `DataBindValue`、`DataBindObject` 和 `DataBindRecord` 是拥有型结果，不借用
-  schema AST；按各自的 `*_free()` API 释放。
+- `DataBindValue` 与 `DataBindObject` 是拥有型结果，不借用 schema AST。
+  `DataBindRecord` 仍约束构造根类型并提供字段访问，但与 `DataBindObject` 使用同一 owner；
+  统一调用 `data_bind_object_free()`、`data_bind_object_type_name()` 与
+  `data_bind_object_serialize_*()`。旧 Record 同名释放、类型名和序列化导出已删除；
+  调用方直接迁移并重新编译。不改变数据格式或对象生命周期。
 - `DataBindFieldView` 等 view 只借用所属 record；record 释放后 view 立即失效。
 - 文本和二进制序列化结果必须使用 DataBind 对应的释放函数，不跨 CRT 直接
   `free()`。
