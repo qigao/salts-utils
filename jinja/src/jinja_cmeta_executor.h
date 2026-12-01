@@ -188,11 +188,6 @@ int jinja_string_bytes_fit(const JINJA_CMETA_PROVIDER *provider, size_t size);
 JINJA_CMETA_STATUS jinja_value_truthy(JINJA_CMETA_PROVIDER *provider,
                                              const JINJA_CMETA_VALUE *value, int *result);
 
-
-
-
-
-
 /* Shared render services used by builtin execution. */
 JINJA_CMETA_STATUS jinja_dump_value_repr(JINJA_CMETA_PROVIDER *provider,
     const JINJA_CMETA_VALUE *value, size_t depth,
