@@ -25,6 +25,14 @@ DataBindStatus data_bind_native_restore_zero_admitted(
     const cmeta_data_desc *data, void *storage);
 
 
+/* Initialize an already-admitted composed decode root after checking the
+ * runtime budgets and all mutable destination/workspace/reader ranges.
+ * Root lifecycle needs no descriptor traversal or staging allocation. */
+DataBindStatus data_bind_native_plan_init_decode(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    cserde_reader *reader, void *destination, size_t destination_bytes,
+    DataBindNativeDiagnostic *diagnostic);
+
 /* Runtime usage reported by one successful native decode. */
 typedef struct DataBindNativeDecodeUsage {
   size_t items;
