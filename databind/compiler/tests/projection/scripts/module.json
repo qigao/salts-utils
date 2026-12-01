@@ -6,24 +6,20 @@
         "native": true
       },
       "test": {
-        "tool": "cmake",
+        "tool": "python",
         "args": [
-          "-DDATABINDC=$builddir/bin/salts-idlc${host:exe}",
-          "-DSCHEMA=$root/databind/compiler/tests/http-rpc/test_method_plan_projection.schema",
-          "-DCONFIG=$root/databind/compiler/tests/http-rpc/test_method_plan_projection_config_stale.json",
-          "-DWORK_DIR=$builddir/databind/compiler/tests/projection/projection-config-stale",
-          "-P",
-          "$root/databind/compiler/tests/projection/test_projection_config_stale_rejection.cmake"
+          "$moduledir/../test_projection_config_stale_rejection.py",
+          "${artifact:salts-idlc}",
+          "$root/databind/compiler/tests/http-rpc/test_method_plan_projection.schema",
+          "$root/databind/compiler/tests/http-rpc/test_method_plan_projection_config_stale.json",
+          "$builddir/databind/compiler/tests/projection/projection-config-stale"
         ],
         "labels": [
           "compiler",
           "databind",
           "projection-config"
         ]
-      },
-      "runtimeDeps": [
-        "salts-idlc"
-      ]
+      }
     }
   }
 }

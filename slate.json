@@ -1,4 +1,5 @@
 {
+  "version": "0.1.11",
   "include": [
     "slates/Platforms.json",
     "slates/Tools.json"
@@ -13,6 +14,7 @@
     "SALTS_BASE_ROOT_MSVC",
     "CMETA_ROOT",
     "CMETA_ROOT_MSVC",
+    "VCPKG_CACHE_REPOSITORY_ROOT",
     "SLATE_RE2C_ROOT",
     "SLATE_LEMON_ROOT"
   ],
@@ -27,6 +29,7 @@
   ],
   "presets": {
     "base": {
+      "templateDir": "slates/templates",
       "cStd": "c11",
       "cxxStd": "c++17",
       "tests": false
@@ -56,6 +59,14 @@
       "inherits": "release",
       "tests": true
     },
+    "release-msvc": {
+      "inherits": "release",
+      "vsDevCmd": "${envPath:VSDEVCMD_BAT}"
+    },
+    "tests-msvc": {
+      "inherits": "release-msvc",
+      "tests": true
+    },
     "debug-tests": {
       "inherits": "debug",
       "tests": true
@@ -64,6 +75,26 @@
       "inherits": "release",
       "config": "benchmark",
       "tests": true
+    },
+    "tsan": {
+      "inherits": "tests",
+      "targetPlatform": "linux-x64",
+      "toolchain": "clang-linux-x64",
+      "options": {
+        "sanitizers": "thread",
+        "debugInfo": "full"
+      },
+      "flags": ["-fno-omit-frame-pointer"]
+    },
+    "asan-ubsan": {
+      "inherits": "tests",
+      "targetPlatform": "linux-x64",
+      "toolchain": "clang-linux-x64",
+      "options": {
+        "sanitizers": "address,undefined",
+        "debugInfo": "full"
+      },
+      "flags": ["-fno-omit-frame-pointer"]
     },
     "debug-msvc": {
       "inherits": "debug",

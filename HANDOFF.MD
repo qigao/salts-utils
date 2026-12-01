@@ -164,3 +164,40 @@
   tree with SaltsBase 0.1.8 and the pinned CMeta 0.1.8 source built in Debug.
   This resolved both the missing triplet and the CRT mismatch from Release
   SDKs. The MSVC build and the six Lua, QuickJS, and Mustache suites passed.
+
+# Slate producer cutover
+
+- SaltsUtils now uses the published Slate 0.1.21 for build, test, install and
+  CI. The SDK also installs the CMake `Salts::` targets and `IDL.cmake` for
+  existing consumers. CI builds the pinned CMeta SDK through its upstream
+  product presets and keeps the lock paths required by its input helper.
+- A clean build with the released CLI reproduced Windows error `0xc0000135`
+  in a DataBind generator. Slate's task edge depends on the executable file.
+  The module alias stages the DLL, so the executable alone can become ready
+  first. In `third_party/module.json`, the Core import library and DLL now
+  share one task output edge. Unix links to the staged Core shared library.
+  The content-only ComponentProvider test declares its code generator as a
+  `runtimeDeps` entry, which makes the filtered test build the fixture.
+  Verified the filtered test from a clean LLVM-MinGW directory with other
+  `libsalts.dll` directories removed from the process PATH.
+- The released CLI validates the development package at install time. Base,
+  CMeta, Lua and QuickJS mappings satisfy the exported link and header paths.
+  The artifact naming template preserves the LLVM-MinGW `lib` DLL prefix.
+- Windows x64 LLVM-MinGW and MSVC full Slate suites each passed 188/188.
+  `slate test --list` matches the CMake reference's 188 test names. The
+  benchmark preset matches all 191 names in the prior benchmark configuration,
+  and the three registered benchmarks passed with the matching MinGW SDKs.
+- Android ARM64 and x64 built and installed with NDK 28.2.13676358. Both
+  DataBind and Jinja have 16 KiB ELF LOAD alignment. The x64 run also used
+  `.github/ci/build-utils-sdk.ps1` to produce the SDK TAR.
+- The LLVM-MinGW SDK contains all 67 original header and runtime paths.
+  The DataBind and Jinja DLL export names and ordinals matched the CMake
+  reference for 288 and 30 symbols respectively. The existing Slate project
+  rebuilt and ran against the relocated SDK. TurboDB configured against
+  `SaltsUtils 0.1.11 EXACT` and linked `turbo_orm` using the same SDK.
+  The installed `salts-idlc` passed the CLI gates. Verification artifacts
+  are in `out/slate-migration-*` and `build/slate-migration*`.
+- In PR #794's third CI attempt, the macOS job requested the attempt-3
+  shared-inputs artifact. Only the successful preparation job's attempt-1
+  artifact existed. The Slate workflow passes the artifact name through the
+  preparation job output so a lane rerun can retrieve the verified inputs.

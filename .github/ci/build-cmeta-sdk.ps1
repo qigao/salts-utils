@@ -1,14 +1,9 @@
-param([string]$Preset, [switch]$HostSdk)
+param([string]$Preset)
 $ErrorActionPreference = 'Stop'
 if ($env:CMETA_REF -cnotmatch '^[0-9a-f]{40}$') { throw 'CMETA_REF must select an immutable commit' }
 $root = [IO.Path]::GetFullPath('build/upstream/cmeta')
 $actual = git -C $root rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $actual -cne $env:CMETA_REF) { throw 'Unexpected CMeta SDK source' }
-if ($HostSdk) {
-  $env:SALTS_BASE_ROOT = $env:HOST_SALTS_BASE_ROOT
-  $env:VCPKG_INSTALLED_DIR = $env:HOST_VCPKG_INSTALLED_DIR
-  $env:VCPKG_TARGET_TRIPLET = 'x64-linux'
-}
 $prefix = "$root/build/$Preset/stage"
 Push-Location $root
 try {
@@ -24,5 +19,9 @@ try {
   cmake --install "build/$Preset"
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally { Pop-Location }
-$name = if ($HostSdk) { 'HOST_CMETA_ROOT' } else { 'CMETA_ROOT' }
-"$name=$($prefix.Replace('\', '/'))" >> $env:GITHUB_ENV
+$version = Select-String -LiteralPath "$prefix/lib/cmake/CMeta/CMetaConfigVersion.cmake" `
+  -Pattern '^set\(PACKAGE_VERSION "([^"]+)"\)$'
+if ($version.Matches.Groups[1].Value -cne $env:CMETA_VERSION) {
+  throw "Installed CMeta package version differs from CMETA_VERSION=$env:CMETA_VERSION"
+}
+"CMETA_ROOT=$($prefix.Replace('\', '/'))" >> $env:GITHUB_ENV

@@ -13,18 +13,11 @@ This directory contains runtime and specification tests for the Mustache engine.
 
 ## Running
 
-Release:
+Run from the repository root.
 
-```powershell
-cmake --build --preset win-release-user --target `
-  test_mustache_json test_mustache_spec test_spec_runner test_scope `
-  test_mustache_runtime test_mustache_xml
-
-ctest --preset win-release-user `
-  -R "^(test_mustache_json|test_mustache_spec|test_spec_runner|test_scope|test_mustache_runtime|test_mustache_xml)$" `
-  --output-on-failure
+```sh
+slate test --preset tests --label mustache
 ```
 
-Use `win-dev-user` for the MSVC AddressSanitizer build. Start with the smallest
-relevant test while debugging, then run the complete expression above before
-handoff.
+Use `--filter` to select a test by name while debugging. Use `tests-msvc` for
+MSVC or `asan-ubsan` with the matching Linux Clang SDKs.

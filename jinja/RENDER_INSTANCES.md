@@ -63,8 +63,9 @@ cell 槽数 = max_nodes * max(cell_count, 1)
 在 Visual Studio 开发环境中使用仓库 preset：
 
 ~~~text
-cmake --build --preset win-release-user --target test_jinja_environment test_jinja_native_functions test_jinja_cmeta
-ctest --preset win-release-user -R "^test_jinja_(environment|native_functions|cmeta)$" --output-on-failure
+slate test --preset tests --filter test_jinja_environment
+slate test --preset tests --filter test_jinja_native_functions
+slate test --preset tests --filter test_jinja_cmeta
 ~~~
 
 环境测试覆盖逃逸宏、self、上下文隔离、延迟循环 lookahead、递归循环、候选名称、

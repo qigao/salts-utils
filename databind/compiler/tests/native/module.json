@@ -120,9 +120,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_native_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -189,9 +186,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_native_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       }
     },
@@ -234,9 +228,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_native_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -308,9 +299,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_native_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -383,9 +371,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_native_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -451,9 +436,6 @@
           "saltsbase_core",
           "saltsbase_cserde",
           "databind_compiler_tests_native_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -515,9 +497,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_native_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       }
     }

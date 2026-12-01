@@ -30,9 +30,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_plugin_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -151,9 +148,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_plugin_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -273,9 +267,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_plugin_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -395,9 +386,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_plugin_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [
@@ -517,9 +505,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_plugin_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [

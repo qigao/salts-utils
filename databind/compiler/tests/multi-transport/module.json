@@ -41,9 +41,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_multi_transport_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -111,9 +108,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_multi_transport_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       }
     },
@@ -156,9 +150,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_multi_transport_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -225,9 +216,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_multi_transport_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -297,9 +285,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_multi_transport_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -367,9 +352,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_multi_transport_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
