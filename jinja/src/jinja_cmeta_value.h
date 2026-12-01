@@ -57,7 +57,7 @@ typedef struct JINJA_CMETA_NODE {
   JINJA_CMETA_LOOP_STATE *loop_state;
   struct JINJA_CMETA_VALUE *namespace_dict;
   vstr loop_alias;
-  struct JINJA_CMETA_VALUE *iterator;
+  struct JINJA_CMETA_ITERATOR_STATE *iterator;
   struct JINJA_CMETA_VALUE *iterator_cache;
   size_t iterator_cached_count;
   size_t iterator_cache_capacity;
@@ -157,18 +157,9 @@ typedef struct JINJA_CMETA_VALUE {
       struct JINJA_CMETA_CONTEXT *template_context;
     };
     struct JINJA_CMETA_VALUE *namespace_dict;
+    struct JINJA_CMETA_ITERATOR_STATE *iterator;
   };
   int string_safe;
-  /* A retained iterator source keeps its input payload and mutable cursor.
-   * Only iterator_kind selects one of these specialized execution owners. */
-  JINJA_CMETA_ITERATOR_KIND iterator_kind;
-  union {
-    struct JINJA_CMETA_BATCH *batch;
-    struct JINJA_CMETA_SLICER *slicer;
-    struct JINJA_CMETA_TRANSFORM *transform;
-  };
-  size_t iterator_cursor;
-  struct JINJA_CMETA_VALUE *iterator;
   JINJA_CMETA_NODE *loop;
   JINJA_CMETA_CLOSURE *closure;
   struct JINJA_CMETA_HELPER *helper;
@@ -179,6 +170,24 @@ typedef struct JINJA_CMETA_VALUE {
   size_t collection_item_count;
   const struct JINJA_CMETA_VALUE *collection_values;
 } JINJA_CMETA_VALUE;
+
+/* A handle borrows this fixed-address execution owner for the render lifetime.
+ * Only items/reverse retain an input snapshot and cursor. Loop iteration
+ * uses its existing sequence owner; specialized iterators own their own input. */
+typedef struct JINJA_CMETA_ITERATOR_STATE {
+  struct JINJA_CMETA_ITERATOR_STATE *next;
+  JINJA_CMETA_ITERATOR_KIND kind;
+  union {
+    struct {
+      JINJA_CMETA_VALUE input;
+      size_t cursor;
+    };
+    JINJA_CMETA_NODE *loop;
+    struct JINJA_CMETA_BATCH *batch;
+    struct JINJA_CMETA_SLICER *slicer;
+    struct JINJA_CMETA_TRANSFORM *transform;
+  };
+} JINJA_CMETA_ITERATOR_STATE;
 
 /* Render-owned state shared by aliases and bound methods. value is the cycler's
  * immutable options tuple or the joiner's original separator, never call scratch. */

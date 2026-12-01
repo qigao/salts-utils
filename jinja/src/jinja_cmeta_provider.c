@@ -155,6 +155,8 @@ typedef struct JINJA_CMETA_RENDER_STATE {
   size_t capture_count;
   size_t capture_bytes;
   size_t collection_value_count;
+  JINJA_CMETA_ITERATOR_STATE *iterators;
+  size_t iterator_count;
   JINJA_CMETA_BATCH *batches;
   size_t batch_count;
   JINJA_CMETA_SLICER *slicers;
@@ -220,6 +222,12 @@ static void *jinja_provider_zero(JINJA_CMETA_PROVIDER *provider, size_t count, s
   void *data = jinja_provider_allocate(provider, count, width);
   if (data != NULL) memset(data, 0, count * width);
   return data;
+}
+
+/* Preserve the cumulative max_values quota without allocating a VALUE
+ * slot for each retained iterator execution owner. */
+static size_t jinja_value_slot_limit(const JINJA_CMETA_PROVIDER *provider) {
+  return provider->shared.values.limit - provider->shared.iterator_count;
 }
 
 static void jinja_record_render_error(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_STATUS status) {
@@ -429,8 +437,18 @@ static JINJA_CMETA_STATUS jinja_resolve_value_path(JINJA_CMETA_PROVIDER *provide
                                                    JINJA_CMETA_NODE *context, vstr path,
                                                    JINJA_CMETA_VALUE *value);
 static JINJA_CMETA_STATUS jinja_iterator_next(JINJA_CMETA_PROVIDER *provider,
-                                            JINJA_CMETA_VALUE *source,
+                                            JINJA_CMETA_ITERATOR_STATE *source,
                                             JINJA_CMETA_VALUE *result, int *found);
+
+/* A direct loop already owns its cursor. This temporary view never owns
+ * consumption state or escapes the synchronous operation. */
+static JINJA_CMETA_ITERATOR_STATE *jinja_iterator_for_value(
+    const JINJA_CMETA_VALUE *value, JINJA_CMETA_ITERATOR_STATE *loop_view) {
+  if (value->kind != JINJA_CMETA_VALUE_LOOP) return value->iterator;
+  *loop_view = (JINJA_CMETA_ITERATOR_STATE){
+      .kind = JINJA_CMETA_ITERATOR_LOOP, .loop = value->loop};
+  return loop_view;
+}
 
 static const cmeta_type_identity jinja_cmeta_integer_identity =
     CMETA_TYPE_ID_ATOM_INIT("salts-utils.jinja-cmeta.IntegerLiteral.v1");
@@ -882,8 +900,7 @@ static JINJA_CMETA_STATUS jinja_loop_length(JINJA_CMETA_PROVIDER *provider,
     }
     int filtered = sequence->loop_state != NULL && sequence->loop_state->source != NULL;
     if (!filtered && sequence->iterator != NULL &&
-        sequence->iterator->kind == JINJA_CMETA_VALUE_LOOP &&
-        sequence->iterator->iterator_kind == JINJA_CMETA_ITERATOR_LOOP) {
+        sequence->iterator->kind == JINJA_CMETA_ITERATOR_LOOP) {
       if (sequence->iterator->loop == NULL) return JINJA_CMETA_ERR_RENDER;
       loop = sequence->iterator->loop->loop_current;
       continue;
@@ -2533,7 +2550,7 @@ static JINJA_CMETA_STATUS jinja_membership_result(JINJA_CMETA_PROVIDER *provider
       JINJA_CMETA_VALUE candidate;
       int found;
       status = jinja_iterator_next(provider,
-          receiver.kind == JINJA_CMETA_VALUE_LOOP ? &receiver : receiver.iterator,
+          jinja_iterator_for_value(&receiver, &(JINJA_CMETA_ITERATOR_STATE){0}),
           &candidate, &found);
       if (status != JINJA_CMETA_OK) return status;
       if (!found) {
@@ -3125,6 +3142,8 @@ static JINJA_CMETA_VALUE jinja_value_from_node(const JINJA_CMETA_NODE *node) {
 
 static JINJA_CMETA_STATUS jinja_ensure_collection_storage(JINJA_CMETA_PROVIDER *provider,
                                                          size_t count) {
+  if (count > jinja_value_slot_limit(provider) - provider->shared.collection_value_count)
+    return JINJA_CMETA_ERR_CAPACITY;
   return jinja_cmeta_values_prepare(&provider->shared.values,
       provider->shared.collection_value_count, count);
 }
@@ -3151,8 +3170,8 @@ static JINJA_CMETA_STATUS jinja_dict_snapshot_write(JINJA_CMETA_PROVIDER *provid
     if (count >= provider->shared.node_capacity) return JINJA_CMETA_ERR_CAPACITY;
     ++count;
   }
-  if (offset > provider->shared.values.limit ||
-      count > (provider->shared.values.limit - offset) / 2u)
+  if (offset > jinja_value_slot_limit(provider) ||
+      count > (jinja_value_slot_limit(provider) - offset) / 2u)
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider, count * 2u);
   if (status != JINJA_CMETA_OK) return status;
@@ -3189,8 +3208,8 @@ static JINJA_CMETA_STATUS jinja_evaluate_collection(JINJA_CMETA_PROVIDER *provid
       expression->collection_item_count > SIZE_MAX / width)
     return JINJA_CMETA_ERR_RENDER;
   count = expression->collection_item_count * width;
-  if (provider->shared.collection_value_count > provider->shared.values.limit ||
-      count > provider->shared.values.limit - provider->shared.collection_value_count)
+  if (provider->shared.collection_value_count > jinja_value_slot_limit(provider) ||
+      count > jinja_value_slot_limit(provider) - provider->shared.collection_value_count)
     return JINJA_CMETA_ERR_CAPACITY;
   JINJA_CMETA_STATUS storage_status = jinja_ensure_collection_storage(provider, count);
   if (storage_status != JINJA_CMETA_OK) return storage_status;
@@ -3578,7 +3597,7 @@ static JINJA_CMETA_STATUS jinja_macro_attribute(JINJA_CMETA_PROVIDER *provider,
   } else if (vstr_eq(name, vstr_from_cstr("arguments"))) {
     const size_t count = function->parameter_count;
     const size_t offset = provider->shared.collection_value_count;
-    if (offset > provider->shared.values.limit || count > provider->shared.values.limit - offset)
+    if (offset > jinja_value_slot_limit(provider) || count > jinja_value_slot_limit(provider) - offset)
       return JINJA_CMETA_ERR_CAPACITY;
     JINJA_CMETA_STATUS status = jinja_ensure_collection_storage(provider, count);
     if (status != JINJA_CMETA_OK) return status;
@@ -4177,14 +4196,14 @@ static JINJA_CMETA_STATUS jinja_repeat_collection(JINJA_CMETA_PROVIDER *provider
   JINJA_CMETA_STATUS status = jinja_lookup_integer_key(provider, multiplier, &repetitions, &valid);
   if (status != JINJA_CMETA_OK) return status;
   if (!valid) return JINJA_CMETA_ERR_RENDER;
-  if (offset > provider->shared.values.limit) return JINJA_CMETA_ERR_CAPACITY;
+  if (offset > jinja_value_slot_limit(provider)) return JINJA_CMETA_ERR_CAPACITY;
   if (sequence->kind == JINJA_CMETA_VALUE_TUPLE && repetitions == 1) {
     *result = *sequence;
     return JINJA_CMETA_OK;
   }
   if (repetitions > 0 && sequence->collection_item_count != 0u) {
     if ((uint64_t)repetitions >
-        (provider->shared.values.limit - offset) / sequence->collection_item_count)
+        (jinja_value_slot_limit(provider) - offset) / sequence->collection_item_count)
       return JINJA_CMETA_ERR_CAPACITY;
     count = (size_t)repetitions * sequence->collection_item_count;
     if (sequence->collection_values == NULL) return JINJA_CMETA_ERR_RENDER;
@@ -4218,8 +4237,8 @@ static JINJA_CMETA_STATUS jinja_add_collections(JINJA_CMETA_PROVIDER *provider,
   if (right->collection_item_count > SIZE_MAX - left->collection_item_count)
     return JINJA_CMETA_ERR_CAPACITY;
   count = left->collection_item_count + right->collection_item_count;
-  if (offset > provider->shared.values.limit ||
-      count > provider->shared.values.limit - offset)
+  if (offset > jinja_value_slot_limit(provider) ||
+      count > jinja_value_slot_limit(provider) - offset)
     return JINJA_CMETA_ERR_CAPACITY;
   if (count != 0u && (
                       (left->collection_item_count != 0u && left->collection_values == NULL) ||
@@ -4267,28 +4286,24 @@ static JINJA_CMETA_STATUS jinja_absolute_value(JINJA_CMETA_PROVIDER *provider,
   return JINJA_CMETA_OK;
 }
 
-/* Handles borrow stable VALUE slots until render cleanup. Copies share the
-   source slot: it alone owns the mutable consumption cursor. */
+/* Handles share a render-owned execution state, never a mutable VALUE slot. */
 static JINJA_CMETA_STATUS jinja_create_iterator(JINJA_CMETA_PROVIDER *provider,
                                               JINJA_CMETA_VALUE *operand,
                                               JINJA_CMETA_ITERATOR_KIND kind,
                                               JINJA_CMETA_VALUE *result) {
-  JINJA_CMETA_VALUE *source;
-  JINJA_CMETA_STATUS status;
-  if (provider->shared.collection_value_count >= provider->shared.values.limit)
+  if (provider->shared.collection_value_count >= jinja_value_slot_limit(provider))
     return JINJA_CMETA_ERR_CAPACITY;
-  status = jinja_ensure_collection_storage(provider, 1u);
-  if (status != JINJA_CMETA_OK) return status;
-  source = jinja_cmeta_values_at(&provider->shared.values, provider->shared.collection_value_count++);
-  /* Batch, slice and transform own their input in their dedicated state;
-   * only items, reverse and loop need a retained copy in the source slot. */
-  if (kind == JINJA_CMETA_ITERATOR_ITEMS || kind == JINJA_CMETA_ITERATOR_REVERSE ||
-      kind == JINJA_CMETA_ITERATOR_LOOP)
-    *source = *operand;
-  else
-    *source = (JINJA_CMETA_VALUE){0};
-  source->iterator_cursor = 0u;
-  source->iterator_kind = kind;
+  JINJA_CMETA_ITERATOR_STATE *source = (JINJA_CMETA_ITERATOR_STATE *)
+      jinja_provider_zero(provider, 1u, sizeof(*source));
+  if (source == NULL) return provider->shared.status;
+  source->kind = kind;
+  if (kind == JINJA_CMETA_ITERATOR_ITEMS || kind == JINJA_CMETA_ITERATOR_REVERSE)
+    source->input = *operand;
+  else if (kind == JINJA_CMETA_ITERATOR_LOOP)
+    source->loop = operand->loop;
+  source->next = provider->shared.iterators;
+  provider->shared.iterators = source;
+  ++provider->shared.iterator_count;
   *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_ITERATOR, .iterator = source};
   return JINJA_CMETA_OK;
 }
@@ -4299,17 +4314,17 @@ static JINJA_CMETA_STATUS jinja_transform_remaining_bound(JINJA_CMETA_PROVIDER *
     JINJA_CMETA_TRANSFORM *transform, size_t *count);
 
 static JINJA_CMETA_STATUS jinja_iterator_remaining_bound(JINJA_CMETA_PROVIDER *provider,
-                                                        const JINJA_CMETA_VALUE *source,
+                                                        const JINJA_CMETA_ITERATOR_STATE *source,
                                                         size_t *count) {
   if (source == NULL) return JINJA_CMETA_ERR_RENDER;
-  if (source->iterator_kind == JINJA_CMETA_ITERATOR_TRANSFORM) {
+  if (source->kind == JINJA_CMETA_ITERATOR_TRANSFORM) {
     if (provider->shared.iterator_depth >= provider->shared.max_render_depth) return JINJA_CMETA_ERR_CAPACITY;
     ++provider->shared.iterator_depth;
     JINJA_CMETA_STATUS status = jinja_transform_remaining_bound(provider, source->transform, count);
     --provider->shared.iterator_depth;
     return status;
   }
-  if (source->iterator_kind == JINJA_CMETA_ITERATOR_SLICE) {
+  if (source->kind == JINJA_CMETA_ITERATOR_SLICE) {
     const JINJA_CMETA_SLICER *slicer = source->slicer;
     if (slicer == NULL) return JINJA_CMETA_ERR_METADATA;
     if (slicer->initialized) {
@@ -4330,7 +4345,7 @@ static JINJA_CMETA_STATUS jinja_iterator_remaining_bound(JINJA_CMETA_PROVIDER *p
     }
     return JINJA_CMETA_OK;
   }
-  if (source->iterator_kind == JINJA_CMETA_ITERATOR_BATCH) {
+  if (source->kind == JINJA_CMETA_ITERATOR_BATCH) {
     if (source->batch == NULL) return JINJA_CMETA_ERR_METADATA;
     if (provider->shared.iterator_depth >= provider->shared.max_render_depth) return JINJA_CMETA_ERR_CAPACITY;
     ++provider->shared.iterator_depth;
@@ -4338,8 +4353,7 @@ static JINJA_CMETA_STATUS jinja_iterator_remaining_bound(JINJA_CMETA_PROVIDER *p
     --provider->shared.iterator_depth;
     return status;
   }
-  if (source->kind == JINJA_CMETA_VALUE_LOOP &&
-      source->iterator_kind == JINJA_CMETA_ITERATOR_LOOP) {
+  if (source->kind == JINJA_CMETA_ITERATOR_LOOP) {
     const JINJA_CMETA_NODE *sequence = source->loop;
     if (sequence == NULL || sequence->loop_current == NULL) return JINJA_CMETA_ERR_RENDER;
     size_t total = sequence->iterator_initialized ? sequence->iterator_cache_capacity
@@ -4352,23 +4366,23 @@ static JINJA_CMETA_STATUS jinja_iterator_remaining_bound(JINJA_CMETA_PROVIDER *p
     }
     return JINJA_CMETA_OK;
   }
-  if (source->iterator_kind == JINJA_CMETA_ITERATOR_REVERSE) {
-    if (source->kind != JINJA_CMETA_VALUE_LIST ||
-        source->iterator_cursor > source->collection_item_count ||
-        (source->collection_item_count != 0u && source->collection_values == NULL))
+  if (source->kind == JINJA_CMETA_ITERATOR_REVERSE) {
+    if (source->input.kind != JINJA_CMETA_VALUE_LIST ||
+        source->cursor > source->input.collection_item_count ||
+        (source->input.collection_item_count != 0u && source->input.collection_values == NULL))
       return JINJA_CMETA_ERR_RENDER;
-    *count = source->collection_item_count - source->iterator_cursor;
+    *count = source->input.collection_item_count - source->cursor;
     return JINJA_CMETA_OK;
   }
-  if (source->iterator_kind != JINJA_CMETA_ITERATOR_ITEMS) return JINJA_CMETA_ERR_RENDER;
-  if (source->kind == JINJA_CMETA_VALUE_UNDEFINED) {
+  if (source->kind != JINJA_CMETA_ITERATOR_ITEMS) return JINJA_CMETA_ERR_RENDER;
+  if (source->input.kind == JINJA_CMETA_VALUE_UNDEFINED) {
     *count = 0u;
     return JINJA_CMETA_OK;
   }
-  if (source->kind != JINJA_CMETA_VALUE_DICT ||
-      source->iterator_cursor > source->collection_item_count)
+  if (source->input.kind != JINJA_CMETA_VALUE_DICT ||
+      source->cursor > source->input.collection_item_count)
     return JINJA_CMETA_ERR_RENDER;
-  *count = source->collection_item_count - source->iterator_cursor;
+  *count = source->input.collection_item_count - source->cursor;
   return JINJA_CMETA_OK;
 }
 
@@ -4384,8 +4398,8 @@ static JINJA_CMETA_STATUS jinja_loop_iterator_next(JINJA_CMETA_PROVIDER *provide
   child = jinja_loop_advance(provider, sequence);
   if (child == NULL) return provider->shared.status;
   offset = provider->shared.collection_value_count;
-  if (offset > provider->shared.values.limit ||
-      LOOP_PAIR_WIDTH > provider->shared.values.limit - offset)
+  if (offset > jinja_value_slot_limit(provider) ||
+      LOOP_PAIR_WIDTH > jinja_value_slot_limit(provider) - offset)
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider, LOOP_PAIR_WIDTH);
   if (status != JINJA_CMETA_OK) return status;
@@ -4409,17 +4423,17 @@ static JINJA_CMETA_STATUS jinja_transform_next(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_TRANSFORM *transform, JINJA_CMETA_VALUE *result, int *found);
 
 static JINJA_CMETA_STATUS jinja_iterator_next_impl(JINJA_CMETA_PROVIDER *provider,
-                                            JINJA_CMETA_VALUE *source,
+                                            JINJA_CMETA_ITERATOR_STATE *source,
                                             JINJA_CMETA_VALUE *result, int *found) {
   enum { ITEM_PAIR_WIDTH = 2 };
-  if (source != NULL && source->iterator_kind == JINJA_CMETA_ITERATOR_TRANSFORM) {
+  if (source != NULL && source->kind == JINJA_CMETA_ITERATOR_TRANSFORM) {
     if (provider->shared.iterator_depth >= provider->shared.max_render_depth) return JINJA_CMETA_ERR_CAPACITY;
     ++provider->shared.iterator_depth;
     JINJA_CMETA_STATUS status = jinja_transform_next(provider, source->transform, result, found);
     --provider->shared.iterator_depth;
     return status;
   }
-  if (source != NULL && source->iterator_kind == JINJA_CMETA_ITERATOR_SLICE) {
+  if (source != NULL && source->kind == JINJA_CMETA_ITERATOR_SLICE) {
     if (provider->shared.iterator_depth >= provider->shared.max_render_depth) return JINJA_CMETA_ERR_CAPACITY;
     ++provider->shared.iterator_depth;
     JINJA_CMETA_STATUS status = jinja_slicer_next(provider, source->slicer, result, found);
@@ -4428,7 +4442,7 @@ static JINJA_CMETA_STATUS jinja_iterator_next_impl(JINJA_CMETA_PROVIDER *provide
   }
   size_t remaining;
   size_t position;
-  if (source != NULL && source->iterator_kind == JINJA_CMETA_ITERATOR_BATCH) {
+  if (source != NULL && source->kind == JINJA_CMETA_ITERATOR_BATCH) {
     if (provider->shared.iterator_depth >= provider->shared.max_render_depth) return JINJA_CMETA_ERR_CAPACITY;
     ++provider->shared.iterator_depth;
     JINJA_CMETA_STATUS batch_status = jinja_batch_next(provider, source->batch, result, found);
@@ -4439,32 +4453,32 @@ static JINJA_CMETA_STATUS jinja_iterator_next_impl(JINJA_CMETA_PROVIDER *provide
   *found = 0;
   *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_UNDEFINED};
   if (status != JINJA_CMETA_OK || remaining == 0u) return status;
-  if (source->kind == JINJA_CMETA_VALUE_LOOP)
+  if (source->kind == JINJA_CMETA_ITERATOR_LOOP)
     return jinja_loop_iterator_next(provider, source->loop, result, found);
-  if (source->iterator_kind == JINJA_CMETA_ITERATOR_REVERSE) {
-    *result = source->collection_values[remaining - 1u];
-    ++source->iterator_cursor;
+  if (source->kind == JINJA_CMETA_ITERATOR_REVERSE) {
+    *result = source->input.collection_values[remaining - 1u];
+    ++source->cursor;
     *found = 1;
     return JINJA_CMETA_OK;
   }
   /* The existing dictionary equality policy gives O(n^2) traversal, bounded
      by expression/collection limits; duplicate keys keep their first position. */
-  for (position = source->iterator_cursor; position < source->collection_item_count; ++position) {
+  for (position = source->cursor; position < source->input.collection_item_count; ++position) {
     JINJA_CMETA_VALUE key;
     JINJA_CMETA_VALUE value;
     size_t offset;
     int first;
     int present;
-    status = jinja_dict_entry_is_first(provider, source, position, 0u, &first);
+    status = jinja_dict_entry_is_first(provider, &source->input, position, 0u, &first);
     if (status != JINJA_CMETA_OK) return status;
     if (!first) continue;
     offset = provider->shared.collection_value_count;
-    if (offset > provider->shared.values.limit ||
-        ITEM_PAIR_WIDTH > provider->shared.values.limit - offset)
+    if (offset > jinja_value_slot_limit(provider) ||
+        ITEM_PAIR_WIDTH > jinja_value_slot_limit(provider) - offset)
       return JINJA_CMETA_ERR_CAPACITY;
-    status = jinja_dict_entry_value(provider, source, position, 0u, &key, &value);
+    status = jinja_dict_entry_value(provider, &source->input, position, 0u, &key, &value);
     if (status != JINJA_CMETA_OK) return status;
-    status = jinja_dict_lookup(provider, source, &key, 0u, &value, &present);
+    status = jinja_dict_lookup(provider, &source->input, &key, 0u, &value, &present);
     if (status != JINJA_CMETA_OK) return status;
     if (!present) return JINJA_CMETA_ERR_RENDER;
     JINJA_CMETA_STATUS storage_status = jinja_ensure_collection_storage(provider, ITEM_PAIR_WIDTH);
@@ -4475,11 +4489,11 @@ static JINJA_CMETA_STATUS jinja_iterator_next_impl(JINJA_CMETA_PROVIDER *provide
     *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_TUPLE,
                                  .collection_item_count = ITEM_PAIR_WIDTH,
                                  .collection_values = jinja_cmeta_values_at(&provider->shared.values, offset)};
-    source->iterator_cursor = position + 1u;
+    source->cursor = position + 1u;
     *found = 1;
     return JINJA_CMETA_OK;
   }
-  source->iterator_cursor = source->collection_item_count;
+  source->cursor = source->input.collection_item_count;
   return JINJA_CMETA_OK;
 }
 
@@ -4504,7 +4518,7 @@ static JINJA_CMETA_STATUS jinja_value_identify(JINJA_CMETA_PROVIDER *provider, J
 }
 
 static JINJA_CMETA_STATUS jinja_iterator_next(JINJA_CMETA_PROVIDER *provider,
-    JINJA_CMETA_VALUE *source, JINJA_CMETA_VALUE *result, int *found) {
+    JINJA_CMETA_ITERATOR_STATE *source, JINJA_CMETA_VALUE *result, int *found) {
   JINJA_CMETA_STATUS status = jinja_iterator_next_impl(provider, source, result, found);
   return status == JINJA_CMETA_OK && *found ? jinja_value_identify(provider, result) : status;
 }
@@ -4522,8 +4536,8 @@ static JINJA_CMETA_STATUS jinja_iterator_cache_until(JINJA_CMETA_PROVIDER *provi
     status = jinja_iterator_remaining_bound(provider, node->iterator, &count);
     if (status != JINJA_CMETA_OK) return status;
     size_t offset = provider->shared.collection_value_count;
-    if (count > provider->shared.node_capacity || offset > provider->shared.values.limit ||
-        count > provider->shared.values.limit - offset)
+    if (count > provider->shared.node_capacity || offset > jinja_value_slot_limit(provider) ||
+        count > jinja_value_slot_limit(provider) - offset)
       return JINJA_CMETA_ERR_CAPACITY;
     status = jinja_ensure_collection_storage(provider, count);
     if (status != JINJA_CMETA_OK) return status;
@@ -4557,7 +4571,7 @@ static JINJA_CMETA_STATUS jinja_sequence_edge(JINJA_CMETA_PROVIDER *provider,
     int found;
     return last ? JINJA_CMETA_ERR_RENDER
                 : jinja_iterator_next(provider,
-                    operand->kind == JINJA_CMETA_VALUE_LOOP ? operand : operand->iterator,
+                    jinja_iterator_for_value(operand, &(JINJA_CMETA_ITERATOR_STATE){0}),
                     result, &found);
   }
   if (operand->kind == JINJA_CMETA_VALUE_UNDEFINED) return JINJA_CMETA_OK;
@@ -4662,8 +4676,7 @@ static JINJA_CMETA_STATUS jinja_value_length(JINJA_CMETA_PROVIDER *provider,
 static JINJA_CMETA_STATUS jinja_iteration_bound(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_ITERATION *iteration, size_t *count) {
   if (iteration->input.kind == JINJA_CMETA_VALUE_ITERATOR || iteration->input.kind == JINJA_CMETA_VALUE_LOOP)
-    return jinja_iterator_remaining_bound(provider, iteration->input.kind == JINJA_CMETA_VALUE_LOOP
-        ? &iteration->input : iteration->input.iterator, count);
+    return jinja_iterator_remaining_bound(provider, jinja_iterator_for_value(&iteration->input, &(JINJA_CMETA_ITERATOR_STATE){0}), count);
   if (!iteration->initialized) {
     JINJA_CMETA_VALUE length;
     JINJA_CMETA_STATUS status = jinja_value_length(provider, &iteration->input, &length);
@@ -4729,7 +4742,7 @@ static JINJA_CMETA_STATUS jinja_iteration_next(JINJA_CMETA_PROVIDER *provider,
   *found = 0;
   if (input->kind == JINJA_CMETA_VALUE_ITERATOR || input->kind == JINJA_CMETA_VALUE_LOOP) {
     status = jinja_iterator_next(provider,
-        input->kind == JINJA_CMETA_VALUE_LOOP ? input : input->iterator, item, found);
+        jinja_iterator_for_value(input, &(JINJA_CMETA_ITERATOR_STATE){0}), item, found);
   } else {
     if (!iteration->initialized) {
       JINJA_CMETA_VALUE length;
@@ -4781,8 +4794,8 @@ static JINJA_CMETA_STATUS jinja_batch_append(JINJA_CMETA_PROVIDER *provider,
     if ((batch->fill.kind == JINJA_CMETA_VALUE_NONE || width == 0u || width == SIZE_MAX) &&
         remaining < batch->row_limit)
       batch->row_limit = remaining + 1u;
-    if (provider->shared.collection_value_count > provider->shared.values.limit ||
-        batch->row_limit > provider->shared.values.limit - provider->shared.collection_value_count)
+    if (provider->shared.collection_value_count > jinja_value_slot_limit(provider) ||
+        batch->row_limit > jinja_value_slot_limit(provider) - provider->shared.collection_value_count)
       return JINJA_CMETA_ERR_CAPACITY;
     status = jinja_ensure_collection_storage(provider, batch->row_limit);
     if (status != JINJA_CMETA_OK) return status;
@@ -4894,7 +4907,7 @@ static JINJA_CMETA_STATUS jinja_materialize_list(JINJA_CMETA_PROVIDER *provider,
   JINJA_CMETA_STATUS status;
   if (operand->kind == JINJA_CMETA_VALUE_ITERATOR || operand->kind == JINJA_CMETA_VALUE_LOOP) {
     JINJA_CMETA_NODE consumer = {
-        .iterator = operand->kind == JINJA_CMETA_VALUE_LOOP ? operand : operand->iterator};
+        .iterator = jinja_iterator_for_value(operand, &(JINJA_CMETA_ITERATOR_STATE){0})};
     status = jinja_iterator_cache_until(provider, &consumer, SIZE_MAX);
     if (status != JINJA_CMETA_OK) return status;
     *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_LIST,
@@ -4905,8 +4918,8 @@ static JINJA_CMETA_STATUS jinja_materialize_list(JINJA_CMETA_PROVIDER *provider,
   status = jinja_value_length(provider, operand, &length);
   if (status != JINJA_CMETA_OK) return status;
   if ((uint64_t)length.integer > provider->shared.node_capacity ||
-      offset > provider->shared.values.limit ||
-      (uint64_t)length.integer > provider->shared.values.limit - offset)
+      offset > jinja_value_slot_limit(provider) ||
+      (uint64_t)length.integer > jinja_value_slot_limit(provider) - offset)
     return JINJA_CMETA_ERR_CAPACITY;
   count = (size_t)length.integer;
   if (jinja_value_is_string(operand)) {
@@ -4991,7 +5004,7 @@ static JINJA_CMETA_STATUS jinja_slicer_next(JINJA_CMETA_PROVIDER *provider,
     return JINJA_CMETA_ERR_CAPACITY;
   const size_t count = items + (size_t)padding;
   const size_t offset = provider->shared.collection_value_count;
-  if (offset > provider->shared.values.limit || count > provider->shared.values.limit - offset)
+  if (offset > jinja_value_slot_limit(provider) || count > jinja_value_slot_limit(provider) - offset)
     return JINJA_CMETA_ERR_CAPACITY;
   JINJA_CMETA_STATUS status = jinja_ensure_collection_storage(provider, count);
   if (status != JINJA_CMETA_OK) return status;
@@ -5080,8 +5093,8 @@ static JINJA_CMETA_STATUS jinja_slice_value(JINJA_CMETA_PROVIDER *provider,
                   .identity = ++provider->shared.range_identity}};
     return JINJA_CMETA_OK;
   }
-  if (provider->shared.collection_value_count > provider->shared.values.limit ||
-      slice.count > provider->shared.values.limit - provider->shared.collection_value_count)
+  if (provider->shared.collection_value_count > jinja_value_slot_limit(provider) ||
+      slice.count > jinja_value_slot_limit(provider) - provider->shared.collection_value_count)
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider, (size_t)slice.count);
   if (status != JINJA_CMETA_OK) return status;
@@ -5489,7 +5502,7 @@ static JINJA_CMETA_STATUS jinja_build_mapping(JINJA_CMETA_PROVIDER *provider,
     *value = dict;
     return JINJA_CMETA_OK;
   }
-  if (provider->shared.collection_value_count >= provider->shared.values.limit)
+  if (provider->shared.collection_value_count >= jinja_value_slot_limit(provider))
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider, 1u);
   if (status != JINJA_CMETA_OK) return status;
@@ -5619,7 +5632,7 @@ static JINJA_CMETA_STATUS jinja_build_helper(JINJA_CMETA_PROVIDER *provider,
       .string = {default_separator, sizeof(default_separator) - 1u}};
   if (cycle) {
     const size_t offset = provider->shared.collection_value_count;
-    if (input->count > provider->shared.values.limit - offset) return JINJA_CMETA_ERR_CAPACITY;
+    if (input->count > jinja_value_slot_limit(provider) - offset) return JINJA_CMETA_ERR_CAPACITY;
     JINJA_CMETA_STATUS status = jinja_ensure_collection_storage(provider, input->count);
     if (status != JINJA_CMETA_OK) return status;
     value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_TUPLE,
@@ -5894,8 +5907,8 @@ static JINJA_CMETA_STATUS jinja_attribute_parts(JINJA_CMETA_PROVIDER *provider,
       if (count > JINJA_CMETA_MAX_COMPILED_EXPRESSIONS) return JINJA_CMETA_ERR_CAPACITY;
     }
   }
-  if (offset > provider->shared.values.limit ||
-      count > provider->shared.values.limit - offset)
+  if (offset > jinja_value_slot_limit(provider) ||
+      count > jinja_value_slot_limit(provider) - offset)
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider, count);
   if (status != JINJA_CMETA_OK) return status;
@@ -6000,7 +6013,7 @@ static JINJA_CMETA_STATUS jinja_join_value(JINJA_CMETA_PROVIDER *provider,
   if (status != JINJA_CMETA_OK) return status;
   offset = provider->shared.collection_value_count;
   count = list.collection_item_count;
-  if (offset > provider->shared.values.limit || count > provider->shared.values.limit - offset)
+  if (offset > jinja_value_slot_limit(provider) || count > jinja_value_slot_limit(provider) - offset)
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider, count);
   if (status != JINJA_CMETA_OK) return status;
@@ -6246,7 +6259,7 @@ static JINJA_CMETA_STATUS jinja_sort_value(JINJA_CMETA_PROVIDER *provider,
   }
   slots_per_item = key_count + 1u;
   if (list.collection_item_count >
-      (provider->shared.values.limit - provider->shared.collection_value_count) / slots_per_item) {
+      (jinja_value_slot_limit(provider) - provider->shared.collection_value_count) / slots_per_item) {
     status = JINJA_CMETA_ERR_CAPACITY;
     goto cleanup;
   }
@@ -6320,7 +6333,7 @@ static JINJA_CMETA_STATUS jinja_dictsort_value(JINJA_CMETA_PROVIDER *provider,
     return JINJA_CMETA_OK;
   }
   if (keys_list.collection_item_count >
-      (provider->shared.values.limit - provider->shared.collection_value_count) / 4u)
+      (jinja_value_slot_limit(provider) - provider->shared.collection_value_count) / 4u)
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider, keys_list.collection_item_count * 4u);
   if (status != JINJA_CMETA_OK) return status;
@@ -6423,7 +6436,7 @@ static JINJA_CMETA_STATUS jinja_groupby_value(JINJA_CMETA_PROVIDER *provider,
     return JINJA_CMETA_OK;
   }
   if (list.collection_item_count >
-      (provider->shared.values.limit - provider->shared.collection_value_count) / GROUPBY_VALUE_SLOTS)
+      (jinja_value_slot_limit(provider) - provider->shared.collection_value_count) / GROUPBY_VALUE_SLOTS)
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider,
       list.collection_item_count * GROUPBY_VALUE_SLOTS);
@@ -7877,9 +7890,10 @@ static JINJA_CMETA_STATUS jinja_transform_value(JINJA_CMETA_PROVIDER *provider,
     const JINJA_CMETA_CALL_INPUT *input, JINJA_CMETA_VALUE *result) {
   const size_t offset = provider->shared.collection_value_count;
   if (provider->shared.transform_count >= provider->shared.node_capacity ||
-      input->count >= provider->shared.values.limit - offset)
+      input->count >= jinja_value_slot_limit(provider) - offset)
     return JINJA_CMETA_ERR_CAPACITY;
-  JINJA_CMETA_STATUS status = jinja_ensure_collection_storage(provider, input->count + 1u);
+  /* The iterator owner is charged separately; retain only actual arguments. */
+  JINJA_CMETA_STATUS status = jinja_ensure_collection_storage(provider, input->count);
   if (status != JINJA_CMETA_OK) return status;
   JINJA_CMETA_TRANSFORM *transform = (JINJA_CMETA_TRANSFORM *)jinja_provider_zero(provider, 1u, sizeof(*transform));
   if (transform == NULL) return provider->shared.status;
@@ -7888,7 +7902,8 @@ static JINJA_CMETA_STATUS jinja_transform_value(JINJA_CMETA_PROVIDER *provider,
   transform->context = context;
   transform->kind = kind;
   transform->call = *input;
-  transform->call.values = jinja_cmeta_values_at(&provider->shared.values, offset);
+  transform->call.values = input->count != 0u ?
+      jinja_cmeta_values_at(&provider->shared.values, offset) : NULL;
   if (input->count != 0u)
     memcpy(transform->call.values, input->values, input->count * sizeof(*input->values));
   provider->shared.collection_value_count += input->count;
@@ -8313,7 +8328,7 @@ static JINJA_CMETA_STATUS jinja_transform_prepare(JINJA_CMETA_PROVIDER *provider
     if (status != JINJA_CMETA_OK) return status;
   }
   if (call->positional > skip) transform->name = &call->values[skip++];
-  call->values += skip;
+  if (skip != 0u) call->values += skip;
   call->count -= skip;
   call->positional -= skip;
   memmove(call->keywords, call->keywords + skip, call->count * sizeof(*call->keywords));
@@ -10600,8 +10615,8 @@ static JINJA_CMETA_STATUS jinja_unpack_values(JINJA_CMETA_PROVIDER *provider,
   /* Consume exactly the requested items and one exhaustion probe. Do not drain
    * the entire iterator on an arity error or give aliases a second cursor. */
   size_t offset = provider->shared.collection_value_count;
-  if (count > provider->shared.node_capacity || offset > provider->shared.values.limit ||
-      count > provider->shared.values.limit - offset)
+  if (count > provider->shared.node_capacity || offset > jinja_value_slot_limit(provider) ||
+      count > jinja_value_slot_limit(provider) - offset)
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider, count);
   if (status != JINJA_CMETA_OK) return status;
@@ -10610,7 +10625,7 @@ static JINJA_CMETA_STATUS jinja_unpack_values(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_VALUE item;
     int found;
     status = jinja_iterator_next(provider,
-        value->kind == JINJA_CMETA_VALUE_LOOP ? value : value->iterator, &item, &found);
+        jinja_iterator_for_value(value, &(JINJA_CMETA_ITERATOR_STATE){0}), &item, &found);
     if (status != JINJA_CMETA_OK) return status;
     if (found != (i < count)) return JINJA_CMETA_ERR_RENDER;
     if (i < count) {
@@ -10753,8 +10768,8 @@ static JINJA_CMETA_STATUS jinja_assignment_result(JINJA_CMETA_PROVIDER *provider
   if (target->opcode != JINJA_CMETA_OP_UNPACK) return JINJA_CMETA_ERR_RENDER;
   size_t offset = provider->shared.collection_value_count;
   size_t count = target->target;
-  if (offset > provider->shared.values.limit ||
-      count > provider->shared.values.limit - offset) return JINJA_CMETA_ERR_CAPACITY;
+  if (offset > jinja_value_slot_limit(provider) ||
+      count > jinja_value_slot_limit(provider) - offset) return JINJA_CMETA_ERR_CAPACITY;
   JINJA_CMETA_STATUS status = jinja_ensure_collection_storage(provider, count);
   if (status != JINJA_CMETA_OK) return status;
   provider->shared.collection_value_count += count;
@@ -10800,8 +10815,8 @@ static JINJA_CMETA_STATUS jinja_filtered_cache_until(JINJA_CMETA_PROVIDER *provi
     }
     if (count > provider->shared.node_capacity) count = provider->shared.node_capacity;
     size_t offset = provider->shared.collection_value_count;
-    if (offset > provider->shared.values.limit ||
-        count > provider->shared.values.limit - offset) return JINJA_CMETA_ERR_CAPACITY;
+    if (offset > jinja_value_slot_limit(provider) ||
+        count > jinja_value_slot_limit(provider) - offset) return JINJA_CMETA_ERR_CAPACITY;
     status = jinja_ensure_collection_storage(provider, count);
     if (status != JINJA_CMETA_OK) return status;
     node->iterator_cache = count ? jinja_cmeta_values_at(&provider->shared.values, offset) : NULL;
@@ -11053,7 +11068,7 @@ static JINJA_CMETA_STATUS jinja_context_append(JINJA_CMETA_PROVIDER *provider,
     if (vstr_eq(context->entries[i * 2u].string, name)) return JINJA_CMETA_OK;
   const size_t offset = provider->shared.collection_value_count;
   if (context->count == provider->shared.node_capacity ||
-      provider->shared.values.limit - offset < 2u) return JINJA_CMETA_ERR_CAPACITY;
+      jinja_value_slot_limit(provider) - offset < 2u) return JINJA_CMETA_ERR_CAPACITY;
   JINJA_CMETA_STATUS status = jinja_cmeta_values_prepare_context(&provider->shared.values, offset,
       context->count * JINJA_CMETA_VALUE_PAIR_WIDTH);
   if (status != JINJA_CMETA_OK) return status;
@@ -11902,7 +11917,7 @@ static JINJA_CMETA_STATUS jinja_macro_parameters(JINJA_CMETA_PROVIDER *provider,
     size_t count = input->positional > function->parameter_count
         ? input->positional - function->parameter_count : 0u;
     size_t offset = provider->shared.collection_value_count;
-    if (offset > provider->shared.values.limit || count > provider->shared.values.limit - offset)
+    if (offset > jinja_value_slot_limit(provider) || count > jinja_value_slot_limit(provider) - offset)
       return JINJA_CMETA_ERR_CAPACITY;
     status = jinja_ensure_collection_storage(provider, count);
     if (status != JINJA_CMETA_OK) return status;
@@ -12117,6 +12132,11 @@ static void jinja_provider_destroy(void *storage) {
     JINJA_CMETA_CONTEXT *context = provider->shared.contexts;
     provider->shared.contexts = context->next;
     jinja_cmeta_memory_drop(context);
+  }
+  while (provider->shared.iterators != NULL) {
+    JINJA_CMETA_ITERATOR_STATE *iterator = provider->shared.iterators;
+    provider->shared.iterators = iterator->next;
+    jinja_cmeta_memory_drop(iterator);
   }
   while (provider->shared.batches != NULL) {
     JINJA_CMETA_BATCH *batch = provider->shared.batches;

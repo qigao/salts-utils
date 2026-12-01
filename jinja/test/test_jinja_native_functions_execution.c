@@ -289,7 +289,8 @@ spec("Jinja native function execution") {
       {"{% set g=range(3)|map('abs') %}{% set alias=g %}{{g|first}}|{{alias|join(',')}}|{{g|list}}", "0|1,2|[]"},
       {"{% for x in range(5)|select('odd') %}{{loop.index}}:{{x}}/{{loop.length}};{% endfor %}", "1:1/2;2:3/2;"},
       {"{% set n='a' %}{% set g=['aa']|map('replace',n,'x') %}{% set n='b' %}{{g|join}}", "xx"},
-      {"{{none|map|list}}|{{[]|selectattr|list}}|{{[]|map('missing')|list}}", "[]|[]|[]"}
+      {"{{none|map|list}}|{{[]|selectattr|list}}|{{[]|map('missing')|list}}", "[]|[]|[]"},
+      {"{% set g=[]|select %}{% set h=[]|reject %}{{g|list}}|{{h|list}}|{{[1,2,3]}}|{{[0,1,2]|select|list}}", "[]|[]|[1, 2, 3]|[1, 2]"}
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
       tstr_clear(output);

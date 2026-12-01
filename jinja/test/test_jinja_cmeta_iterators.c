@@ -42,9 +42,12 @@ spec("Jinja CMeta: iterators 8") {
     root.users.element = &model.user_desc;
     check_equal(jinja_test_render(
         "{% for pairs in [{'a':1,'b':2}|items] %}{{ pairs|first|safe }}|{{ pairs|first|safe }}|"
-        "{{ pairs|list }}{% endfor %}",
+        "{{ pairs|list }}{% endfor %}|"
+        "{% set it=[1,2,3]|reverse %}{% set ns=namespace(it=it) %}"
+        "{% set grouped=it|batch(1) %}{{ ns.it is sameas it }}|{{ ns.it|first }}|"
+        "{{ grouped|list }}|{{ it|list }}",
         &model, &root, NULL, &output, &error), JINJA_CMETA_OK);
-    check_equal(output, "('a', 1)|('b', 2)|[]");
+    check_equal(output, "('a', 1)|('b', 2)|[]|True|3|[[2], [1]]|[]");
     free(output);
   }
 
