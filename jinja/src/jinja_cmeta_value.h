@@ -109,7 +109,7 @@ typedef enum JINJA_CMETA_VALUE_KIND {
   JINJA_CMETA_VALUE_INTEGER,
   JINJA_CMETA_VALUE_FLOAT,
   JINJA_CMETA_VALUE_STRING,
-  JINJA_CMETA_VALUE_NODE,
+  JINJA_CMETA_VALUE_BORROWED,
   JINJA_CMETA_VALUE_LIST,
   JINJA_CMETA_VALUE_TUPLE,
   JINJA_CMETA_VALUE_DICT,
@@ -133,6 +133,13 @@ typedef enum JINJA_CMETA_ITERATOR_KIND {
   JINJA_CMETA_ITERATOR_SLICE,
   JINJA_CMETA_ITERATOR_TRANSFORM
 } JINJA_CMETA_ITERATOR_KIND;
+
+/* A borrowed native value contains no execution frame or loop state.
+ * The render retains the descriptor and source storage for its lifetime. */
+typedef struct JINJA_CMETA_BORROWED_VIEW {
+  const void *object;
+  const cmeta_data_desc *desc;
+} JINJA_CMETA_BORROWED_VIEW;
 
 typedef struct JINJA_CMETA_VALUE {
   struct JINJA_CMETA_TEMPLATE_INSTANCE *instance;
@@ -161,7 +168,7 @@ typedef struct JINJA_CMETA_VALUE {
   };
   int string_safe;
   JINJA_CMETA_ITERATOR_KIND iterator_kind;
-  JINJA_CMETA_NODE node;
+  JINJA_CMETA_BORROWED_VIEW borrowed;
   size_t first_collection_item;
   size_t collection_item_count;
   const struct JINJA_CMETA_VALUE *collection_values;
