@@ -866,7 +866,14 @@ spec("data_bind dynamic CSTL storage") {
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_json_all_create(codec, "Item", &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Item";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       limits.max_result_count = 1u;
@@ -894,7 +901,14 @@ spec("data_bind dynamic CSTL storage") {
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_json_all_create(codec, "Item", &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Item";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       context.stream = stream;
@@ -927,7 +941,14 @@ spec("data_bind dynamic CSTL storage") {
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_csv_all_create(codec, "Item", &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Item";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       context.stream = stream;
@@ -1171,8 +1192,14 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_json_all_create(codec, "RouteItem", &result,
-                                                &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "RouteItem";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_set_record_callback(stream,
@@ -1205,7 +1232,14 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_json_all_create(codec, "StreamItem", &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "StreamItem";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_feed(stream, json, strlen(json)), DATA_BIND_OK);
@@ -1218,8 +1252,15 @@ spec("data_bind dynamic CSTL storage") {
     stream = NULL;
 
     if (codec != NULL)
-      stream = data_bind_stream_xml_path_all_create(codec, "StreamItem", "//StreamItem",
-                                                     &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_XML;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "StreamItem";
+        config.path = "//StreamItem";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_feed(stream, xml, strlen(xml)), DATA_BIND_OK);
@@ -1248,7 +1289,14 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_csv_all_create(codec, "StreamItem", &source, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "StreamItem";
+        config.out_value = &source;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_feed(stream, csv, strlen(csv)), DATA_BIND_OK);
@@ -1269,8 +1317,14 @@ spec("data_bind dynamic CSTL storage") {
     check(identities_are_semantically_equal(clone, fresh));
 
     if (codec != NULL)
-      stream = data_bind_stream_csv_all_create(codec, "StreamItem", &callback_result,
-                                                &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "StreamItem";
+        config.out_value = &callback_result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_set_record_callback(stream, inspect_stream_identity,

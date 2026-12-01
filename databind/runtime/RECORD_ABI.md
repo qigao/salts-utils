@@ -6,7 +6,7 @@ DataBind 使用纯 C schema parser、动态值树和 canonical CMeta/native bind
 ## 版本边界
 
 - library version: `3.0.0`
-- C ABI: `12` (D1b: one object constructor and explicit admission options)
+- C ABI: `13` (D1c: single configured stream constructor; D1b: one object constructor)
 - schema codec provider ABI: `tbe_schema_codec_v1_t`
 - public datetime/query diagnostic types are DataBind-owned and do not expose SaltsUtils parser/query headers
 - concrete parser/query implementations remain private implementation dependencies of the SaltsUtils DataBind component

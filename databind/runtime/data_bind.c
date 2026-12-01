@@ -7861,152 +7861,6 @@ static DataBindStatus data_bind_stream_bind_xml_path_all(DataBind *codec, const 
                                                  out_value, error);
 }
 
-data_bind_stream_t *data_bind_stream_json_create(DataBind *codec, const char *type_name,
-                                                 DataBindValue **out_value, DataBindError *error) {
-  return data_bind_stream_create_common(codec, type_name, NULL, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
-                                        data_bind_stream_bind_json, 0, 0,
-                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_json_all_create(DataBind *codec, const char *type_name,
-                                                     DataBindValue **out_value,
-                                                     DataBindError *error) {
-  return data_bind_stream_create_common(codec, type_name, NULL, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
-                                        data_bind_stream_bind_json_all, 0, 1,
-                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_json_path_create(DataBind *codec, const char *type_name,
-                                                      const char *json_path,
-                                                      DataBindValue **out_value,
-                                                      DataBindError *error) {
-  if (json_path == NULL || json_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_json_path_create", -1, -1,
-                 "JSONPath is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(codec, type_name, json_path, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
-                                        data_bind_stream_bind_json_path, 0, 0,
-                                        DATA_BIND_JSON_PATH_STREAM_FIRST, 0);
-}
-
-data_bind_stream_t *data_bind_stream_json_path_all_create(DataBind *codec, const char *type_name,
-                                                          const char *json_path,
-                                                          DataBindValue **out_value,
-                                                          DataBindError *error) {
-  if (json_path == NULL || json_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_json_path_all_create", -1, -1,
-                 "JSONPath is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(codec, type_name, json_path, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
-                                        data_bind_stream_bind_json_path_all, 0,
-                                        strcmp(json_path, "$[*]") == 0 ? 1 : 0,
-                                        strcmp(json_path, "$[*]") == 0
-                                            ? DATA_BIND_JSON_PATH_STREAM_NONE
-                                            : (data_bind_stream_json_path_is_bounded(json_path)
-                                                   ? DATA_BIND_JSON_PATH_STREAM_ALL
-                                                   : DATA_BIND_JSON_PATH_STREAM_NONE),
-                                        0);
-}
-
-data_bind_stream_t *data_bind_stream_yaml_create(DataBind *codec, const char *type_name,
-                                                 DataBindValue **out_value, DataBindError *error) {
-  return data_bind_stream_create_common(
-      codec, type_name, NULL, out_value, error, data_bind_stream_text_feed,
-      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml, 0, 0,
-      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_yaml_all_create(DataBind *codec, const char *type_name,
-                                                     DataBindValue **out_value,
-                                                     DataBindError *error) {
-  return data_bind_stream_create_common(
-      codec, type_name, NULL, out_value, error, data_bind_stream_text_feed,
-      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_all, 0, 0,
-      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_yaml_path_create(DataBind *codec, const char *type_name,
-                                                      const char *yaml_path,
-                                                      DataBindValue **out_value,
-                                                      DataBindError *error) {
-  if (yaml_path == NULL || yaml_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_yaml_path_create", -1, -1,
-                 "YPATH is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(
-      codec, type_name, yaml_path, out_value, error, data_bind_stream_text_feed,
-      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_path, 0, 0,
-      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_yaml_path_all_create(DataBind *codec, const char *type_name,
-                                                          const char *yaml_path,
-                                                          DataBindValue **out_value,
-                                                          DataBindError *error) {
-  if (yaml_path == NULL || yaml_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_yaml_path_all_create", -1, -1,
-                 "YPATH is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(
-      codec, type_name, yaml_path, out_value, error, data_bind_stream_text_feed,
-      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_path_all, 0, 0,
-      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_csv_all_create(DataBind *codec, const char *type_name,
-                                                    DataBindValue **out_value,
-                                                    DataBindError *error) {
-  return data_bind_stream_create_common(codec, type_name, NULL, out_value, error,
-                                        data_bind_stream_csv_feed, data_bind_stream_csv_finish,
-                                        NULL, 1, 0, DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_csv_path_create(DataBind *codec, const char *type_name,
-                                                     const char *csv_path,
-                                                     DataBindValue **out_value,
-                                                     DataBindError *error) {
-  if (csv_path == NULL || csv_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_csv_path_create", -1, -1,
-                 "CSVPath is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(codec, type_name, csv_path, out_value, error,
-                                        data_bind_stream_csv_feed, data_bind_stream_csv_finish,
-                                        NULL, 1, 0, DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_xml_create(DataBind *codec, const char *type_name,
-                                                DataBindValue **out_value, DataBindError *error) {
-  return data_bind_stream_create_common(codec, type_name, NULL, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_xml_finish,
-                                        data_bind_stream_bind_xml, 0, 0,
-                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_xml_path_all_create(DataBind *codec, const char *type_name,
-                                                         const char *xml_path,
-                                                         DataBindValue **out_value,
-                                                         DataBindError *error) {
-  if (xml_path == NULL || xml_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_xml_path_all_create", -1, -1,
-                 "XMLPath is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(codec, type_name, xml_path, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_xml_finish,
-                                        data_bind_stream_bind_xml_path_all, 0, 0,
-                                        DATA_BIND_JSON_PATH_STREAM_NONE,
-                                        data_bind_stream_xml_can_bind_incrementally(xml_path));
-}
-
 static int data_bind_stream_supports(DataBindFormat format, DataBindStreamSelection selection) {
   switch (format) {
   case DATA_BIND_FORMAT_JSON:
@@ -8082,18 +7936,34 @@ DataBindStatus data_bind_stream_create(DataBind *codec, const DataBindStreamConf
   case DATA_BIND_FORMAT_JSON:
     switch (config->selection) {
     case DATA_BIND_STREAM_SELECT_ROOT:
-      stream = data_bind_stream_json_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, NULL, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
+                                        data_bind_stream_bind_json, 0, 0,
+                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_ALL:
-      stream = data_bind_stream_json_all_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, NULL, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
+                                        data_bind_stream_bind_json_all, 0, 1,
+                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_PATH_FIRST:
-      stream = data_bind_stream_json_path_create(codec, config->type_name, config->path, output,
-                                                 &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, config->path, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
+                                        data_bind_stream_bind_json_path, 0, 0,
+                                        DATA_BIND_JSON_PATH_STREAM_FIRST, 0);
       break;
     case DATA_BIND_STREAM_SELECT_PATH_ALL:
-      stream = data_bind_stream_json_path_all_create(codec, config->type_name, config->path, output,
-                                                     &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, config->path, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
+                                        data_bind_stream_bind_json_path_all, 0,
+                                        strcmp(config->path, "$[*]") == 0 ? 1 : 0,
+                                        strcmp(config->path, "$[*]") == 0
+                                            ? DATA_BIND_JSON_PATH_STREAM_NONE
+                                            : (data_bind_stream_json_path_is_bounded(config->path)
+                                                   ? DATA_BIND_JSON_PATH_STREAM_ALL
+                                                   : DATA_BIND_JSON_PATH_STREAM_NONE),
+                                        0);
       break;
     default: break;
     }
@@ -8101,35 +7971,54 @@ DataBindStatus data_bind_stream_create(DataBind *codec, const DataBindStreamConf
   case DATA_BIND_FORMAT_YAML:
     switch (config->selection) {
     case DATA_BIND_STREAM_SELECT_ROOT:
-      stream = data_bind_stream_yaml_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(
+      codec, config->type_name, NULL, output, &create_error, data_bind_stream_text_feed,
+      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml, 0, 0,
+      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_ALL:
-      stream = data_bind_stream_yaml_all_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(
+      codec, config->type_name, NULL, output, &create_error, data_bind_stream_text_feed,
+      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_all, 0, 0,
+      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_PATH_FIRST:
-      stream = data_bind_stream_yaml_path_create(codec, config->type_name, config->path, output,
-                                                 &create_error);
+      stream = data_bind_stream_create_common(
+      codec, config->type_name, config->path, output, &create_error, data_bind_stream_text_feed,
+      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_path, 0, 0,
+      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_PATH_ALL:
-      stream = data_bind_stream_yaml_path_all_create(codec, config->type_name, config->path, output,
-                                                     &create_error);
+      stream = data_bind_stream_create_common(
+      codec, config->type_name, config->path, output, &create_error, data_bind_stream_text_feed,
+      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_path_all, 0, 0,
+      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     default: break;
     }
     break;
   case DATA_BIND_FORMAT_CSV:
     if (config->selection == DATA_BIND_STREAM_SELECT_ALL)
-      stream = data_bind_stream_csv_all_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, NULL, output, &create_error,
+                                        data_bind_stream_csv_feed, data_bind_stream_csv_finish,
+                                        NULL, 1, 0, DATA_BIND_JSON_PATH_STREAM_NONE, 0);
     else if (config->selection == DATA_BIND_STREAM_SELECT_PATH_ALL)
-      stream = data_bind_stream_csv_path_create(codec, config->type_name, config->path, output,
-                                                &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, config->path, output, &create_error,
+                                        data_bind_stream_csv_feed, data_bind_stream_csv_finish,
+                                        NULL, 1, 0, DATA_BIND_JSON_PATH_STREAM_NONE, 0);
     break;
   case DATA_BIND_FORMAT_XML:
     if (config->selection == DATA_BIND_STREAM_SELECT_ROOT)
-      stream = data_bind_stream_xml_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, NULL, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_xml_finish,
+                                        data_bind_stream_bind_xml, 0, 0,
+                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
     else if (config->selection == DATA_BIND_STREAM_SELECT_PATH_ALL)
-      stream = data_bind_stream_xml_path_all_create(codec, config->type_name, config->path, output,
-                                                    &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, config->path, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_xml_finish,
+                                        data_bind_stream_bind_xml_path_all, 0, 0,
+                                        DATA_BIND_JSON_PATH_STREAM_NONE,
+                                        data_bind_stream_xml_can_bind_incrementally(config->path));
     break;
   case DATA_BIND_FORMAT_BINARY:
   default:

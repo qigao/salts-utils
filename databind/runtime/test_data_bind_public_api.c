@@ -265,7 +265,14 @@ spec("data_bind public API") {
       size_t out_len = 0;
       const DataBindValue *item0 = NULL;
       const DataBindValue *item1 = NULL;
-      stream = data_bind_stream_json_create(codec, "Order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ROOT;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *json_front = "{\"id\":1,\"side\":\"Buy\"";
@@ -285,7 +292,15 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_json_path_create(codec, "Order", "$", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_FIRST;
+        config.type_name = "Order";
+        config.path = "$";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *path_obj = "{\"id\":3,\"side\":\"Sell\",\"symbol\":\"XYZ\"}";
@@ -300,7 +315,15 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_json_path_all_create(codec, "Order", "$[*]", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "$[*]";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *json_arr_front = "[{\"id\":3,\"side\":\"Sell\",\"symbol\":\"XYZ\"},";
@@ -323,8 +346,15 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_json_path_all_create(codec, "Order", "$.orders[0,1]", &value,
-                                                     &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "$.orders[0,1]";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *nested_front =
@@ -349,7 +379,15 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_json_path_create(codec, "Order", "$.orders[1]", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_FIRST;
+        config.type_name = "Order";
+        config.path = "$.orders[1]";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *nested =
@@ -364,8 +402,15 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_json_path_all_create(codec, "Order",
-                                                     "$.orders[@.id >= 12]", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "$.orders[@.id >= 12]";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *filtered =
@@ -383,7 +428,14 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_json_all_create(codec, "Order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *json_parts[] = {"[",
@@ -413,7 +465,14 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_csv_all_create(codec, "Order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *csv_head = "id,side,symbol\n1,Buy,ABCD\n";
@@ -432,8 +491,15 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream =
-          data_bind_stream_csv_path_create(codec, "Order", "symbol == \"W,XYZ\"", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "symbol == \"W,XYZ\"";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *csv_front = "id,side,symbol\n10,Buy,AB";
@@ -455,8 +521,15 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream =
-          data_bind_stream_csv_path_create(codec, "Order", "symbol == \"W\\\"XYZ\"", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "symbol == \"W\\\"XYZ\"";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *csv_front = "id,side,symbol\n12,Sell,\"W\"";
@@ -477,7 +550,15 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_xml_path_all_create(codec, "Order", "//order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_XML;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "//order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *xml_front =
@@ -574,7 +655,14 @@ spec("data_bind public API") {
     check_equal(data_bind_create_from_text(order_schema, strlen(order_schema), &codec, &err),
                  DATA_BIND_OK);
     if (codec != NULL) {
-      stream = data_bind_stream_json_all_create(codec, "Order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream != NULL) {
         limits.max_input_bytes = 16u;
@@ -592,7 +680,14 @@ spec("data_bind public API") {
 
       limits = (DataBindStreamLimits)DATA_BIND_STREAM_LIMITS_INIT;
       limits.max_result_count = 1u;
-      stream = data_bind_stream_json_all_create(codec, "Order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream != NULL) {
         check_equal(data_bind_stream_set_limits(stream, &limits), DATA_BIND_OK);
@@ -608,7 +703,14 @@ spec("data_bind public API") {
       value = NULL;
 
       state = (record_callback_state){0};
-      stream = data_bind_stream_yaml_all_create(codec, "Order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_YAML;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream != NULL) {
         check_equal(data_bind_stream_set_limits(stream, &limits), DATA_BIND_OK);
@@ -632,7 +734,14 @@ spec("data_bind public API") {
       limits.max_input_bytes = 64u;
       limits.max_record_bytes = 16u;
       limits.max_field_bytes = 3u;
-      stream = data_bind_stream_csv_all_create(codec, "Text", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Text";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream != NULL) {
         check_equal(data_bind_stream_set_limits(stream, &limits), DATA_BIND_OK);
@@ -657,7 +766,14 @@ spec("data_bind public API") {
     check_not_null(codec);
 
     if (codec) {
-      stream = data_bind_stream_json_create(codec, "Order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ROOT;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *json_front = "{\"id\":1,";
@@ -676,7 +792,15 @@ spec("data_bind public API") {
         stream = NULL;
       }
 
-      stream = data_bind_stream_json_path_create(codec, "Order", "$.orders[", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_FIRST;
+        config.type_name = "Order";
+        config.path = "$.orders[";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *valid_json =
@@ -689,7 +813,14 @@ spec("data_bind public API") {
         stream = NULL;
       }
 
-      stream = data_bind_stream_yaml_create(codec, "Order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_YAML;
+        config.selection = DATA_BIND_STREAM_SELECT_ROOT;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char yaml_bad[] = {'i', 'd', ':', ' ', -128, '\0'};
@@ -702,7 +833,15 @@ spec("data_bind public API") {
         stream = NULL;
       }
 
-      stream = data_bind_stream_xml_path_all_create(codec, "Order", "//order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_XML;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "//order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *xml_front = "<orders><order>";
@@ -1881,7 +2020,14 @@ spec("data_bind public API") {
           data_bind_validate_yaml_path(codec, "Order", yaml, strlen(yaml), "/orders[0]", &err),
           DATA_BIND_OK);
 
-      stream = data_bind_stream_yaml_all_create(codec, "Order", &stream_value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_YAML;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Order";
+        config.out_value = &stream_value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         check_equal(data_bind_stream_set_record_callback(stream, collect_record, &state),
@@ -1930,7 +2076,15 @@ spec("data_bind public API") {
       DataBindValue *value = NULL;
       record_callback_state state = {0};
 
-      stream = data_bind_stream_json_path_all_create(codec, "Order", "$[*]", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "$[*]";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *first = "[{\"id\":1,\"side\":\"Buy\",\"symbol\":\"A\"},";
@@ -1950,7 +2104,15 @@ spec("data_bind public API") {
       }
 
       memset(&state, 0, sizeof(state));
-      stream = data_bind_stream_csv_path_create(codec, "Order", "side == \"Sell\"", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "side == \"Sell\"";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *first = "id,side,symbol\n10,Buy,A\n11,Se";
@@ -1971,7 +2133,15 @@ spec("data_bind public API") {
       }
 
       memset(&state, 0, sizeof(state));
-      stream = data_bind_stream_xml_path_all_create(codec, "Order", "//order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_XML;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "//order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         const char *first = "<orders><order><id>20</id><side>Buy</side><symbol>A</symbol></order>";
@@ -2013,13 +2183,42 @@ spec("data_bind public API") {
     for (format_index = 0; codec != NULL && format_index < 4; ++format_index) {
       state = (record_callback_state){0};
       if (format_index == 0) {
-        stream = data_bind_stream_json_all_create(codec, "Order", &value, &err);
+        {
+          DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+          config.format = DATA_BIND_FORMAT_JSON;
+          config.selection = DATA_BIND_STREAM_SELECT_ALL;
+          config.type_name = "Order";
+          config.out_value = &value;
+          check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+        }
       } else if (format_index == 1) {
-        stream = data_bind_stream_csv_all_create(codec, "Order", &value, &err);
+        {
+          DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+          config.format = DATA_BIND_FORMAT_CSV;
+          config.selection = DATA_BIND_STREAM_SELECT_ALL;
+          config.type_name = "Order";
+          config.out_value = &value;
+          check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+        }
       } else if (format_index == 2) {
-        stream = data_bind_stream_xml_path_all_create(codec, "Order", "//order", &value, &err);
+        {
+          DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+          config.format = DATA_BIND_FORMAT_XML;
+          config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+          config.type_name = "Order";
+          config.path = "//order";
+          config.out_value = &value;
+          check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+        }
       } else {
-        stream = data_bind_stream_yaml_all_create(codec, "Order", &value, &err);
+        {
+          DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+          config.format = DATA_BIND_FORMAT_YAML;
+          config.selection = DATA_BIND_STREAM_SELECT_ALL;
+          config.type_name = "Order";
+          config.out_value = &value;
+          check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+        }
       }
       check_not_null(stream);
       if (stream != NULL) {
@@ -2043,7 +2242,15 @@ spec("data_bind public API") {
     }
 
     state = (record_callback_state){0};
-    stream = data_bind_stream_json_path_create(codec, "Order", "$[1]", &value, &err);
+    {
+      DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+      config.format = DATA_BIND_FORMAT_JSON;
+      config.selection = DATA_BIND_STREAM_SELECT_PATH_FIRST;
+      config.type_name = "Order";
+      config.path = "$[1]";
+      config.out_value = &value;
+      check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+    }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_set_record_callback(stream, collect_record, &state),
@@ -2060,7 +2267,14 @@ spec("data_bind public API") {
     data_bind_stream_destroy(stream);
     stream = NULL;
 
-    stream = data_bind_stream_json_all_create(codec, "Order", &value, &err);
+    {
+      DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+      config.format = DATA_BIND_FORMAT_JSON;
+      config.selection = DATA_BIND_STREAM_SELECT_ALL;
+      config.type_name = "Order";
+      config.out_value = &value;
+      check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+    }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_set_output_mode(stream,
@@ -2090,7 +2304,14 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     check_not_null(codec);
-    stream = data_bind_stream_json_all_create(codec, "Exact", &value, &err);
+    {
+      DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+      config.format = DATA_BIND_FORMAT_JSON;
+      config.selection = DATA_BIND_STREAM_SELECT_ALL;
+      config.type_name = "Exact";
+      config.out_value = &value;
+      check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+    }
     check_not_null(stream);
     if (stream) {
       check_equal(data_bind_stream_set_record_callback(stream, collect_exact_record, &state),
@@ -2123,7 +2344,15 @@ spec("data_bind public API") {
     check_equal(status, DATA_BIND_OK);
 
     if (codec) {
-      data_bind_stream_t *stream = data_bind_stream_json_all_create(codec, "Order", &value, &err);
+      data_bind_stream_t *stream = NULL;
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       record_callback_state state = {0};
       state.stop_after = 1;
       check_not_null(stream);
@@ -2145,7 +2374,14 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_json_all_create(codec, "Order", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Order";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       memset(&state, 0, sizeof(state));
       state.fail = 1;
       check_not_null(stream);
@@ -2187,7 +2423,15 @@ spec("data_bind public API") {
       const DataBindValue *item = NULL;
       data_bind_stream_t *stream = NULL;
 
-      stream = data_bind_stream_csv_path_create(codec, "Order", "side == \"Sell\"", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "side == \"Sell\"";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         status = data_bind_stream_feed_file(stream, csv_path);
@@ -2203,7 +2447,15 @@ spec("data_bind public API") {
         data_bind_stream_destroy(stream);
       }
 
-      stream = data_bind_stream_json_path_all_create(codec, "Order", "$[*]", &value, &err);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "Order";
+        config.path = "$[*]";
+        config.out_value = &value;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &err), DATA_BIND_OK);
+      }
       check_not_null(stream);
       if (stream) {
         status = data_bind_stream_feed_file(stream, json_path);
@@ -2731,7 +2983,14 @@ spec("data_bind public API") {
 
     state.fail = 1;
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error), DATA_BIND_OK);
-    stream = data_bind_stream_yaml_all_create(codec, "Order", &value, &error);
+    {
+      DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+      config.format = DATA_BIND_FORMAT_YAML;
+      config.selection = DATA_BIND_STREAM_SELECT_ALL;
+      config.type_name = "Order";
+      config.out_value = &value;
+      check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+    }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_set_record_callback(stream, collect_record, &state),

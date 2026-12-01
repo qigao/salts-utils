@@ -32,7 +32,7 @@
   (DATA_BIND_VERSION_MAJOR * 10000 + DATA_BIND_VERSION_MINOR * 100 + DATA_BIND_VERSION_PATCH)
 
 /* Increment when the public C ABI changes incompatibly. */
-#define DATA_BIND_ABI_VERSION 12
+#define DATA_BIND_ABI_VERSION 13
 
 #ifdef __cplusplus
 extern "C" {
@@ -646,80 +646,19 @@ DATA_BIND_API DataBindStatus data_bind_parse(DataBind *codec, const char *type_n
  * @brief Create a configured single-threaded stream.
  *
  * On success, *out_stream owns the stream. On failure, *out_stream is NULL and
- * no output value is returned. Existing format-specific constructors remain
- * source-compatible wrappers around the same implementation. If error is not
- * NULL, it must remain alive until the stream is destroyed because feed and
- * finish update the same object.
+ * no output value is returned. Format and selection are explicit in config.
+ * JSON supports ROOT, ALL, PATH_FIRST and PATH_ALL. Root arrays and bounded
+ * paths stream incrementally; unbounded all-match paths bind at finish.
+ * YAML supports the same selections; syntax is checked incrementally and
+ * schema binding occurs at finish. CSV supports ALL and PATH_ALL; XML supports
+ * ROOT and PATH_ALL. Binary is not a streaming format here.
+ * If error is not NULL, it must remain alive until stream destruction because
+ * feed and finish update the same object.
  */
 DATA_BIND_API DataBindStatus data_bind_stream_create(DataBind *codec,
                                                      const DataBindStreamConfig *config,
                                                      data_bind_stream_t **out_stream,
                                                      DataBindError *error);
-
-/**
- * @brief Create stream handles for JSON inputs.
- *
- * The constructor name defines whether the whole document, every root-array
- * item, the first JSONPath match, or all JSONPath matches are bound. Incremental
- * root-array binding preserves exact signed and unsigned 64-bit number tokens.
- * First-match paths and bounded key/index/union paths are compiled once and
- * matched without retaining the unrelated document. Unbounded all-match paths
- * retain the existing buffered finish-time binding semantics.
- */
-DATA_BIND_API data_bind_stream_t *data_bind_stream_json_create(DataBind *codec,
-                                                               const char *type_name,
-                                                               DataBindValue **out_value,
-                                                               DataBindError *error);
-DATA_BIND_API data_bind_stream_t *data_bind_stream_json_all_create(DataBind *codec,
-                                                                   const char *type_name,
-                                                                   DataBindValue **out_value,
-                                                                   DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_json_path_create(DataBind *codec, const char *type_name, const char *json_path,
-                                  DataBindValue **out_value, DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_json_path_all_create(DataBind *codec, const char *type_name, const char *json_path,
-                                      DataBindValue **out_value, DataBindError *error);
-
-/**
- * @brief Create SAX-validated YAML streams for root, root sequence, or YPATH binding.
- *
- * YAML syntax is validated incrementally as chunks are fed. Schema and YPATH
- * binding still run at finish(); record callbacks are emitted after successful
- * schema binding.
- */
-DATA_BIND_API data_bind_stream_t *data_bind_stream_yaml_create(DataBind *codec,
-                                                               const char *type_name,
-                                                               DataBindValue **out_value,
-                                                               DataBindError *error);
-DATA_BIND_API data_bind_stream_t *data_bind_stream_yaml_all_create(DataBind *codec,
-                                                                   const char *type_name,
-                                                                   DataBindValue **out_value,
-                                                                   DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_yaml_path_create(DataBind *codec, const char *type_name, const char *yaml_path,
-                                  DataBindValue **out_value, DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_yaml_path_all_create(DataBind *codec, const char *type_name, const char *yaml_path,
-                                      DataBindValue **out_value, DataBindError *error);
-
-/** @brief Create a CSV stream that binds all rows, optionally selected by CSVPath. */
-DATA_BIND_API data_bind_stream_t *data_bind_stream_csv_all_create(DataBind *codec,
-                                                                  const char *type_name,
-                                                                  DataBindValue **out_value,
-                                                                  DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_csv_path_create(DataBind *codec, const char *type_name, const char *csv_path,
-                                 DataBindValue **out_value, DataBindError *error);
-
-/** @brief Create an XML root stream or an all-matches XMLPath stream. */
-DATA_BIND_API data_bind_stream_t *data_bind_stream_xml_create(DataBind *codec,
-                                                              const char *type_name,
-                                                              DataBindValue **out_value,
-                                                              DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_xml_path_all_create(DataBind *codec, const char *type_name, const char *xml_path,
-                                     DataBindValue **out_value, DataBindError *error);
 
 /**
  * @brief Install a synchronous schema-bound record callback before first feed.
