@@ -56,6 +56,8 @@ add_library(
   src/jinja_cmeta_executor.h
   src/jinja_cmeta_iterator.c
   src/jinja_cmeta_iterator.h
+  src/jinja_cmeta_builtin.c
+  src/jinja_cmeta_builtin.h
   src/jinja_cmeta_internal.h
   src/jinja_float.c
   src/jinja_float.h
