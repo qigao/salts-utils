@@ -257,7 +257,10 @@ DATA_BIND_API DataBindStatus data_bind_message_plan_decode_native_format(
  * DataBind optional/null state is read only from the exact generated native
  * binding compiled into the plan. ABSENT optional fields are omitted, explicit
  * NULL writes CSERDE_NULL, and VALUE fields are validated then encoded through
- * their canonical CMeta descriptors.
+ * their compiled native field plans. No descriptor traversal workspace is
+ * needed; pass a NULL workspace with zero bytes for encode-only execution.
+ * Runtime depth/item admission includes the root, and actual VALUE payload
+ * item and owned-byte limits are cumulative across the message.
  *
  * Contradictory ABSENT plus NULL state returns DATA_BIND_ERR_SCHEMA before
  * emitting the first token; the diagnostic identifies the field.
@@ -321,7 +324,9 @@ DATA_BIND_API DataBindStatus data_bind_message_plan_decode_object_format(
 /**
  * Encode one provider-backed object as a canonical CSerde MAP. Field VALUE
  * borrows come only from cmeta_object_field_read(); optional/null state comes
- * only from state_provider.
+ * only from state_provider. Uses the same compiled field encoding and
+ * cumulative budget as native MessagePlan. No traversal workspace is needed.
+ * Output already accepted by the writer is not rolled back on failure.
  */
 DATA_BIND_API DataBindStatus data_bind_message_plan_encode_object(
     const DataBindMessagePlan *plan,

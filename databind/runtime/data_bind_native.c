@@ -1827,52 +1827,52 @@ static DataBindStatus native_plan_options_preflight(
   return DATA_BIND_OK;
 }
 
-static DataBindStatus native_plan_destination_preflight(
+static DataBindStatus native_plan_storage_preflight(
     const DataBindNativePlan *plan,
     const DataBindNativeOptions *options,
-    void *destination, size_t destination_bytes,
+    const void *storage, size_t storage_bytes,
     DataBindNativeDiagnostic *diagnostic,
     const char **out_path) {
   const cmeta_type_desc *type;
   const char *root_path = NULL;
   DataBindStatus status;
-  if (diagnostic != NULL && destination != NULL &&
+  if (diagnostic != NULL && storage != NULL &&
       native_ranges_overlap(diagnostic, sizeof(*diagnostic),
-                            destination, destination_bytes))
+                            storage, storage_bytes))
     return DATA_BIND_ERR_INVALID_ARG;
   status = native_plan_options_preflight(
       plan, options, diagnostic, &root_path);
 
   if (status != DATA_BIND_OK) return status;
   type = plan->shape->storage_type;
-  if (destination == NULL)
+  if (storage == NULL)
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
-                       root_path, "Native plan destination must be non-null");
-  if (destination_bytes < type->size || type->align == 0u ||
-      (uintptr_t)destination % type->align != 0u)
-    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
-                       root_path,
-                       "Native plan destination size or alignment is invalid");
-  if (!native_range_valid(destination, destination_bytes, NULL, NULL))
-    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
-                       root_path, "Native plan destination range overflows address space");
-  if (native_ranges_overlap(plan, sizeof(*plan), destination, destination_bytes) ||
-      native_ranges_overlap(options, sizeof(*options), destination,
-                            destination_bytes))
+                       root_path, "Native plan storage must be non-null");
+  if (storage_bytes < type->size || type->align == 0u ||
+      (uintptr_t)storage % type->align != 0u)
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
-                       "Native plan control records alias destination storage");
+                       "Native plan storage size or alignment is invalid");
+  if (!native_range_valid(storage, storage_bytes, NULL, NULL))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
+                       root_path, "Native plan storage range overflows address space");
+  if (native_ranges_overlap(plan, sizeof(*plan), storage, storage_bytes) ||
+      native_ranges_overlap(options, sizeof(*options), storage,
+                            storage_bytes))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
+                       root_path,
+                       "Native plan control records alias value storage");
   if (!native_range_valid(options->workspace, options->workspace_bytes,
                           NULL, NULL) ||
       native_ranges_overlap(options->workspace, options->workspace_bytes,
-                            destination, destination_bytes) ||
+                            storage, storage_bytes) ||
       native_ranges_overlap(plan, sizeof(*plan),
                             options->workspace, options->workspace_bytes) ||
       native_ranges_overlap(options, sizeof(*options),
                             options->workspace, options->workspace_bytes))
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
-                       "Native plan workspace overlaps control or destination storage");
+                       "Native plan workspace overlaps control or value storage");
   if (out_path != NULL) *out_path = root_path;
   return DATA_BIND_OK;
 }
@@ -1892,7 +1892,7 @@ static DataBindStatus native_plan_decode_preflight(
       native_ranges_overlap(diagnostic, sizeof(*diagnostic),
                             reader, sizeof(*reader)))
     return DATA_BIND_ERR_INVALID_ARG;
-  status = native_plan_destination_preflight(
+  status = native_plan_storage_preflight(
       plan, options, destination, destination_bytes, diagnostic, &root_path);
 
   if (status != DATA_BIND_OK) return status;
@@ -2008,7 +2008,7 @@ DataBindStatus data_bind_native_plan_init(
     void *destination, size_t destination_bytes,
     DataBindNativeDiagnostic *diagnostic) {
   const char *root_path = NULL;
-  DataBindStatus status = native_plan_destination_preflight(
+  DataBindStatus status = native_plan_storage_preflight(
       plan, options, destination, destination_bytes, diagnostic, &root_path);
   if (status != DATA_BIND_OK) return status;
 
@@ -2037,7 +2037,7 @@ DataBindStatus data_bind_native_plan_clear(
     void *destination, size_t destination_bytes,
     DataBindNativeDiagnostic *diagnostic) {
   const char *root_path = NULL;
-  DataBindStatus status = native_plan_destination_preflight(
+  DataBindStatus status = native_plan_storage_preflight(
       plan, options, destination, destination_bytes, diagnostic, &root_path);
   if (status != DATA_BIND_OK) return status;
 
@@ -2057,7 +2057,7 @@ static DataBindStatus native_decode_admitted(
     const DataBindNativeOptions *options, const cmeta_data_desc *shape,
     cserde_reader *reader, void *destination, void *temporary,
     NativeArena scratch, const char *root_path, size_t max_buffer_bytes,
-    DataBindNativeDecodeUsage *usage,
+    DataBindNativeUsage *usage,
     DataBindNativeDiagnostic *diagnostic) {
   NativeDecode decode;
   DataBindStatus status;
@@ -2099,7 +2099,7 @@ static DataBindStatus native_decode_admitted(
 static DataBindStatus native_plan_decode_bounded(
     const DataBindNativePlan *plan, const DataBindNativeOptions *options,
     cserde_reader *reader, void *destination, size_t destination_bytes,
-    size_t max_buffer_bytes, DataBindNativeDecodeUsage *usage,
+    size_t max_buffer_bytes, DataBindNativeUsage *usage,
     DataBindNativeDiagnostic *diagnostic) {
   NativeArena arena;
   void *temporary;
@@ -2148,7 +2148,7 @@ DataBindStatus data_bind_native_plan_decode_bounded(
 DataBindStatus data_bind_native_plan_decode_usage(
     const DataBindNativePlan *plan, const DataBindNativeOptions *options,
     cserde_reader *reader, void *destination, size_t destination_bytes,
-    DataBindNativeDecodeUsage *usage, DataBindNativeDiagnostic *diagnostic) {
+    DataBindNativeUsage *usage, DataBindNativeDiagnostic *diagnostic) {
   return native_plan_decode_bounded(
       plan, options, reader, destination, destination_bytes,
       SIZE_MAX, usage, diagnostic);
@@ -2894,12 +2894,70 @@ static DataBindStatus native_encode_value(
                      "Unsupported native encoder descriptor after preflight");
 }
 
+/* One value encoder for both raw and already-admitted descriptors. */
+static DataBindStatus native_encode_admitted(
+    const DataBindNativeOptions *options, const cmeta_data_desc *shape,
+    const void *source, cserde_writer *writer, DataBindNativeUsage *usage,
+    DataBindNativeDiagnostic *diagnostic) {
+  NativeEncode encode = {0};
+  DataBindStatus status;
+  encode.options = options;
+  encode.diagnostic = diagnostic;
+  encode.writer = writer;
+  status = native_encode_value(&encode, shape, source, 1u, shape->display_name);
+  if (status == DATA_BIND_OK) {
+    if (usage != NULL) {
+      usage->items = encode.items;
+      usage->owned_bytes = encode.owned_bytes;
+    }
+    native_reset_diagnostic(diagnostic);
+  }
+  return status;
+}
+
+/* Used for a whole native MessagePlan before any output, and for each
+ * admitted field with the remaining runtime budget. Encoding does not
+ * need traversal or staging workspace. */
+DataBindStatus data_bind_native_plan_encode_preflight(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    const void *source, size_t source_bytes, cserde_writer *writer,
+    DataBindNativeDiagnostic *diagnostic) {
+  const char *root_path = NULL;
+  DataBindStatus status;
+  if (diagnostic != NULL && writer != NULL &&
+      native_ranges_overlap(diagnostic, sizeof(*diagnostic),
+                            writer, sizeof(*writer)))
+    return DATA_BIND_ERR_INVALID_ARG;
+  status = native_plan_storage_preflight(
+      plan, options, source, source_bytes, diagnostic, &root_path);
+  if (status != DATA_BIND_OK) return status;
+  if (writer == NULL ||
+      native_ranges_overlap(writer, sizeof(*writer), source, source_bytes) ||
+      native_ranges_overlap(writer, sizeof(*writer), options, sizeof(*options)) ||
+      native_ranges_overlap(writer, sizeof(*writer), plan, sizeof(*plan)) ||
+      native_ranges_overlap(writer, sizeof(*writer),
+                            options->workspace, options->workspace_bytes))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
+                       root_path, "Native encoder writer overlaps source or controls");
+  return DATA_BIND_OK;
+}
+
+DataBindStatus data_bind_native_plan_encode_usage(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    const void *source, size_t source_bytes, cserde_writer *writer,
+    DataBindNativeUsage *usage, DataBindNativeDiagnostic *diagnostic) {
+  DataBindStatus status = data_bind_native_plan_encode_preflight(
+      plan, options, source, source_bytes, writer, diagnostic);
+  if (status != DATA_BIND_OK) return status;
+  return native_encode_admitted(options, plan->shape, source, writer, usage,
+                                diagnostic);
+}
+
 DataBindStatus data_bind_native_encode(
     const DataBindNativeOptions *options, const cmeta_data_desc *shape,
     const void *source, size_t source_bytes, cserde_writer *writer,
     DataBindNativeDiagnostic *diagnostic) {
   DataBindNativeRequirements requirements = DATA_BIND_NATIVE_REQUIREMENTS_INIT;
-  NativeEncode encode;
   const char *root_path;
   DataBindStatus status;
 
@@ -2964,13 +3022,5 @@ DataBindStatus data_bind_native_encode(
   status = data_bind_native_measure(options, shape, &requirements, diagnostic);
   if (status != DATA_BIND_OK) return status;
 
-  native_reset_diagnostic(diagnostic);
-  memset(&encode, 0, sizeof(encode));
-  encode.options = options;
-  encode.diagnostic = diagnostic;
-  encode.writer = writer;
-
-  status = native_encode_value(&encode, shape, source, 1u, root_path);
-  if (status == DATA_BIND_OK) native_reset_diagnostic(diagnostic);
-  return status;
+  return native_encode_admitted(options, shape, source, writer, NULL, diagnostic);
 }

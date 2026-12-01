@@ -832,6 +832,42 @@ spec("DataBind provider-backed object MessagePlan") {
         check_equal(record.name_slot, "Ada");
         check_equal(record.nickname_slot, "Bob");
         check_equal(provider.assigns, 2u);
+        /* Reuse the same admitted field plans for read-only encoding without
+         * staging/traversal scratch. The second payload must see the bytes
+         * consumed by the first, not a fresh per-field budget. */
+        for (size_t emit_case = 0u; emit_case < 4u; ++emit_case) {
+          DataBindNativeOptions encode_options = DATA_BIND_NATIVE_OPTIONS_INIT;
+          TokenWriter sink = {0};
+          cserde_writer writer = {0};
+          DataBindStatus encode_status;
+          encode_options.max_depth = emit_case == 3u ? 1u : 8u;
+          encode_options.max_items = emit_case == 2u ? 2u : 3u;
+          encode_options.max_owned_bytes = emit_case == 1u ? 5u : 6u;
+          check_equal(cserde_writer_init(&writer, &TOKEN_WRITER_OPS, &sink),
+                      CSERDE_OK);
+          encode_status = data_bind_message_plan_encode_object(
+              plan, &encode_options, &object, NULL, &writer, &diagnostic);
+          check_equal(encode_status,
+                      emit_case == 0u ? DATA_BIND_OK : DATA_BIND_ERR_LIMIT);
+          check_equal(sink.count, emit_case == 0u ? 6u : emit_case == 1u ? 4u : 0u);
+          if (emit_case <= 1u) {
+            check_equal(sink.tokens[0].kind, CSERDE_MAP_BEGIN);
+            check_equal(sink.tokens[2].kind, CSERDE_STRING);
+            check_equal(sink.tokens[2].value.slice.size, 3u);
+            check_true(memcmp(sink.tokens[2].value.slice.data, "Ada", 3u) == 0);
+          }
+          if (emit_case == 0u) {
+            check_equal(sink.tokens[4].kind, CSERDE_STRING);
+            check_equal(sink.tokens[4].value.slice.size, 3u);
+            check_true(memcmp(sink.tokens[4].value.slice.data, "Bob", 3u) == 0);
+            check_equal(sink.tokens[5].kind, CSERDE_MAP_END);
+          } else if (emit_case == 1u) {
+            check_equal(diagnostic.schema_field, "nickname");
+          }
+          check_equal(record.name_slot, "Ada");
+          check_equal(record.nickname_slot, "Bob");
+          check_equal(provider.assigns, 2u);
+        }
       } else {
         check_equal(status, DATA_BIND_ERR_LIMIT);
         check_null(record.nickname_slot);

@@ -1687,18 +1687,53 @@ static const char *message_validation_diagnostic_field(
   return validation->path;
 }
 
+static DataBindStatus message_remaining_budget(
+    const DataBindNativeOptions *native_options,
+    const DataBindNativeUsage *usage, DataBindNativeOptions *field_options,
+    const char *name, DataBindMessagePlanDiagnostic *diagnostic) {
+  if (usage->items > native_options->max_items ||
+      usage->owned_bytes > native_options->max_owned_bytes)
+    return message_fail(
+        diagnostic, DATA_BIND_ERR_LIMIT, name,
+        "Whole-message native budget accounting is inconsistent");
+
+  *field_options = *native_options;
+  field_options->max_items = native_options->max_items - usage->items;
+  field_options->max_owned_bytes =
+      native_options->max_owned_bytes - usage->owned_bytes;
+  if (field_options->max_items == 0u)
+    return message_fail(
+        diagnostic, DATA_BIND_ERR_LIMIT, name,
+        "Whole-message native item budget is exhausted");
+  return DATA_BIND_OK;
+}
+
+static DataBindStatus message_account_usage(
+    const DataBindNativeOptions *field_options,
+    const DataBindNativeUsage *field_usage, DataBindNativeUsage *usage,
+    const char *name, DataBindMessagePlanDiagnostic *diagnostic) {
+  if (field_usage->items > field_options->max_items ||
+      field_usage->owned_bytes > field_options->max_owned_bytes)
+    return message_fail(
+        diagnostic, DATA_BIND_ERR_RUNTIME, name,
+        "Native field usage exceeded the admitted whole-message budget");
+  usage->items += field_usage->items;
+  usage->owned_bytes += field_usage->owned_bytes;
+  return DATA_BIND_OK;
+}
+
 static DataBindStatus message_decode_admitted_field(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
+    DataBindNativeUsage *usage,
     cserde_reader *reader,
     void *field_destination,
     DataBindMessagePlanDiagnostic *diagnostic) {
   DataBindNativeDiagnostic native =
       DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
   DataBindNativeOptions field_options;
-  DataBindNativeDecodeUsage field_usage = {0u, 0u};
+  DataBindNativeUsage field_usage = {0u, 0u};
   DataBindError validation = DATA_BIND_ERROR_INIT;
   DataBindStatus status;
 
@@ -1710,20 +1745,9 @@ static DataBindStatus message_decode_admitted_field(
         field != NULL ? field->name : NULL,
         "Invalid MessagePlan field decode arguments");
 
-  if (usage->items > native_options->max_items ||
-      usage->owned_bytes > native_options->max_owned_bytes)
-    return message_fail(
-        diagnostic, DATA_BIND_ERR_LIMIT, field->name,
-        "Whole-message native budget accounting is inconsistent");
-
-  field_options = *native_options;
-  field_options.max_items = native_options->max_items - usage->items;
-  field_options.max_owned_bytes =
-      native_options->max_owned_bytes - usage->owned_bytes;
-  if (field_options.max_items == 0u)
-    return message_fail(
-        diagnostic, DATA_BIND_ERR_LIMIT, field->name,
-        "Whole-message native item budget is exhausted");
+  status = message_remaining_budget(
+      native_options, usage, &field_options, field->name, diagnostic);
+  if (status != DATA_BIND_OK) return status;
 
   status = data_bind_native_plan_decode_usage(
       field->native_plan, &field_options, reader,
@@ -1734,13 +1758,9 @@ static DataBindStatus message_decode_admitted_field(
         diagnostic, status, field->name, &native,
         "Native field decode failed");
 
-  if (field_usage.items > field_options.max_items ||
-      field_usage.owned_bytes > field_options.max_owned_bytes)
-    return message_fail(
-        diagnostic, DATA_BIND_ERR_RUNTIME, field->name,
-        "Native field usage exceeded the admitted whole-message budget");
-  usage->items += field_usage.items;
-  usage->owned_bytes += field_usage.owned_bytes;
+  status = message_account_usage(
+      &field_options, &field_usage, usage, field->name, diagnostic);
+  if (status != DATA_BIND_OK) return status;
 
   status = data_bind_message_plan_internal_validate_field(
       plan, field->name, field_destination, &validation);
@@ -1760,7 +1780,7 @@ static DataBindStatus message_decode_value(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
+    DataBindNativeUsage *usage,
     cserde_reader *reader,
     unsigned char *destination,
     DataBindMessagePlanDiagnostic *diagnostic) {
@@ -1777,7 +1797,7 @@ static DataBindStatus message_decode_prefixed_value(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
+    DataBindNativeUsage *usage,
     cserde_reader *source,
     const cserde_token *first,
     unsigned char *destination,
@@ -1810,7 +1830,7 @@ static DataBindStatus message_decode_default(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
+    DataBindNativeUsage *usage,
     unsigned char *destination,
     DataBindMessagePlanDiagnostic *diagnostic) {
   MessageSingleReaderContext context;
@@ -1866,7 +1886,7 @@ static DataBindStatus message_decode_native_impl(
   DataBindNativeDiagnostic native =
       DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
   DataBindNativeOptions field_options;
-  DataBindNativeDecodeUsage usage = {1u, 0u};
+  DataBindNativeUsage usage = {1u, 0u};
   unsigned char *base = (unsigned char *)destination;
   unsigned char *bitmap;
   size_t bitmap_bytes;
@@ -2224,7 +2244,7 @@ static DataBindStatus message_object_decode_value(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
+    DataBindNativeUsage *usage,
     size_t workspace_prefix,
     cserde_reader *reader,
     cmeta_object_ref *object,
@@ -2275,7 +2295,7 @@ static DataBindStatus message_object_decode_prefixed_value(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
+    DataBindNativeUsage *usage,
     size_t workspace_prefix,
     cserde_reader *source,
     const cserde_token *first,
@@ -2310,7 +2330,7 @@ static DataBindStatus message_object_decode_default(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
+    DataBindNativeUsage *usage,
     size_t workspace_prefix,
     cmeta_object_ref *object,
     const DataBindMessageObjectStateProvider *state_provider,
@@ -2522,7 +2542,7 @@ static DataBindStatus message_decode_object_impl(
     DataBindMessagePlanDiagnostic *diagnostic) {
   unsigned char *bitmap;
   size_t bitmap_bytes;
-  DataBindNativeDecodeUsage usage = {1u, 0u};
+  DataBindNativeUsage usage = {1u, 0u};
   cserde_token token = {0};
   cserde_status reader_status;
   DataBindStatus status;
@@ -2717,6 +2737,27 @@ static DataBindStatus message_write_token(
                    diagnostic, status, field, context);
 }
 
+static DataBindStatus message_encode_admitted_field(
+    const DataBindMessageFieldPlan *field,
+    const DataBindNativeOptions *native_options, DataBindNativeUsage *usage,
+    const void *value, cserde_writer *writer,
+    DataBindMessagePlanDiagnostic *diagnostic) {
+  DataBindNativeOptions field_options;
+  DataBindNativeUsage field_usage = {0u, 0u};
+  DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
+  DataBindStatus status = message_remaining_budget(
+      native_options, usage, &field_options, field->name, diagnostic);
+  if (status != DATA_BIND_OK) return status;
+  status = data_bind_native_plan_encode_usage(
+      field->native_plan, &field_options, value,
+      field->data->storage_type->size, writer, &field_usage, &native);
+  if (status != DATA_BIND_OK)
+    return message_native_failure(diagnostic, status, field->name, &native,
+                                  "Native field encode failed");
+  return message_account_usage(
+      &field_options, &field_usage, usage, field->name, diagnostic);
+}
+
 DataBindStatus data_bind_message_plan_encode_native(
     const DataBindMessagePlan *plan,
     const DataBindNativeOptions *native_options,
@@ -2729,6 +2770,8 @@ DataBindStatus data_bind_message_plan_encode_native(
   size_t i;
   DataBindStatus status;
   size_t required_bytes;
+  DataBindNativeUsage usage = {1u, 0u};
+  DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
 
   if (!message_diag_header_valid(diagnostic))
     return DATA_BIND_ERR_INVALID_ARG;
@@ -2750,6 +2793,12 @@ DataBindStatus data_bind_message_plan_encode_native(
         diagnostic, DATA_BIND_ERR_INVALID_ARG, NULL,
         "Invalid native MessagePlan encode arguments");
 
+  status = data_bind_native_plan_encode_preflight(
+      plan->root_plan, native_options, source, source_bytes, writer, &native);
+  if (status != DATA_BIND_OK)
+    return message_native_failure(diagnostic, status, NULL, &native,
+                                  "Native message encode admission failed");
+
   /* State overlays are one logical value. Reject contradictions before the
    * streaming sink observes any part of this message. */
   for (i = 0u; i < plan->field_count; ++i) {
@@ -2768,7 +2817,6 @@ DataBindStatus data_bind_message_plan_encode_native(
     const DataBindMessageFieldPlan *field = &plan->fields[i];
     DataBindMessageObjectFieldState state;
     const void *value;
-    DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
     DataBindError validation = DATA_BIND_ERROR_INIT;
 
     status = message_native_field_state(
@@ -2814,13 +2862,9 @@ DataBindStatus data_bind_message_plan_encode_native(
               ? validation.message
               : "Native field validation failed");
 
-    status = data_bind_native_encode(
-        native_options, field->data, value,
-        field->data->storage_type->size, writer, &native);
-    if (status != DATA_BIND_OK)
-      return message_native_failure(
-          diagnostic, status, field->name, &native,
-          "Native field encode failed");
+    status = message_encode_admitted_field(
+        field, native_options, &usage, value, writer, diagnostic);
+    if (status != DATA_BIND_OK) return status;
   }
 
   token = (cserde_token){0};
@@ -2843,6 +2887,7 @@ DataBindStatus data_bind_message_plan_encode_object(
   cserde_token token = {0};
   size_t i;
   DataBindStatus status;
+  DataBindNativeUsage usage = {1u, 0u};
 
   if (!message_diag_header_valid(diagnostic))
     return DATA_BIND_ERR_INVALID_ARG;
@@ -2856,6 +2901,12 @@ DataBindStatus data_bind_message_plan_encode_object(
         diagnostic, DATA_BIND_ERR_INVALID_ARG, NULL,
         "Invalid provider-backed MessagePlan encode arguments");
 
+  if (native_options->max_depth < plan->object_descriptor_depth ||
+      native_options->max_items < plan->object_descriptor_nodes)
+    return message_fail(
+        diagnostic, DATA_BIND_ERR_LIMIT, NULL,
+        "Runtime depth/item budget is smaller than admitted object requirements");
+
   token.kind = CSERDE_MAP_BEGIN;
   status = message_write_token(
       writer, &token, diagnostic, NULL, "Message root begin");
@@ -2866,7 +2917,6 @@ DataBindStatus data_bind_message_plan_encode_object(
     DataBindMessageObjectFieldState state;
     const cmeta_data_desc *value_data = NULL;
     const void *value = NULL;
-    DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
     DataBindError validation = DATA_BIND_ERROR_INIT;
     cmeta_status cmeta_result;
 
@@ -2913,13 +2963,9 @@ DataBindStatus data_bind_message_plan_encode_object(
               ? validation.message
               : "Provider-backed field validation failed");
 
-    status = data_bind_native_encode(
-        native_options, field->data, value,
-        field->data->storage_type->size, writer, &native);
-    if (status != DATA_BIND_OK)
-      return message_native_failure(
-          diagnostic, status, field->name, &native,
-          "Provider-backed field encode failed");
+    status = message_encode_admitted_field(
+        field, native_options, &usage, value, writer, diagnostic);
+    if (status != DATA_BIND_OK) return status;
   }
 
   token = (cserde_token){0};

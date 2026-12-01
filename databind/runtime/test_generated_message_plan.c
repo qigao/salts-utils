@@ -400,7 +400,26 @@ spec("Generated codec-owned MessagePlan preparation") {
           plan, &options, &reader, &value, sizeof(value), &diagnostic);
       if (i == 0u || i == 6u) {
         check_equal(status, DATA_BIND_OK);
-        if (status == DATA_BIND_OK) check_equal(value.text, "cat");
+        if (status == DATA_BIND_OK) {
+          check_equal(value.text, "cat");
+          for (size_t attempt = 0u; attempt < 4u; ++attempt) {
+            DataBindNativeOptions encode_options = DATA_BIND_NATIVE_OPTIONS_INIT;
+            cserde_writer writer = {0};
+            size_t emitted = 0u;
+            DataBindStatus encode_status;
+            encode_options.max_depth = attempt == 2u ? 1u : PREPARED_TEST_MAX_DEPTH;
+            encode_options.max_items = attempt == 1u ? 1u : 2u;
+            encode_options.max_owned_bytes = attempt == 3u ? 2u : 3u;
+            check_equal(cserde_writer_init(
+                &writer, &COUNTED_WRITER_OPS, &emitted), CSERDE_OK);
+            encode_status = data_bind_message_plan_encode_native(
+                plan, &encode_options, &value, sizeof(value), &writer, &diagnostic);
+            check_equal(encode_status,
+                        attempt == 0u ? DATA_BIND_OK : DATA_BIND_ERR_LIMIT);
+            check_equal(emitted, attempt == 0u ? 4u : attempt == 3u ? 2u : 0u);
+            check_equal(value.text, "cat");
+          }
+        }
       } else {
         check_equal(status, i >= 4u ? DATA_BIND_ERR_INVALID_ARG : DATA_BIND_ERR_LIMIT);
         check_null(value.text);
