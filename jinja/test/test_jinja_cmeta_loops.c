@@ -135,12 +135,14 @@ spec("Jinja CMeta: loops 4") {
     free(output);
   }
 
-  it("exposes guarded neighbor struct attributes and boundary undefined") {
+  it("exposes borrowed neighbor attributes and retains a native alias beyond loop scope") {
     static const char source[] =
-        "{% for item in users %}[{% if loop.previtem is defined %}{{ loop.previtem.name }}"
+        "{% set saved = namespace(value=none) %}"
+        "{% for item in users %}{% if loop.first %}{% set saved.value=loop.nextitem %}{% endif %}["
+        "{% if loop.previtem is defined %}{{ loop.previtem.name }}"
         "{% endif %}|{{ item.name }}|{% if loop.nextitem is defined %}{{ loop.nextitem.name }}"
         "{% endif %}|{{ loop.previtem is undefined }}|{{ loop.nextitem is undefined }}]"
-        "{% endfor %}";
+        "{% endfor %}|{{ saved.value.name }}|{{ saved.value is sameas(users[1]) }}";
     const JinjaTestUser users[] = {{vstr_from_cstr("Ada"), 37}, {vstr_from_cstr("Lin"), 42}};
     JinjaTestRoot root = {{vstr_from_cstr("root"), 0}, false, {users, 2u, sizeof(users[0]), NULL}};
     JinjaTestModel model;
@@ -150,7 +152,7 @@ spec("Jinja CMeta: loops 4") {
     jinja_test_model_init(&model);
     root.users.element = &model.user_desc;
     check_equal(jinja_test_render(source, &model, &root, NULL, &output, &error), JINJA_CMETA_OK);
-    check_equal(output, "[|Ada|Lin|True|False][Ada|Lin||False|True]");
+    check_equal(output, "[|Ada|Lin|True|False][Ada|Lin||False|True]|Lin|True");
     free(output);
   }
 
