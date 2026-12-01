@@ -56,6 +56,7 @@ struct DataBindMessagePlan {
   DataBindMessagePlanMode mode;
   const DataBindNativeTypeBinding *native;
   DataBindNativeTypeBinding native_value;
+  DataBindNativePlan *root_plan;
   const cmeta_data_desc *object_data;
   DataBindMessageFieldPlan *fields;
   size_t field_count;
@@ -301,12 +302,13 @@ static DataBindStatus message_compile_default_token(
 
 enum { DATA_BIND_MESSAGE_PLAN_NATIVE_GRAPH_MAX_DEPTH = 32u };
 
-/* The logical matcher uses zero-based depth. Native admission includes
- * the field root and uses a one-based depth. Bound descriptor expansion
+/* The logical matcher starts at field depth zero. Native admission is
+ * one-based and a whole record adds the MessagePlan root. Bound expansion
  * by the existing MessagePlan field-capacity policy. */
-static DataBindStatus message_compile_native_field(
-    DataBindMessageFieldPlan *field, DataBindMessagePlanDiagnostic *diagnostic) {
-  const cmeta_data_desc *ancestors[DATA_BIND_MESSAGE_PLAN_NATIVE_GRAPH_MAX_DEPTH + 1u];
+static DataBindStatus message_compile_native_plan(
+    const cmeta_data_desc *data, const char *name,
+    DataBindNativePlan **out_plan, DataBindMessagePlanDiagnostic *diagnostic) {
+  const cmeta_data_desc *ancestors[DATA_BIND_MESSAGE_PLAN_NATIVE_GRAPH_MAX_DEPTH + 2u];
   DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
   DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
   DataBindStatus status;
@@ -315,9 +317,9 @@ static DataBindStatus message_compile_native_field(
   options.max_depth = sizeof(ancestors) / sizeof(ancestors[0]);
   options.max_items = DATA_BIND_MESSAGE_PLAN_MAX_PREPARED_FIELDS;
   status = data_bind_native_plan_compile(
-      &options, field->data, &field->native_plan, &native);
+      &options, data, out_plan, &native);
   if (status != DATA_BIND_OK)
-    return message_fail(diagnostic, status, field->name, "%s",
+    return message_fail(diagnostic, status, name, "%s",
                         native.error.message);
   return DATA_BIND_OK;
 }
@@ -864,7 +866,8 @@ static DataBindStatus message_compile_fields(
     }
 
     {
-      DataBindStatus status = message_compile_native_field(field, diagnostic);
+      DataBindStatus status = message_compile_native_plan(
+          field->data, field->name, &field->native_plan, diagnostic);
       if (status != DATA_BIND_OK) return status;
       status = message_compile_default_token(field, diagnostic);
       if (status != DATA_BIND_OK) return status;
@@ -1173,6 +1176,7 @@ void data_bind_message_plan_free(DataBindMessagePlan *plan) {
     data_bind_native_plan_free(plan->fields[i].native_plan);
   }
   free(plan->fields);
+  data_bind_native_plan_free(plan->root_plan);
   data_bind_validation_plan_free(plan->validation);
   free(plan->type_name);
   free(plan);
@@ -1228,6 +1232,10 @@ DataBindStatus data_bind_message_plan_compile(
 
   status = message_compile_fields(
       codec, type_name, native, plan, diagnostic);
+  if (status != DATA_BIND_OK) goto fail;
+
+  status = message_compile_native_plan(
+      native->data, type_name, &plan->root_plan, diagnostic);
   if (status != DATA_BIND_OK) goto fail;
 
   status = message_compile_validation(
@@ -1786,23 +1794,16 @@ static DataBindStatus message_decode_default(
 }
 
 static DataBindStatus message_rollback(
-    const DataBindMessagePlan *plan,
-    const DataBindNativeOptions *native_options,
-    void *destination,
-    size_t destination_bytes,
+    const DataBindMessagePlan *plan, void *destination,
     DataBindMessagePlanDiagnostic *diagnostic,
     DataBindStatus original_status) {
-  DataBindNativeDiagnostic native =
-      DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
-  DataBindStatus cleanup;
-
-  cleanup = data_bind_native_clear(
-      native_options, plan->native->data,
-      destination, destination_bytes, &native);
-  if (cleanup != DATA_BIND_OK)
-    return message_native_failure(
-        diagnostic, DATA_BIND_ERR_RUNTIME, NULL, &native,
-        "MessagePlan rollback could not restore semantic zero");
+  /* Root admission and storage checks already succeeded before initialization.
+   * Release reflected owners and clear overlay bytes even after a field
+   * exhausts its remaining runtime budget. No second admission. */
+  if (data_bind_native_restore_zero_admitted(
+          data_bind_native_plan_data(plan->root_plan), destination) != DATA_BIND_OK)
+    return message_fail(diagnostic, DATA_BIND_ERR_RUNTIME, NULL,
+                        "MessagePlan rollback could not restore semantic zero");
   return original_status;
 }
 
@@ -1866,8 +1867,8 @@ static DataBindStatus message_decode_native_impl(
         diagnostic, DATA_BIND_ERR_LIMIT, NULL,
         "Native workspace cannot hold MessagePlan field-state bitmap");
 
-  status = data_bind_native_init(
-      native_options, plan->native->data,
+  status = data_bind_native_plan_init_decode(
+      plan->root_plan, native_options, reader,
       destination, destination_bytes, &native);
   if (status != DATA_BIND_OK)
     return message_native_failure(
@@ -2003,9 +2004,7 @@ static DataBindStatus message_decode_native_impl(
   return DATA_BIND_OK;
 
 fail:
-  return message_rollback(
-      plan, native_options, destination, destination_bytes,
-      diagnostic, status);
+  return message_rollback(plan, destination, diagnostic, status);
 }
 
 DataBindStatus data_bind_message_plan_decode_native(
