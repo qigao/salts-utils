@@ -67,10 +67,14 @@ typedef struct JINJA_CMETA_NODE {
   const void *object;
   const cmeta_data_desc *desc;
   struct JINJA_CMETA_NODE *parent;
-  bool owned_bool;
-  int64_t owned_integer;
-  double owned_float;
-  vstr owned_string;
+  /* expression_kind selects exactly one owned scalar. Borrowed nodes keep
+   * object/desc separately; loop metadata may coexist with any value. */
+  union {
+    bool owned_bool;
+    int64_t owned_integer;
+    double owned_float;
+    vstr owned_string;
+  };
   int string_safe;
   cmeta_data_collection_view owned_sequence;
   size_t first_collection_item;
@@ -147,10 +151,14 @@ typedef struct JINJA_CMETA_VALUE {
   size_t iterator_cursor;
   JINJA_CMETA_RANGE range;
   JINJA_CMETA_VALUE_KIND kind;
-  bool boolean;
-  int64_t integer;
-  double floating;
-  vstr string;
+  /* Only the arm named by kind is live. Keep identity and non-scalar
+   * execution state separate while reducing every retained scalar slot. */
+  union {
+    bool boolean;
+    int64_t integer;
+    double floating;
+    vstr string;
+  };
   int string_safe;
   JINJA_CMETA_ITERATOR_KIND iterator_kind;
   JINJA_CMETA_NODE node;

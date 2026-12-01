@@ -180,6 +180,23 @@ spec("Jinja CMeta collections and runtime: expressions 3") {
     free(output);
   }
 
+  it("preserves mixed scalar values across collection, loop and assignment boundaries") {
+    static const char source[] =
+        "{% set values = [True, 42, 3.5, 'Ada', False, None] %}"
+        "{% for value in values %}{{ value }}{% if not loop.last %}|{% endif %}{% endfor %}"
+        "|{% set value = 'old' %}{% set value = 7 %}{{ value }}"
+        "|{% set value = 2.5 %}{{ value }}|{% set value = False %}{{ value }}"
+        "|{% set value = 'new' %}{{ value }}";
+    JinjaTestRoot root = {{vstr_from_cstr("Ada"), 37}, true, {NULL, 0u, 0u, NULL}};
+    JinjaTestModel model;
+    char *output = NULL;
+
+    jinja_test_model_init(&model);
+    check_equal(jinja_test_render(source, &model, &root, NULL, &output, &error), JINJA_CMETA_OK);
+    check_equal(output, "True|42|3.5|Ada|False|None|7|2.5|False|new");
+    free(output);
+  }
+
   it("composes based integers with arithmetic comparisons lookup and conditions") {
     static const char source[] = "{{ 0x20 + 0o10 }}|{{ 0b10 * 0x3 == 0o6 }}|"
                                  "{{ users[0b1].name }}|"
