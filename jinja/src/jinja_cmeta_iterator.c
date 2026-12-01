@@ -1165,26 +1165,26 @@ static JINJA_CMETA_STATUS jinja_transform_next(JINJA_CMETA_PROVIDER *provider,
   }
 }
 
-void jinja_iterator_owner_destroy(JINJA_CMETA_PROVIDER *provider) {
-  while (provider->shared.iterator_owner.iterators != NULL) {
-    JINJA_CMETA_ITERATOR_STATE *iterator = provider->shared.iterator_owner.iterators;
-    provider->shared.iterator_owner.iterators = iterator->next;
+void jinja_iterator_owner_destroy(JINJA_CMETA_ITERATOR_OWNER *owner) {
+  while (owner->iterators != NULL) {
+    JINJA_CMETA_ITERATOR_STATE *iterator = owner->iterators;
+    owner->iterators = iterator->next;
     jinja_cmeta_memory_drop(iterator);
   }
-  while (provider->shared.iterator_owner.batches != NULL) {
-    JINJA_CMETA_BATCH *batch = provider->shared.iterator_owner.batches;
-    provider->shared.iterator_owner.batches = batch->next;
+  while (owner->batches != NULL) {
+    JINJA_CMETA_BATCH *batch = owner->batches;
+    owner->batches = batch->next;
     jinja_cmeta_memory_drop(batch);
   }
-  while (provider->shared.iterator_owner.transforms != NULL) {
-    JINJA_CMETA_TRANSFORM *transform = provider->shared.iterator_owner.transforms;
-    provider->shared.iterator_owner.transforms = transform->next;
+  while (owner->transforms != NULL) {
+    JINJA_CMETA_TRANSFORM *transform = owner->transforms;
+    owner->transforms = transform->next;
     jinja_cmeta_memory_drop(transform->unique_seen);
     jinja_cmeta_memory_drop(transform);
   }
-  while (provider->shared.iterator_owner.slicers != NULL) {
-    JINJA_CMETA_SLICER *slicer = provider->shared.iterator_owner.slicers;
-    provider->shared.iterator_owner.slicers = slicer->next;
+  while (owner->slicers != NULL) {
+    JINJA_CMETA_SLICER *slicer = owner->slicers;
+    owner->slicers = slicer->next;
     jinja_cmeta_memory_drop(slicer);
   }
 }
