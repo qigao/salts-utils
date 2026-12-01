@@ -3,7 +3,7 @@ include(CMakeOptions.cmake)
 
 project(
   SaltsUtils
-  VERSION 0.1.11
+  VERSION 0.1.12
   DESCRIPTION "Higher-level utilities built on Salts&CMeta"
   HOMEPAGE_URL "https://github.com/qigao/salts-utils"
   LANGUAGES C CXX)
@@ -25,6 +25,10 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if(ANDROID)
+  add_link_options("LINKER:-z,max-page-size=16384")
+endif()
 
 if(UNIX)
   # Strict C11 still needs declarations for the POSIX APIs used by IDL and

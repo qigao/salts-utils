@@ -299,7 +299,7 @@ the ten published Base profiles, including native ARM64, MSVC and TSan.
 source SDK input during the split migration, not a fallback after failed
 restoration. Android uses an explicitly built native IDL compiler with its
 separate Base/CMeta runtime closure. Native lanes run the full CTest suite;
-Android lanes cross-build and install without claiming device execution.
+Android lanes cross-build and install, then check each installed shared library for ELF LOAD alignment of at least 16 KiB. Device execution requires a separate runner.
 
 Each qualified SDK TAR records source, upstream versions/refs and Base producer
 provenance. The historical NuGet publisher remains for historical immutable

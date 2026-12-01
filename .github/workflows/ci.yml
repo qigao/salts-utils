@@ -158,6 +158,22 @@ jobs:
       run: |
         cmake --install "build/$env:CI_PRESET"
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if ($env:ANDROID_ABI) {
+          $readelf = "$env:ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          $libraries = @(Get-ChildItem "build/$env:CI_PRESET/stage" -Filter *.so -File -Recurse)
+          if (!$libraries.Count) { throw 'Android SDK has no shared libraries' }
+          foreach ($library in $libraries) {
+            $headers = & $readelf --program-headers --wide $library.FullName
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $loads = @($headers | Select-String '^\s*LOAD\s+.+\s0x([0-9a-fA-F]+)\s*$')
+            if (!$loads.Count) { throw "No ELF LOAD segments in $library" }
+            foreach ($load in $loads) {
+              if ([Convert]::ToInt64($load.Matches[0].Groups[1].Value, 16) -lt 16384) {
+                throw "ELF LOAD alignment below 16 KiB in $library"
+              }
+            }
+          }
+        }
         @{schema=1; source=$env:GITHUB_SHA; profile='${{ matrix.sdk }}';
           preset=$env:CI_PRESET; base_version=$env:SALTS_BASE_VERSION;
           base=(Get-Content "$env:SALTS_BASE_ROOT/sdk-restore-receipt.json" -Raw | ConvertFrom-Json);
