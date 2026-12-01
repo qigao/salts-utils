@@ -34,7 +34,7 @@ static JINJA_CMETA_STATUS jinja_registry_validate(const JINJA_CMETA_CALLABLE *ca
         "invalid registered function descriptor");
     return JINJA_CMETA_ERR_INVALID_ARGUMENT;
   }
-  if (jinja_cmeta_is_builtin_global(callable->name)) {
+  if (jinja_builtin_global_kind(callable->name) != 0) {
     jinja_registry_error(error, JINJA_CMETA_ERR_INVALID_ARGUMENT,
         "registered function name is reserved by a builtin");
     return JINJA_CMETA_ERR_INVALID_ARGUMENT;
@@ -179,7 +179,7 @@ static JINJA_CMETA_STATUS jinja_registry_validate_global(const JINJA_CMETA_GLOBA
     jinja_registry_error(error, JINJA_CMETA_ERR_INVALID_ARGUMENT, "invalid registered global descriptor");
     return JINJA_CMETA_ERR_INVALID_ARGUMENT;
   }
-  if (jinja_cmeta_is_builtin_global(global->name)) {
+  if (jinja_builtin_global_kind(global->name) != 0) {
     jinja_registry_error(error, JINJA_CMETA_ERR_INVALID_ARGUMENT,
         "registered global name is reserved by a builtin");
     return JINJA_CMETA_ERR_INVALID_ARGUMENT;
