@@ -351,6 +351,13 @@ spec("DataBind canonical ownership admission") {
     check_equal(data_bind_native_plan_compile(&options, &graph.data, &plan,
                                               &diagnostic), DATA_BIND_OK);
     if (plan == NULL) return;
+    {
+      const DataBindNativeRequirements *requirements =
+          data_bind_native_plan_requirements(plan);
+      check_equal(requirements->traversal_bytes, 0u);
+      check_equal(requirements->lifecycle_bytes, 0u);
+      check(requirements->decode_bytes < sizeof(workspace.bytes));
+    }
     for (size_t mode = 0u; mode < 2u; ++mode) {
       AdjacentOwners object;
       DataBindStatus status = mode == 0u
@@ -360,6 +367,17 @@ spec("DataBind canonical ownership admission") {
                                        sizeof(object), &diagnostic);
       check_equal(status, DATA_BIND_OK);
       if (status != DATA_BIND_OK) continue;
+      /* Use exact admitted decode capacity for the compiled path, proving
+       * no runtime descriptor traversal scratch is required. */
+      if (mode == 1u) {
+        const DataBindNativeRequirements *requirements =
+            data_bind_native_plan_requirements(plan);
+        uintptr_t base = (uintptr_t)workspace.bytes;
+        size_t padding = (size_t)(base % requirements->workspace_alignment);
+        if (padding != 0u) padding = requirements->workspace_alignment - padding;
+        options.workspace = workspace.bytes + padding;
+        options.workspace_bytes = requirements->decode_bytes;
+      }
       for (size_t scenario = 0u; scenario < 3u; ++scenario) {
         NativeReaderProbe probe;
         cserde_reader reader = {0};
@@ -401,6 +419,8 @@ spec("DataBind canonical ownership admission") {
         if (status != DATA_BIND_OK) break;
       }
     }
+    options.workspace = workspace.bytes;
+    options.workspace_bytes = sizeof(workspace.bytes);
     data_bind_native_plan_free(plan);
   }
 
