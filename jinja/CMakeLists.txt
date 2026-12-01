@@ -49,6 +49,8 @@ add_library(
   src/jinja_cmeta_scalar.h
   src/jinja_cmeta_borrow.c
   src/jinja_cmeta_borrow.h
+  src/jinja_cmeta_value_ops.c
+  src/jinja_cmeta_value_ops.h
   src/jinja_cmeta_internal.h
   src/jinja_float.c
   src/jinja_float.h
