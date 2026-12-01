@@ -10830,105 +10830,14 @@ DataBindMapEntry data_bind_value_map_entry_at(const DataBindValue *value, size_t
   return entry;
 }
 
-int32_t data_bind_value_as_int(const DataBindValue *value) {
-  if (value == NULL) return 0;
-  if (value->kind == DATA_BIND_VALUE_INT) return value->data.int_val;
-  if (value->kind == DATA_BIND_VALUE_INT64 && value->data.int64_val >= INT32_MIN &&
-      value->data.int64_val <= INT32_MAX)
-    return (int32_t)value->data.int64_val;
-  if (value->kind == DATA_BIND_VALUE_UINT64 && value->data.uint64_val <= INT32_MAX)
-    return (int32_t)value->data.uint64_val;
-  if (value->kind == DATA_BIND_VALUE_DOUBLE && isfinite(value->data.double_val) &&
-      value->data.double_val >= (double)INT32_MIN && value->data.double_val <= (double)INT32_MAX)
-    return (int32_t)value->data.double_val;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val ? 1 : 0;
-  return 0;
-}
-
-int64_t data_bind_value_as_int64(const DataBindValue *value) {
-  if (value == NULL) return 0;
-  if (value->kind == DATA_BIND_VALUE_INT64) return value->data.int64_val;
-  if (value->kind == DATA_BIND_VALUE_INT) return value->data.int_val;
-  if (value->kind == DATA_BIND_VALUE_UINT64 && value->data.uint64_val <= INT64_MAX)
-    return (int64_t)value->data.uint64_val;
-  if (value->kind == DATA_BIND_VALUE_DOUBLE && isfinite(value->data.double_val) &&
-      value->data.double_val >= (double)INT64_MIN && value->data.double_val < 0x1p63)
-    return (int64_t)value->data.double_val;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val ? 1 : 0;
-  return 0;
-}
-
-uint64_t data_bind_value_as_uint64(const DataBindValue *value) {
-  if (value == NULL) return 0;
-  if (value->kind == DATA_BIND_VALUE_UINT64) return value->data.uint64_val;
-  if (value->kind == DATA_BIND_VALUE_INT64 && value->data.int64_val >= 0)
-    return (uint64_t)value->data.int64_val;
-  if (value->kind == DATA_BIND_VALUE_INT && value->data.int_val >= 0)
-    return (uint64_t)value->data.int_val;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val ? 1u : 0u;
-  return 0;
-}
-
-double data_bind_value_as_double(const DataBindValue *value) {
-  if (value == NULL) return 0.0;
-  if (value->kind == DATA_BIND_VALUE_DOUBLE) return value->data.double_val;
-  if (value->kind == DATA_BIND_VALUE_INT64) return (double)value->data.int64_val;
-  if (value->kind == DATA_BIND_VALUE_UINT64) return (double)value->data.uint64_val;
-  if (value->kind == DATA_BIND_VALUE_INT) return (double)value->data.int_val;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val ? 1.0 : 0.0;
-  return 0.0;
-}
-
-int data_bind_value_as_bool(const DataBindValue *value) {
-  if (value == NULL) return 0;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val != 0;
-  if (value->kind == DATA_BIND_VALUE_INT) return value->data.int_val != 0;
-  if (value->kind == DATA_BIND_VALUE_INT64) return value->data.int64_val != 0;
-  if (value->kind == DATA_BIND_VALUE_UINT64) return value->data.uint64_val != 0;
-  if (value->kind == DATA_BIND_VALUE_DOUBLE) return value->data.double_val != 0.0;
-  return 0;
-}
-
-const char *data_bind_value_as_string(const DataBindValue *value) {
-  return value != NULL && value->kind == DATA_BIND_VALUE_STRING ? value->data.string_val.ptr : NULL;
-}
-
-const uint8_t *data_bind_value_as_bytes(const DataBindValue *value, size_t *len) {
-  if (len != NULL) *len = 0;
-  if (value == NULL || value->kind != DATA_BIND_VALUE_BYTES) return NULL;
-  if (len != NULL) *len = value->data.bytes_val.len;
-  return value->data.bytes_val.ptr;
-}
-
-int data_bind_value_as_uuid(const DataBindValue *value, uint8_t out[DATA_BIND_UUID_SIZE]) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_UUID || out == NULL) return 0;
-  memcpy(out, value->data.uuid_val, DATA_BIND_UUID_SIZE);
-  return 1;
-}
-
-const char *data_bind_value_as_uuid_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_uuid(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_UUID || out == NULL ||
       len < SALTS_UUID_STRING_SIZE)
     return NULL;
   return uuid_format(value->data.uuid_val, out, len) == SALTS_OK ? out : NULL;
 }
 
-int data_bind_value_as_datetime(const DataBindValue *value, DataBindDateTime *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_DATETIME || out == NULL) return 0;
-  *out = value->data.datetime_val;
-  return 1;
-}
-
-double data_bind_value_as_datetime_timestamp(const DataBindValue *value) {
-  int64_t seconds;
-  if (value == NULL || value->kind != DATA_BIND_VALUE_DATETIME) return -1.0;
-  if (data_bind_temporal_to_unix_seconds(
-          &value->data.datetime_val, &seconds) != DATA_BIND_OK)
-    return -1.0;
-  return (double)seconds;
-}
-
-const char *data_bind_value_as_datetime_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_datetime(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_DATETIME || out == NULL || len < 32)
     return NULL;
   return data_bind_temporal_format_rfc822(
@@ -10937,59 +10846,27 @@ const char *data_bind_value_as_datetime_string(const DataBindValue *value, char 
              : NULL;
 }
 
-int data_bind_value_as_date(const DataBindValue *value, DataBindDate *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_DATE || out == NULL) return 0;
-  *out = value->data.date_val;
-  return 1;
-}
-
-const char *data_bind_value_as_date_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_date(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_DATE) return NULL;
   return db_date_to_text(value->data.date_val, out, len) ? out : NULL;
 }
 
-int data_bind_value_as_time(const DataBindValue *value, DataBindTime *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_TIME || out == NULL) return 0;
-  *out = value->data.time_val;
-  return 1;
-}
-
-const char *data_bind_value_as_time_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_time(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_TIME) return NULL;
   return db_time_to_text(value->data.time_val, out, len) ? out : NULL;
 }
 
-int64_t data_bind_value_as_duration_milliseconds(const DataBindValue *value) {
-  return value != NULL && value->kind == DATA_BIND_VALUE_DURATION ? value->data.duration_ms : 0;
-}
-
-const char *data_bind_value_as_duration_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_duration(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_DURATION) return NULL;
   return db_duration_to_text(value->data.duration_ms, out, len) ? out : NULL;
 }
 
-int data_bind_value_as_decimal(const DataBindValue *value, DataBindDecimal *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_DECIMAL || out == NULL) return 0;
-  *out = value->data.decimal_val;
-  return 1;
-}
-
-const char *data_bind_value_as_decimal_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_decimal(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_DECIMAL) return NULL;
   return db_decimal_to_text(value->data.decimal_val, out, len) ? out : NULL;
 }
 
-const char *data_bind_value_as_bigint_string(const DataBindValue *value) {
-  return value != NULL && value->kind == DATA_BIND_VALUE_BIGINT ? value->data.bigint_val.ptr : NULL;
-}
-
-int data_bind_value_as_money(const DataBindValue *value, DataBindMoney *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_MONEY || out == NULL) return 0;
-  *out = value->data.money_val;
-  return 1;
-}
-
-const char *data_bind_value_as_money_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_money(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_MONEY) return NULL;
   return db_money_to_text(value->data.money_val, out, len) ? out : NULL;
 }
