@@ -514,24 +514,6 @@ JINJA_CMETA_STATUS jinja_lookup_item(JINJA_CMETA_PROVIDER *provider,
   return JINJA_CMETA_OK;
 }
 
-int jinja_cmeta_is_builtin_global(vstr name) {
-  if (jinja_name_equal(name.data, name.len, "range")) return JINJA_CMETA_EXPRESSION_RANGE;
-  if (jinja_name_equal(name.data, name.len, "dict")) return JINJA_CMETA_EXPRESSION_DICT_CALL;
-  if (jinja_name_equal(name.data, name.len, "namespace")) return JINJA_CMETA_EXPRESSION_NAMESPACE;
-  if (jinja_name_equal(name.data, name.len, "cycler")) return JINJA_CMETA_EXPRESSION_CYCLER;
-  if (jinja_name_equal(name.data, name.len, "joiner")) return JINJA_CMETA_EXPRESSION_JOINER;
-  return 0;
-}
-
-static JINJA_CMETA_EXPRESSION_KIND jinja_global_kind(vstr name) {
-  if (jinja_name_equal(name.data, name.len, "range")) return JINJA_CMETA_EXPRESSION_RANGE;
-  if (jinja_name_equal(name.data, name.len, "dict")) return JINJA_CMETA_EXPRESSION_DICT_CALL;
-  if (jinja_name_equal(name.data, name.len, "namespace")) return JINJA_CMETA_EXPRESSION_NAMESPACE;
-  if (jinja_name_equal(name.data, name.len, "cycler")) return JINJA_CMETA_EXPRESSION_CYCLER;
-  if (jinja_name_equal(name.data, name.len, "joiner")) return JINJA_CMETA_EXPRESSION_JOINER;
-  return 0;
-}
-
 static JINJA_CMETA_STATUS jinja_resolve_value_path(JINJA_CMETA_PROVIDER *provider,
                                                    JINJA_CMETA_NODE *context, vstr path,
                                                    JINJA_CMETA_VALUE *value) {
@@ -545,7 +527,7 @@ static JINJA_CMETA_STATUS jinja_resolve_value_path(JINJA_CMETA_PROVIDER *provide
   if (binding == NULL) {
     int found;
     JINJA_CMETA_NODE resolved;
-    JINJA_CMETA_EXPRESSION_KIND builtin = jinja_global_kind(vstr_from_buf(path.data, end));
+    JINJA_CMETA_EXPRESSION_KIND builtin = jinja_builtin_global_kind(vstr_from_buf(path.data, end));
     *value = (JINJA_CMETA_VALUE){0};
     status = jinja_resolve_path(provider, context, builtin == 0 ? path : vstr_from_buf(path.data, end),
                                 &resolved, &found);
@@ -642,7 +624,7 @@ JINJA_CMETA_STATUS jinja_global_value(JINJA_CMETA_PROVIDER *provider,
     }
     return JINJA_CMETA_OK;
   }
-  JINJA_CMETA_EXPRESSION_KIND kind = jinja_global_kind(name);
+  JINJA_CMETA_EXPRESSION_KIND kind = jinja_builtin_global_kind(name);
   if (kind != 0) *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_CALLABLE, .callable = {.kind = kind}};
   else {
     const JINJA_CMETA_CALLABLE *host = jinja_cmeta_env_find_function(
