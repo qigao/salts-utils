@@ -113,7 +113,7 @@ foreach(test_source IN LISTS JINJA_NATIVE_TEST_SOURCES)
   endif()
   cmake_add_test(${test_target}
     SOURCES ${test_source}
-            ../src/jinja_cmeta.c ../src/jinja_cmeta_provider.c ../src/jinja_cmeta_scalar.c ../src/jinja_cmeta_borrow.c ../src/jinja_cmeta_value_ops.c ../src/jinja_cmeta_compare.c ../src/jinja_cmeta_layout.c ../src/jinja_float.c
+            ../src/jinja_cmeta.c ../src/jinja_cmeta_provider.c ../src/jinja_cmeta_scalar.c ../src/jinja_cmeta_borrow.c ../src/jinja_cmeta_value_ops.c ../src/jinja_cmeta_compare.c ../src/jinja_cmeta_iterator.c ../src/jinja_cmeta_layout.c ../src/jinja_float.c
             ../src/jinja_cmeta_cells.c ${environment_source} ../src/jinja_cmeta_runtime.c
             ../src/parser/jinja_template_parser.c ../src/parser/jinja_expression_parser.c
             ${JINJA_TEXT_LEXER_GEN}
