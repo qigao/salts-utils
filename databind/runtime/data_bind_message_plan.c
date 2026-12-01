@@ -58,6 +58,8 @@ struct DataBindMessagePlan {
   DataBindNativeTypeBinding native_value;
   DataBindNativePlan *root_plan;
   const cmeta_data_desc *object_data;
+  size_t object_descriptor_nodes;
+  size_t object_descriptor_depth;
   DataBindMessageFieldPlan *fields;
   size_t field_count;
   DataBindValidationPlan *validation;
@@ -913,6 +915,8 @@ static DataBindStatus message_compile_object_fields(
           "Could not allocate provider-backed MessagePlan fields");
   }
   plan->field_count = schema_type.field_count;
+  plan->object_descriptor_nodes = 1u;
+  plan->object_descriptor_depth = 1u;
 
   for (i = 0u; i < plan->field_count; ++i) {
     DataBindSchemaField schema_field = DATA_BIND_SCHEMA_FIELD_INIT;
@@ -965,9 +969,20 @@ static DataBindStatus message_compile_object_fields(
           "Could not copy provider-backed MessagePlan field metadata");
 
     {
-      DataBindStatus default_status =
-          message_compile_default_token(field, diagnostic);
-      if (default_status != DATA_BIND_OK) return default_status;
+      const DataBindNativeRequirements *requirements;
+      DataBindStatus status = message_compile_native_plan(
+          field->data, field->name, &field->native_plan, diagnostic);
+      if (status != DATA_BIND_OK) return status;
+      requirements = data_bind_native_plan_requirements(field->native_plan);
+      if (requirements->descriptor_nodes >
+          DATA_BIND_MESSAGE_PLAN_MAX_PREPARED_FIELDS - plan->object_descriptor_nodes)
+        return message_fail(diagnostic, DATA_BIND_ERR_LIMIT, field->name,
+                            "Provider-backed descriptor node capacity exceeded");
+      plan->object_descriptor_nodes += requirements->descriptor_nodes;
+      if (requirements->descriptor_depth + 1u > plan->object_descriptor_depth)
+        plan->object_descriptor_depth = requirements->descriptor_depth + 1u;
+      status = message_compile_default_token(field, diagnostic);
+      if (status != DATA_BIND_OK) return status;
     }
   }
 
@@ -1661,24 +1676,23 @@ static const char *message_validation_diagnostic_field(
   return validation->path;
 }
 
-static DataBindStatus message_decode_value(
+static DataBindStatus message_decode_admitted_field(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
     DataBindNativeDecodeUsage *usage,
     cserde_reader *reader,
-    unsigned char *destination,
+    void *field_destination,
     DataBindMessagePlanDiagnostic *diagnostic) {
   DataBindNativeDiagnostic native =
       DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
   DataBindNativeOptions field_options;
   DataBindNativeDecodeUsage field_usage = {0u, 0u};
   DataBindError validation = DATA_BIND_ERROR_INIT;
-  void *field_destination;
   DataBindStatus status;
 
   if (plan == NULL || field == NULL || native_options == NULL ||
-      usage == NULL || reader == NULL || destination == NULL ||
+      usage == NULL || reader == NULL || field_destination == NULL ||
       field->data == NULL || field->data->storage_type == NULL)
     return message_fail(
         diagnostic, DATA_BIND_ERR_INVALID_ARG,
@@ -1700,7 +1714,6 @@ static DataBindStatus message_decode_value(
         diagnostic, DATA_BIND_ERR_LIMIT, field->name,
         "Whole-message native item budget is exhausted");
 
-  field_destination = destination + field->native_offset;
   status = data_bind_native_plan_decode_usage(
       field->native_plan, &field_options, reader,
       field_destination, field->data->storage_type->size,
@@ -1729,6 +1742,21 @@ static DataBindStatus message_decode_value(
             ? validation.message
             : "Native field validation failed");
 
+  return DATA_BIND_OK;
+}
+
+static DataBindStatus message_decode_value(
+    const DataBindMessagePlan *plan,
+    const DataBindMessageFieldPlan *field,
+    const DataBindNativeOptions *native_options,
+    DataBindNativeDecodeUsage *usage,
+    cserde_reader *reader,
+    unsigned char *destination,
+    DataBindMessagePlanDiagnostic *diagnostic) {
+  DataBindStatus status = message_decode_admitted_field(
+      plan, field, native_options, usage, reader,
+      destination + field->native_offset, diagnostic);
+  if (status != DATA_BIND_OK) return status;
   message_set_presence(destination, field, 1);
   message_set_null(destination, field, 0);
   return DATA_BIND_OK;
@@ -2185,6 +2213,7 @@ static DataBindStatus message_object_decode_value(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
+    DataBindNativeDecodeUsage *usage,
     size_t workspace_prefix,
     cserde_reader *reader,
     cmeta_object_ref *object,
@@ -2192,70 +2221,39 @@ static DataBindStatus message_object_decode_value(
     DataBindMessagePlanDiagnostic *diagnostic) {
   DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
   DataBindNativeOptions field_options;
-  DataBindError validation = DATA_BIND_ERROR_INIT;
   void *temporary = NULL;
   DataBindStatus status;
-  cmeta_status cmeta_result;
 
   status = message_object_field_workspace(
       native_options, workspace_prefix, field,
       &temporary, &field_options, diagnostic);
   if (status != DATA_BIND_OK) return status;
 
-  status = data_bind_native_init(
-      &field_options, field->data, temporary,
+  status = data_bind_native_plan_init(
+      field->native_plan, &field_options, temporary,
       field->data->storage_type->size, &native);
   if (status != DATA_BIND_OK)
     return message_native_failure(
         diagnostic, status, field->name, &native,
         "Provider-backed field temporary initialization failed");
 
-  status = data_bind_native_decode(
-      &field_options, field->data, reader, temporary,
-      field->data->storage_type->size, &native);
-  if (status != DATA_BIND_OK) {
-    DataBindNativeDiagnostic cleanup = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
-    DataBindNativeDiagnostic failure = native;
-    (void)data_bind_native_clear(
-        &field_options, field->data, temporary,
-        field->data->storage_type->size, &cleanup);
-    return message_native_failure(
-        diagnostic, status, field->name, &failure,
-        "Provider-backed field decode failed");
+  status = message_decode_admitted_field(
+      plan, field, &field_options, usage, reader, temporary, diagnostic);
+  if (status == DATA_BIND_OK) {
+    cmeta_status assigned = cmeta_object_field_assign(
+        object, field->name, field->data, temporary);
+    if (assigned != CMETA_OK)
+      status = message_fail(
+          diagnostic, message_cmeta_status(assigned), field->name,
+          "CMeta object field assignment failed");
   }
 
-  status = data_bind_message_plan_internal_validate_field(
-      plan, field->name, temporary, &validation);
-  if (status != DATA_BIND_OK) {
-    (void)data_bind_native_clear(
-        &field_options, field->data, temporary,
-        field->data->storage_type->size, &native);
-    return message_fail(
-        diagnostic, status, field->name, "%s",
-        validation.message[0] != '\0'
-            ? validation.message
-            : "Provider-backed field validation failed");
-  }
-
-  cmeta_result = cmeta_object_field_assign(
-      object, field->name, field->data, temporary);
-  if (cmeta_result != CMETA_OK) {
-    status = message_cmeta_status(cmeta_result);
-    (void)data_bind_native_clear(
-        &field_options, field->data, temporary,
-        field->data->storage_type->size, &native);
-    return message_fail(
-        diagnostic, status, field->name,
-        "CMeta object field assignment failed");
-  }
-
-  status = data_bind_native_clear(
-      &field_options, field->data, temporary,
-      field->data->storage_type->size, &native);
-  if (status != DATA_BIND_OK)
-    return message_native_failure(
-        diagnostic, DATA_BIND_ERR_RUNTIME, field->name, &native,
-        "Provider-backed field temporary cleanup failed");
+  /* The temporary is always ours. Cleanup does not consume runtime
+   * admission budgets, and failure must never be silently ignored. */
+  if (data_bind_native_restore_zero_admitted(field->data, temporary) != DATA_BIND_OK)
+    return message_fail(diagnostic, DATA_BIND_ERR_RUNTIME, field->name,
+                        "Provider-backed field temporary cleanup failed");
+  if (status != DATA_BIND_OK) return status;
 
   return message_object_state_set(
       field, object, state_provider,
@@ -2266,6 +2264,7 @@ static DataBindStatus message_object_decode_prefixed_value(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
+    DataBindNativeDecodeUsage *usage,
     size_t workspace_prefix,
     cserde_reader *source,
     const cserde_token *first,
@@ -2292,7 +2291,7 @@ static DataBindStatus message_object_decode_prefixed_value(
         "Could not initialize provider-backed prefixed reader");
 
   return message_object_decode_value(
-      plan, field, native_options, workspace_prefix, &reader,
+      plan, field, native_options, usage, workspace_prefix, &reader,
       object, state_provider, diagnostic);
 }
 
@@ -2300,6 +2299,7 @@ static DataBindStatus message_object_decode_default(
     const DataBindMessagePlan *plan,
     const DataBindMessageFieldPlan *field,
     const DataBindNativeOptions *native_options,
+    DataBindNativeDecodeUsage *usage,
     size_t workspace_prefix,
     cmeta_object_ref *object,
     const DataBindMessageObjectStateProvider *state_provider,
@@ -2319,7 +2319,7 @@ static DataBindStatus message_object_decode_default(
         "Could not initialize provider-backed default reader");
 
   return message_object_decode_value(
-      plan, field, native_options, workspace_prefix, &reader,
+      plan, field, native_options, usage, workspace_prefix, &reader,
       object, state_provider, diagnostic);
 }
 
@@ -2511,6 +2511,7 @@ static DataBindStatus message_decode_object_impl(
     DataBindMessagePlanDiagnostic *diagnostic) {
   unsigned char *bitmap;
   size_t bitmap_bytes;
+  DataBindNativeDecodeUsage usage = {1u, 0u};
   cserde_token token = {0};
   cserde_status reader_status;
   DataBindStatus status;
@@ -2532,7 +2533,9 @@ static DataBindStatus message_decode_object_impl(
       native_options == NULL || reader == NULL ||
       native_options->size != sizeof(*native_options) ||
       native_options->abi_version != DATA_BIND_NATIVE_ABI_VERSION ||
-      native_options->workspace == NULL)
+      native_options->workspace == NULL ||
+      native_options->workspace_bytes >
+          UINTPTR_MAX - (uintptr_t)native_options->workspace)
     return message_fail(
         diagnostic, DATA_BIND_ERR_INVALID_ARG, NULL,
         "Invalid provider-backed MessagePlan decode arguments");
@@ -2541,6 +2544,12 @@ static DataBindStatus message_decode_object_impl(
     return message_fail(
         diagnostic, DATA_BIND_ERR_SCHEMA, NULL,
         "Provider-backed MessagePlan requires a CMeta field provider");
+
+  if (native_options->max_depth < plan->object_descriptor_depth ||
+      native_options->max_items < plan->object_descriptor_nodes)
+    return message_fail(
+        diagnostic, DATA_BIND_ERR_LIMIT, NULL,
+        "Runtime depth/item budget is smaller than admitted object requirements");
 
   bitmap_bytes = message_bitmap_bytes(plan->field_count);
   if (bitmap_bytes > native_options->workspace_bytes)
@@ -2606,7 +2615,7 @@ static DataBindStatus message_decode_object_impl(
         if (status != DATA_BIND_OK) return status;
       }
       status = message_object_decode_prefixed_value(
-          plan, field, native_options, bitmap_bytes,
+          plan, field, native_options, &usage, bitmap_bytes,
           reader, &value_token, object, state_provider, diagnostic);
     }
     if (status != DATA_BIND_OK) return status;
@@ -2619,7 +2628,7 @@ static DataBindStatus message_decode_object_impl(
 
     if (field->has_default_token) {
       status = message_object_decode_default(
-          plan, field, native_options, bitmap_bytes,
+          plan, field, native_options, &usage, bitmap_bytes,
           object, state_provider, diagnostic);
       if (status != DATA_BIND_OK) return status;
       continue;
