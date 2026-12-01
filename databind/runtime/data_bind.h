@@ -32,7 +32,7 @@
   (DATA_BIND_VERSION_MAJOR * 10000 + DATA_BIND_VERSION_MINOR * 100 + DATA_BIND_VERSION_PATCH)
 
 /* Increment when the public C ABI changes incompatibly. */
-#define DATA_BIND_ABI_VERSION 13
+#define DATA_BIND_ABI_VERSION 14
 
 #ifdef __cplusplus
 extern "C" {
@@ -1004,65 +1004,29 @@ DATA_BIND_API DataBindStatus data_bind_object_serialize_bin_into(
     size_t *out_len, DataBindError *error);
 
 /**
- * @brief Serialize the owned value tree as compact UTF-8 JSON.
- *
- * Extended scalars use the same representation accepted by the JSON binder:
- * UUID/temporal/decimal/bigint/bytes are strings and money is an object. Bytes
- * must contain valid UTF-8. On success, *out_json must be released with
- * data_bind_serialized_free().
+ * Serialize a schema-bound object as JSON, YAML, XML or CSV.
+ * Applies schema [name(...)] mappings; aliases are input-only. JSON/YAML
+ * preserve canonical extended scalars; XML uses child elements and repeated
+ * collection elements; CSV uses RFC 4180 and dotted/indexed paths. Shapes
+ * not representable losslessly in the selected format fail.
+ * Binary and unknown formats return INVALID_ARG. The returned NUL-terminated
+ * text belongs to the caller; release it with data_bind_serialized_free().
+ * out_len is optional and excludes the terminator. Failure leaves the output
+ * NULL and its length zero when supplied.
  */
-DATA_BIND_API DataBindStatus data_bind_object_serialize_json(
-    DataBind *codec, const DataBindObject *object, char **out_json, size_t *out_len,
-    DataBindError *error);
-/**
- * Serialize as YAML using the JSON-compatible DataBind scalar representation.
- * On success, release *out_yaml with data_bind_serialized_free().
- */
-DATA_BIND_API DataBindStatus data_bind_object_serialize_yaml(
-    DataBind *codec, const DataBindObject *object, char **out_yaml, size_t *out_len,
-    DataBindError *error);
-/**
- * Serialize using the existing DataBind XML shape: object fields are child
- * elements, collections repeat their field element, and map keys are element
- * names. Values without an XML representation fail with a type mismatch. On
- * success, release *out_xml with data_bind_serialized_free().
- */
-DATA_BIND_API DataBindStatus data_bind_object_serialize_xml(
-    DataBind *codec, const DataBindObject *object, char **out_xml, size_t *out_len,
-    DataBindError *error);
-/**
- * Serialize one object as an RFC 4180 CSV header and data row. Nested object,
- * collection, and map values use the same dotted/indexed paths accepted by the
- * CSV binder (for example, header.seq, values[0], and attrs.key). Scalar text
- * uses the canonical DataBind representation. String and bytes cells must be
- * valid UTF-8, and bytes cannot contain NUL. Empty containers and map keys
- * containing '.' or '[' cannot be represented losslessly and fail with
- * DATA_BIND_ERR_TYPE_MISMATCH. On success, release *out_csv with
- * data_bind_serialized_free().
- */
-DATA_BIND_API DataBindStatus data_bind_object_serialize_csv(
-    DataBind *codec, const DataBindObject *object, char **out_csv, size_t *out_len,
-    DataBindError *error);
+DATA_BIND_API DataBindStatus data_bind_object_serialize_text(
+    DataBind *codec, const DataBindObject *object, DataBindFormat format,
+    char **out_text, size_t *out_len, DataBindError *error);
 
 /**
- * Buffered writer adapters. Each function applies schema `[name(...)]`
- * mappings, serializes the complete document, invokes @p write exactly once
- * with a borrowed buffer, then releases it. These functions avoid transferring
- * allocation ownership to the caller; they do not reduce peak serialization
- * memory or provide incremental backpressure. `[alias(...)]` is input-only.
+ * Serialize through the same text path and invoke write exactly once on
+ * success, with a borrowed complete document. Sink refusal returns IO.
+ * The buffer is released before returning; no incremental backpressure.
+ * Unsupported format or serialization failure never calls the sink.
  */
-DATA_BIND_API DataBindStatus data_bind_object_write_json(
-    DataBind *codec, const DataBindObject *object, DataBindWriteFn write, void *user,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_object_write_yaml(
-    DataBind *codec, const DataBindObject *object, DataBindWriteFn write, void *user,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_object_write_xml(
-    DataBind *codec, const DataBindObject *object, DataBindWriteFn write, void *user,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_object_write_csv(
-    DataBind *codec, const DataBindObject *object, DataBindWriteFn write, void *user,
-    DataBindError *error);
+DATA_BIND_API DataBindStatus data_bind_object_write_text(
+    DataBind *codec, const DataBindObject *object, DataBindFormat format,
+    DataBindWriteFn write, void *user, DataBindError *error);
 
 /**
  * Typed field access for a schema-bound object with a record root.
