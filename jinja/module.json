@@ -16,6 +16,7 @@
           "src/jinja_cmeta_cells.c",
           "src/jinja_cmeta_provider.c",
           "src/jinja_cmeta_scalar.c",
+          "src/jinja_cmeta_borrow.c",
           "src/jinja_float.c",
           "src/parser/jinja_expression_parser.c",
           "src/parser/jinja_template_parser.c",
