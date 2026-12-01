@@ -23,6 +23,8 @@
           "src/jinja_cmeta_builtin.c",
           "src/jinja_cmeta_output.c",
           "src/jinja_cmeta_expression.c",
+          "src/jinja_cmeta_node.c",
+          "src/jinja_cmeta_scope.c",
           "src/jinja_float.c",
           "src/parser/jinja_expression_parser.c",
           "src/parser/jinja_template_parser.c",

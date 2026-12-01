@@ -2,6 +2,8 @@
 #include "jinja_cmeta_builtin.h"
 #include "jinja_cmeta_output.h"
 #include "jinja_cmeta_expression.h"
+#include "jinja_cmeta_node.h"
+#include "jinja_cmeta_scope.h"
 #include "jinja_cmeta_borrow.h"
 #include "jinja_cmeta_scalar.h"
 #include "jinja_cmeta_value_ops.h"
@@ -359,6 +361,96 @@ JINJA_CMETA_STATUS jinja_iterator_next(JINJA_CMETA_PROVIDER *provider,
   return status == JINJA_CMETA_OK && *found ? jinja_value_identify(provider, result) : status;
 }
 
+
+/* The source cursor is authoritative. Cache only admitted values; length drains
+ * on demand, while index/neighbor requests stop at the required admitted item.
+ * Both rejected scans and retained values remain bounded by render budgets. */
+static JINJA_CMETA_STATUS jinja_filtered_cache_until(JINJA_CMETA_PROVIDER *provider,
+                                                    JINJA_CMETA_NODE *node, size_t index) {
+  JINJA_CMETA_STATUS status;
+  if (!node->iterator_initialized) {
+    JINJA_CMETA_NODE *source = node->loop_state->source;
+    size_t count;
+    if (source->expression_kind == JINJA_CMETA_EXPRESSION_ITEMS) {
+      status = jinja_iterator_remaining_bound(provider, source->iterator, &count);
+      if (status != JINJA_CMETA_OK) return status;
+    } else if (source->expression_kind == JINJA_CMETA_EXPRESSION_RANGE) {
+      if (source->range.count > provider->shared.semantics.node_capacity) return JINJA_CMETA_ERR_CAPACITY;
+      count = (size_t)source->range.count;
+    } else if (jinja_expression_is_collection(source->expression_kind)) {
+      count = source->collection_item_count;
+    } else if (source->expression_kind == JINJA_CMETA_EXPRESSION_DICT) {
+      count = source->owned_sequence.count;
+    } else {
+      if (source->object == NULL) return JINJA_CMETA_ERR_RENDER;
+      if (jinja_is_collection_desc(source->desc))
+        status = jinja_collection_length(jinja_node_view(source), &count);
+      else if (jinja_is_map_desc(source->desc))
+        status = jinja_map_unique_count(&provider->shared.semantics, jinja_node_view(source), 0u, &count);
+      else
+        return JINJA_CMETA_ERR_RENDER;
+      if (status != JINJA_CMETA_OK) return status;
+    }
+    if (count > provider->shared.semantics.node_capacity) count = provider->shared.semantics.node_capacity;
+    size_t offset = provider->shared.collection_value_count;
+    if (offset > jinja_value_slot_limit(provider) ||
+        count > jinja_value_slot_limit(provider) - offset) return JINJA_CMETA_ERR_CAPACITY;
+    status = jinja_ensure_collection_storage(provider, count);
+    if (status != JINJA_CMETA_OK) return status;
+    node->iterator_cache = count ? jinja_cmeta_values_at(&provider->shared.values, offset) : NULL;
+    node->iterator_cache_capacity = count;
+    provider->shared.collection_value_count += count;
+    node->iterator_initialized = 1;
+  }
+  while (!node->iterator_done && node->iterator_cached_count <= index) {
+    if (node->loop_state->cursor > UINT_MAX) return JINJA_CMETA_ERR_CAPACITY;
+    JINJA_CMETA_NODE *child = jinja_iteration_child_at(node->loop_state->source,
+        (unsigned)node->loop_state->cursor, provider);
+    if (provider->shared.status != JINJA_CMETA_OK) return provider->shared.status;
+    if (child == NULL) {
+      node->iterator_done = 1;
+      break;
+    }
+    ++node->loop_state->cursor;
+    JINJA_CMETA_VALUE item = jinja_value_from_node(child);
+    JINJA_CMETA_VALUE test;
+    int truth = 0;
+    size_t target = node->loop_state->opener + 1u;
+    status = jinja_scope_enter(provider);
+    if (status != JINJA_CMETA_OK) return status;
+    /* Lookahead can run inside the body: the predicate sees its lexical parent,
+     * not body-local assignments. New target slots never overwrite live slots. */
+    provider->instance = node->loop_state->instance;
+    provider->context = node->loop_state->template_context;
+    status = jinja_scope_at(provider, node->loop_state->opener,
+        JINJA_CMETA_SCOPE_TEST, node->loop_state->activation);
+    if (status != JINJA_CMETA_OK) {
+      JINJA_CMETA_STATUS leave_status = jinja_scope_leave(provider);
+      if (leave_status != JINJA_CMETA_OK) return leave_status;
+      return status;
+    }
+    int body_autoescape = provider->autoescape;
+    provider->autoescape = node->loop_state->autoescape;
+    status = jinja_unpack_assignment(provider, &target, &item);
+    if (status == JINJA_CMETA_OK)
+      status = jinja_expression_value(provider, node->parent,
+          provider->instance->templ->instructions[node->loop_state->opener].filter_expression, 0u, &test);
+    if (status == JINJA_CMETA_OK) status = jinja_value_truthy(provider, &test, &truth);
+    if (status == JINJA_CMETA_OK && truth) {
+      target = node->loop_state->opener + 1u;
+      status = jinja_assignment_result(provider, &target, 0u, &item);
+    }
+    provider->autoescape = body_autoescape;
+    JINJA_CMETA_STATUS leave_status = jinja_scope_leave(provider);
+    if (status != JINJA_CMETA_OK) return status;
+    if (leave_status != JINJA_CMETA_OK) return leave_status;
+    if (truth) {
+      if (node->iterator_cached_count == node->iterator_cache_capacity) return JINJA_CMETA_ERR_CAPACITY;
+      node->iterator_cache[node->iterator_cached_count++] = item;
+    }
+  }
+  return JINJA_CMETA_OK;
+}
 
 JINJA_CMETA_STATUS jinja_iterator_cache_until(JINJA_CMETA_PROVIDER *provider,
                                                     JINJA_CMETA_NODE *node, size_t index) {
