@@ -16,8 +16,10 @@ provider lifecycle or allocator, and neither retains pointers. All control
 records and immutable descriptor storage must be disjoint from mutable storage.
 
 A caller allocates the probe, measures, frees the probe, and allocates the exact
-private workspace with the reported alignment. Every lifecycle/decode call still
-validates the graph; the measurement is not a cached admission bypass. Allocation
+private workspace with the reported alignment. One-shot lifecycle/decode calls still
+validate the graph; measurement alone is not cached admission. An immutable
+`DataBindNativePlan` instead retains measured descriptor requirements and
+checks runtime budgets without repeating descriptor admission. Allocation
 failure remains OOM, and callers can complete all preparation before opening a
 native cursor. Descriptor lifetime and immutability remain caller obligations.
 
@@ -68,6 +70,11 @@ Two three-byte values with aggregate six and per-value three succeed; a single
 four-byte value fails even when aggregate capacity remains. An aggregate of five
 still rejects two three-byte values. The tests exercise these separately,
 including zero-length payload and late-field rollback to semantic zero.
+D2a shares one admitted transaction between raw and compiled decode:
+semantic-zero destination admission, temporary initialization, reader dispatch,
+publication, rollback, cleanup and successful runtime usage accounting are
+implemented once. The distinct raw/compiled workspace admission contracts
+remain unchanged.
 
 ## ORM translation
 
