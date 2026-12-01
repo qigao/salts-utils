@@ -1,5 +1,6 @@
 #include "jinja_cmeta_iterator.h"
 #include "jinja_cmeta_builtin.h"
+#include "jinja_cmeta_output.h"
 #include "jinja_cmeta_borrow.h"
 #include "jinja_cmeta_scalar.h"
 #include "jinja_cmeta_value_ops.h"
@@ -115,11 +116,11 @@ static JINJA_CMETA_STATUS jinja_slice_string(JINJA_CMETA_PROVIDER *provider,
     *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_STRING, .string = vstr_from_cstr("")};
     return JINJA_CMETA_OK;
   }
-  if (provider->shared.slice_bytes == NULL) {
-    provider->shared.slice_bytes = (char *)jinja_provider_allocate(provider, provider->shared.semantics.max_string_bytes, sizeof(char));
-    if (provider->shared.slice_bytes == NULL) return provider->shared.status;
+  if (provider->shared.output.slice_bytes == NULL) {
+    provider->shared.output.slice_bytes = (char *)jinja_provider_allocate(provider, provider->shared.semantics.max_string_bytes, sizeof(char));
+    if (provider->shared.output.slice_bytes == NULL) return provider->shared.status;
   }
-  destination = provider->shared.slice_bytes + provider->shared.slice_byte_count;
+  destination = provider->shared.output.slice_bytes + provider->shared.output.slice_byte_count;
   output = slice.step < 0 ? bytes : 0u;
   cursor = 0u;
   count = 0u;
@@ -133,7 +134,7 @@ static JINJA_CMETA_STATUS jinja_slice_string(JINJA_CMETA_PROVIDER *provider,
     }
     ++count;
   }
-  provider->shared.slice_byte_count += bytes;
+  provider->shared.output.slice_byte_count += bytes;
   *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_STRING,
                                 .string = vstr_from_buf(destination, bytes)};
   return JINJA_CMETA_OK;
