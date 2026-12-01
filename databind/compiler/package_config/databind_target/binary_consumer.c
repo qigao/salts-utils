@@ -51,8 +51,8 @@ spec("Installed generated Binary ownership and wire contract") {
                                        &generated_length, &error), DATA_BIND_OK);
     check_equal(generated_length, sizeof(BINARY_WIRE));
     check_equal(generated, BINARY_WIRE, sizeof(BINARY_WIRE));
-    check_equal(data_bind_object_from_bin(codec, "BinaryOwned", BINARY_WIRE,
-        sizeof(BINARY_WIRE), &dynamic, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(codec, "BinaryOwned", DATA_BIND_FORMAT_BINARY, BINARY_WIRE, sizeof(BINARY_WIRE),
+                             NULL, &dynamic, &error), DATA_BIND_OK);
     check_equal(data_bind_object_serialize_bin(codec, dynamic, &generic_wire,
                                               &generic_length, &error), DATA_BIND_OK);
     check_equal(generic_length, sizeof(BINARY_WIRE));
