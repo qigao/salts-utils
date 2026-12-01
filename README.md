@@ -45,8 +45,10 @@ slate install --preset release --components runtime,dev --prefix out/slate-insta
 
 Pass the same `--platform` and `--compiler` to each command when selecting an
 explicit toolchain, for example `--platform linux-x64 --compiler clang`.
-Windows MSVC uses the `release-msvc` and `tests-msvc` presets. Point
-`VSDEVCMD_BAT`, `VCPKG_INSTALLED_DIR_MSVC`, `SALTS_BASE_ROOT_MSVC` and
+Windows x64 MSVC uses the `release-msvc` and `tests-msvc` presets. MSVC ARM64
+uses `release-msvc-arm64` and `tests-msvc-arm64` with optimization disabled
+in the Release configuration. Point `VSDEVCMD_BAT`, `VCPKG_INSTALLED_DIR_MSVC`,
+`SALTS_BASE_ROOT_MSVC` and
 `CMETA_ROOT_MSVC` at the matching tools and SDKs. `debug-msvc` selects the x64
 Debug CRT and requires Debug MSVC SDKs. `debug-mingw` selects LLVM-MinGW x64,
 and `debug-tests` enables tests for the selected debug toolchain.

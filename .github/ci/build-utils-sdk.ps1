@@ -1,8 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
-$preset = if ($env:CI_PRESET -eq 'tests-msvc-arm64') { 'tests-msvc' } else { $env:CI_PRESET }
-
 if ($env:SLATE_COMPILER -eq 'msvc') {
   $env:VCPKG_INSTALLED_DIR_MSVC = $env:VCPKG_INSTALLED_DIR
   $env:SALTS_BASE_ROOT_MSVC = $env:SALTS_BASE_ROOT
@@ -11,7 +9,7 @@ if ($env:SLATE_COMPILER -eq 'msvc') {
 
 $output = "build/$env:CI_PRESET"
 $stage = "$output/stage"
-$selectors = @('--preset', $preset, '--platform', $env:SLATE_PLATFORM, '--compiler', $env:SLATE_COMPILER,
+$selectors = @('--preset', $env:CI_PRESET, '--platform', $env:SLATE_PLATFORM, '--compiler', $env:SLATE_COMPILER,
                '--build-dir', "$output/slate")
 slate doctor @selectors
 slate build @selectors
@@ -42,7 +40,7 @@ if ($package.version -cne $version) { throw 'Slate SDK version differs from vcpk
   schema = 1
   source = $env:GITHUB_SHA
   profile = $env:SDK_PROFILE
-  preset = $preset
+  preset = $env:CI_PRESET
   base_version = $env:SALTS_BASE_VERSION
   base = (Get-Content -LiteralPath "$env:SALTS_BASE_ROOT/sdk-restore-receipt.json" -Raw | ConvertFrom-Json)
   cmeta_ref = $env:CMETA_REF
