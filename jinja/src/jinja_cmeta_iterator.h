@@ -57,6 +57,6 @@ JINJA_CMETA_STATUS jinja_transform_value(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_NODE *context, JINJA_CMETA_EXPRESSION_KIND kind, JINJA_CMETA_VALUE *operand,
     const JINJA_CMETA_CALL_INPUT *input, JINJA_CMETA_VALUE *result);
 
-void jinja_iterator_owner_destroy(JINJA_CMETA_PROVIDER *provider);
+void jinja_iterator_owner_destroy(JINJA_CMETA_ITERATOR_OWNER *owner);
 
 #endif
