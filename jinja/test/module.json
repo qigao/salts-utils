@@ -144,6 +144,7 @@
           "files": [
             "../src/jinja_cmeta.c",
             "../src/jinja_cmeta_provider.c",
+            "../src/jinja_cmeta_scalar.c",
             "../src/jinja_cmeta_layout.c",
             "../src/jinja_float.c",
             "../src/jinja_cmeta_cells.c",
@@ -492,6 +493,7 @@
           "test_jinja_environment_memory.c",
           "../src/jinja_cmeta.c",
           "../src/jinja_cmeta_provider.c",
+          "../src/jinja_cmeta_scalar.c",
           "../src/jinja_cmeta_layout.c",
           "../src/jinja_float.c",
           "../src/jinja_cmeta_cells.c",
