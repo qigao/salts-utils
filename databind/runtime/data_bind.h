@@ -32,7 +32,7 @@
   (DATA_BIND_VERSION_MAJOR * 10000 + DATA_BIND_VERSION_MINOR * 100 + DATA_BIND_VERSION_PATCH)
 
 /* Increment when the public C ABI changes incompatibly. */
-#define DATA_BIND_ABI_VERSION 10
+#define DATA_BIND_ABI_VERSION 11
 
 #ifdef __cplusplus
 extern "C" {
@@ -1163,13 +1163,14 @@ DATA_BIND_API DataBindStatus data_bind_object_write_csv(
 /**
  * @brief Immutable schema-bound record API.
  *
- * DataBindRecord is the record-oriented name for the existing opaque owning
- * DataBindObject. JSON/YAML/XML/CSV constructors use their native binders. The
+ * DataBindRecord is the record-root-constrained construction and field-access view
+ * of the existing opaque owning DataBindObject. Use data_bind_object_type_name(),
+ * data_bind_object_serialize_*() and data_bind_object_free() for the owner. JSON/YAML/XML/CSV constructors use their native binders. The
  * binary constructor uses the same schema-driven pure C parser as
  * data_bind_parse(). A successfully constructed record is immutable, has an
  * object-kind root, and does not borrow its schema layout from the codec. All field,
  * string, bytes, object, list, and map views borrow from it and become invalid
- * when data_bind_record_free() is called. Freeing a record must not race any
+ * when data_bind_object_free() is called. Freeing a record must not race any
  * getter using the record or one of its borrowed views.
  *
  * Initialize every field/view output with its DATA_BIND_*_INIT macro. Name
@@ -1188,7 +1189,7 @@ DATA_BIND_API DataBindStatus data_bind_object_write_csv(
  *       data_bind_record_from_json(codec, "Order", json, json_len, &record, error);
  *   if (status == DATA_BIND_OK)
  *     status = data_bind_record_get_u32(record, "id", out, error);
- *   data_bind_record_free(record);
+ *   data_bind_object_free(record);
  *   return status;
  * }
  * @endcode
@@ -1225,28 +1226,6 @@ DATA_BIND_API DataBindStatus data_bind_record_from_csv(DataBind *codec, const ch
                                                        const char *csv, size_t len, size_t row,
                                                        DataBindRecord **out_record,
                                                        DataBindError *error);
-
-DATA_BIND_API const char *data_bind_record_type_name(const DataBindRecord *record);
-DATA_BIND_API void data_bind_record_free(DataBindRecord *record);
-
-DATA_BIND_API DataBindStatus data_bind_record_serialize_bin(
-    DataBind *codec, const DataBindRecord *record, uint8_t **out_bin, size_t *out_len,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_bin_into(
-    DataBind *codec, const DataBindRecord *record, uint8_t *output, size_t capacity,
-    size_t *out_len, DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_json(
-    DataBind *codec, const DataBindRecord *record, char **out_json, size_t *out_len,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_yaml(
-    DataBind *codec, const DataBindRecord *record, char **out_yaml, size_t *out_len,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_xml(
-    DataBind *codec, const DataBindRecord *record, char **out_xml, size_t *out_len,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_csv(
-    DataBind *codec, const DataBindRecord *record, char **out_csv, size_t *out_len,
-    DataBindError *error);
 
 /** Resolve a direct field name once. The returned handle borrows from the record. */
 DATA_BIND_API DataBindStatus data_bind_record_find_field(
