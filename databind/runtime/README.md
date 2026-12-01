@@ -323,7 +323,7 @@ D1b：动态对象只有 `DataBindObject` owner；使用 `data_bind_object_from(
 未知字段拒绝、CSV 行号。NULL 使用 schema 已准入的任意根和默认转换；不合法的格式/选项组合
 立即失败，未发布结果为 NULL。普通和严格 JSON 共用动态 CMeta identity graph 发布路径。
 typed getter 与借用 view 仍保留；统一使用 object release、type name 与 serializer。
-D1b 删除旧构造入口及 Record alias，不提供转发；D1c 删除十二个格式专用 stream 构造入口，C ABI 更新至 14。调用方需直接迁移并重新编译，
+D1b 删除旧构造入口及 Record alias，不提供转发；D1c 删除十二个格式专用 stream 构造入口。D1d.1 更新 C ABI 至 14。调用方需直接迁移并重新编译，
 不能混用旧二进制。schema、wire、fingerprint、根类型约束及字段访问语义不变。
 stream 创建统一使用 `DataBindStreamConfig` + `data_bind_stream_create()`，显式选择格式与 ROOT/ALL/PATH_FIRST/PATH_ALL；保留已有合法组合、增量/缓冲执行与 callback/容量语义。字符串格式参数和 `as_*` 便捷读取函数暂未在此阶段改动。
 
