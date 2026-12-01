@@ -30,8 +30,11 @@ the caller provides a field-seen bitmap followed by checked field staging and
 recursive scratch. The admitted root checks full destination/workspace/reader
 ranges and descriptor depth/item bounds before lifecycle or reader dispatch.
 Rollback uses the already-admitted root to restore reflected owners and state
-overlay bytes even after a field fails. Provider-backed object execution remains
-follow-up work. Allocation
+overlay bytes even after a field fails. Provider-backed object MessagePlan
+uses the same compiled field decode and cumulative item/owned-byte accounting.
+It admits logical root depth/node counts at compile time without requiring
+native offsets for the root. Each temporary is cleaned on every exit; the
+caller still discards the provider staging object on failure. Allocation
 failure remains OOM, and callers can complete all preparation before opening a
 native cursor. Descriptor lifetime and immutability remain caller obligations.
 
