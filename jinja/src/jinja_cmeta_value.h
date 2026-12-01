@@ -142,33 +142,39 @@ typedef struct JINJA_CMETA_BORROWED_VIEW {
 } JINJA_CMETA_BORROWED_VIEW;
 
 typedef struct JINJA_CMETA_VALUE {
-  struct JINJA_CMETA_TEMPLATE_INSTANCE *instance;
-  struct JINJA_CMETA_CONTEXT *template_context;
   JINJA_CMETA_IDENTITY identity;
-  struct JINJA_CMETA_BATCH *batch;
-  struct JINJA_CMETA_SLICER *slicer;
-  struct JINJA_CMETA_TRANSFORM *transform;
-  JINJA_CMETA_NODE *loop;
-  JINJA_CMETA_CLOSURE *closure;
-  struct JINJA_CMETA_HELPER *helper;
-  JINJA_CMETA_EXPRESSION_KIND callable_kind;
-  const JINJA_CMETA_CALLABLE *host_callable;
-  struct JINJA_CMETA_VALUE *namespace_dict;
-  struct JINJA_CMETA_VALUE *iterator;
-  size_t iterator_cursor;
-  JINJA_CMETA_RANGE range;
   JINJA_CMETA_VALUE_KIND kind;
-  /* Only the arm named by kind is live. Keep identity and non-scalar
-   * execution state separate while reducing every retained scalar slot. */
+  /* Scalar, borrowed, template/module and namespace values have exclusive
+   * payloads. Identity and string safety are independent of this storage. */
   union {
     bool boolean;
     int64_t integer;
     double floating;
     vstr string;
+    JINJA_CMETA_BORROWED_VIEW borrowed;
+    struct {
+      struct JINJA_CMETA_TEMPLATE_INSTANCE *instance;
+      struct JINJA_CMETA_CONTEXT *template_context;
+    };
+    struct JINJA_CMETA_VALUE *namespace_dict;
   };
   int string_safe;
+  /* A retained iterator source keeps its input payload and mutable cursor.
+   * Only iterator_kind selects one of these specialized execution owners. */
   JINJA_CMETA_ITERATOR_KIND iterator_kind;
-  JINJA_CMETA_BORROWED_VIEW borrowed;
+  union {
+    struct JINJA_CMETA_BATCH *batch;
+    struct JINJA_CMETA_SLICER *slicer;
+    struct JINJA_CMETA_TRANSFORM *transform;
+  };
+  size_t iterator_cursor;
+  struct JINJA_CMETA_VALUE *iterator;
+  JINJA_CMETA_NODE *loop;
+  JINJA_CMETA_CLOSURE *closure;
+  struct JINJA_CMETA_HELPER *helper;
+  JINJA_CMETA_EXPRESSION_KIND callable_kind;
+  const JINJA_CMETA_CALLABLE *host_callable;
+  JINJA_CMETA_RANGE range;
   size_t first_collection_item;
   size_t collection_item_count;
   const struct JINJA_CMETA_VALUE *collection_values;
