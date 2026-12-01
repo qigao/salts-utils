@@ -106,7 +106,7 @@ static DataBindStatus record_require_object(DataBindStatus status, const char *t
                         "Record constructor returned no object");
   value = data_bind_object_value(*out_record);
   if (data_bind_value_kind(value) == DATA_BIND_VALUE_OBJECT) return DATA_BIND_OK;
-  data_bind_record_free(*out_record);
+  data_bind_object_free(*out_record);
   *out_record = NULL;
   return record_error(error, DATA_BIND_ERR_TYPE_MISMATCH, type_name,
                       "Record root must be an object value");
@@ -142,48 +142,6 @@ DataBindStatus data_bind_record_from_csv(DataBind *codec, const char *type_name,
   return record_require_object(
       data_bind_object_from_csv(codec, type_name, csv, len, row, out_record, error), type_name,
       out_record, error);
-}
-
-const char *data_bind_record_type_name(const DataBindRecord *record) {
-  return data_bind_object_type_name(record);
-}
-
-void data_bind_record_free(DataBindRecord *record) { data_bind_object_free(record); }
-
-DataBindStatus data_bind_record_serialize_bin(DataBind *codec, const DataBindRecord *record,
-                                              uint8_t **out_bin, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_bin(codec, record, out_bin, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_bin_into(DataBind *codec, const DataBindRecord *record,
-                                                   uint8_t *output, size_t capacity,
-                                                   size_t *out_len, DataBindError *error) {
-  return data_bind_object_serialize_bin_into(codec, record, output, capacity, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_json(DataBind *codec, const DataBindRecord *record,
-                                               char **out_json, size_t *out_len,
-                                               DataBindError *error) {
-  return data_bind_object_serialize_json(codec, record, out_json, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_yaml(DataBind *codec, const DataBindRecord *record,
-                                               char **out_yaml, size_t *out_len,
-                                               DataBindError *error) {
-  return data_bind_object_serialize_yaml(codec, record, out_yaml, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_xml(DataBind *codec, const DataBindRecord *record,
-                                              char **out_xml, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_xml(codec, record, out_xml, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_csv(DataBind *codec, const DataBindRecord *record,
-                                              char **out_csv, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_csv(codec, record, out_csv, out_len, error);
 }
 
 DataBindStatus data_bind_record_find_field(const DataBindRecord *record, const char *name,
