@@ -33,18 +33,30 @@ DataBindStatus data_bind_native_plan_init_decode(
     cserde_reader *reader, void *destination, size_t destination_bytes,
     DataBindNativeDiagnostic *diagnostic);
 
-/* Runtime usage reported by one successful native decode. */
-typedef struct DataBindNativeDecodeUsage {
+/* Actual runtime usage reported by one successful native decode or encode. */
+typedef struct DataBindNativeUsage {
   size_t items;
   size_t owned_bytes;
-} DataBindNativeDecodeUsage;
+} DataBindNativeUsage;
 
 /* Decode an already-admitted field; usage is written only on success.
  * The caller owns the immutable plan and supplies remaining runtime budgets. */
 DataBindStatus data_bind_native_plan_decode_usage(
     const DataBindNativePlan *plan, const DataBindNativeOptions *options,
     cserde_reader *reader, void *destination, size_t destination_bytes,
-    DataBindNativeDecodeUsage *usage, DataBindNativeDiagnostic *diagnostic);
+    DataBindNativeUsage *usage, DataBindNativeDiagnostic *diagnostic);
+
+/* Check the admitted source and writer before output; no traversal scratch. */
+DataBindStatus data_bind_native_plan_encode_preflight(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    const void *source, size_t source_bytes, cserde_writer *writer,
+    DataBindNativeDiagnostic *diagnostic);
+
+/* Encode an admitted value and report usage only on success. */
+DataBindStatus data_bind_native_plan_encode_usage(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    const void *source, size_t source_bytes, cserde_writer *writer,
+    DataBindNativeUsage *usage, DataBindNativeDiagnostic *diagnostic);
 
 #ifdef __cplusplus
 }
