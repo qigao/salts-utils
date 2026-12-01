@@ -102,16 +102,17 @@ spec("Jinja retained VALUE spans") {
     check_equal(vec_size(vec_alloc_view(store.chunks)), (size_t)1u);
   }
 
-  it("retains mixed tagged scalar snapshots while the chunk directory grows") {
+  it("retains mixed tagged values and borrowed views while the chunk directory grows") {
     enum { SLOT_LIMIT = 64 };
     static const char text[] = "Ada";
+    static const int64_t native_integer = 73;
     store.limit = SLOT_LIMIT;
     JINJA_CMETA_VALUE *addresses[SLOT_LIMIT] = {0};
     for (size_t i = 0u; i < SLOT_LIMIT; ++i) {
       check_equal(jinja_cmeta_values_prepare(&store, i, 1u), JINJA_CMETA_OK);
       addresses[i] = jinja_cmeta_values_at(&store, i);
       check_not_null(addresses[i]);
-      switch (i % 4u) {
+      switch (i % 5u) {
       case 0u:
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_INTEGER, .integer = (int64_t)i};
@@ -124,11 +125,16 @@ spec("Jinja retained VALUE spans") {
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_BOOL, .boolean = (i % 8u) == 2u};
         break;
-      default:
+      case 3u:
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_STRING,
             .string = vstr_from_buf(text, sizeof(text) - 1u),
-            .string_safe = (i % 8u) == 3u};
+            .string_safe = (i % 2u) != 0u};
+        break;
+      default:
+        *addresses[i] = (JINJA_CMETA_VALUE){
+            .kind = JINJA_CMETA_VALUE_BORROWED,
+            .borrowed = {.object = &native_integer, .desc = &cmeta_data_int64}};
         break;
       }
       addresses[i]->identity.serial = i + 1u;
@@ -137,7 +143,7 @@ spec("Jinja retained VALUE spans") {
       const JINJA_CMETA_VALUE *saved = jinja_cmeta_values_at(&store, i);
       check_true(saved == addresses[i]);
       check_equal(saved->identity.serial, i + 1u);
-      switch (i % 4u) {
+      switch (i % 5u) {
       case 0u:
         check_equal(saved->kind, JINJA_CMETA_VALUE_INTEGER);
         check_equal(saved->integer, (int64_t)i);
@@ -150,13 +156,20 @@ spec("Jinja retained VALUE spans") {
         check_equal(saved->kind, JINJA_CMETA_VALUE_BOOL);
         check_equal(saved->boolean, (i % 8u) == 2u);
         break;
-      default:
+      case 3u:
         check_equal(saved->kind, JINJA_CMETA_VALUE_STRING);
         check_true(vstr_eq(saved->string, vstr_from_cstr(text)));
-        check_equal(saved->string_safe, (i % 8u) == 3u);
+        check_equal(saved->string_safe, (i % 2u) != 0u);
+        break;
+      default:
+        check_equal(saved->kind, JINJA_CMETA_VALUE_BORROWED);
+        check_true(saved->borrowed.object == &native_integer);
+        check_true(saved->borrowed.desc == &cmeta_data_int64);
+        check_equal(*(const int64_t *)saved->borrowed.object, native_integer);
         break;
       }
     }
+    check_true(sizeof(JINJA_CMETA_VALUE) < sizeof(JINJA_CMETA_NODE));
     info("retained VALUE bytes=%zu NODE bytes=%zu",
          sizeof(JINJA_CMETA_VALUE), sizeof(JINJA_CMETA_NODE));
   }
