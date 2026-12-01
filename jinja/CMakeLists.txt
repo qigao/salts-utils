@@ -62,6 +62,10 @@ add_library(
   src/jinja_cmeta_output.h
   src/jinja_cmeta_expression.c
   src/jinja_cmeta_expression.h
+  src/jinja_cmeta_node.c
+  src/jinja_cmeta_node.h
+  src/jinja_cmeta_scope.c
+  src/jinja_cmeta_scope.h
   src/jinja_cmeta_internal.h
   src/jinja_float.c
   src/jinja_float.h

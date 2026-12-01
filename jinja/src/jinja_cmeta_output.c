@@ -1,4 +1,5 @@
 #include "jinja_cmeta_output.h"
+#include "jinja_cmeta_node.h"
 #include "jinja_cmeta_runtime_internal.h"
 #include "jinja_cmeta_value_ops.h"
 #include "jinja_cmeta_borrow.h"

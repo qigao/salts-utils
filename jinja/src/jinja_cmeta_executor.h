@@ -59,14 +59,6 @@ typedef struct JINJA_CMETA_REPR_FRAME {
   const JINJA_CMETA_VALUE *value;
 } JINJA_CMETA_REPR_FRAME;
 
-/* One cursor per loop; source storage and metadata are borrowed for the render.
- * Retaining the cursor preserves CSTL generation checks and linear traversal. */
-typedef struct JINJA_CMETA_COLLECTION_CURSOR {
-  cmeta_data_collection_borrow_cursor borrow;
-  size_t count;
-  size_t index;
-} JINJA_CMETA_COLLECTION_CURSOR;
-
 /* One single-threaded owner for the complete render, including every include.
  * Fixed-address payloads and cumulative budgets survive instance switches. */
 typedef struct JINJA_CMETA_OUTPUT_OWNER {
@@ -174,34 +166,11 @@ JINJA_CMETA_STATUS jinja_ensure_collection_storage(JINJA_CMETA_PROVIDER *provide
 
 JINJA_CMETA_STATUS jinja_value_identify(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_VALUE *value);
 
-JINJA_CMETA_NODE *jinja_loop_advance(JINJA_CMETA_PROVIDER *provider,
-                                          JINJA_CMETA_NODE *sequence);
-
-JINJA_CMETA_STATUS jinja_loop_attribute(JINJA_CMETA_PROVIDER *provider,
-    JINJA_CMETA_NODE *sequence, vstr name, JINJA_CMETA_VALUE *result);
-
-JINJA_CMETA_STATUS jinja_filtered_cache_until(JINJA_CMETA_PROVIDER *provider,
-                                                    JINJA_CMETA_NODE *node, size_t index);
-
-JINJA_CMETA_STATUS jinja_value_truthy(JINJA_CMETA_PROVIDER *provider,
-                                             const JINJA_CMETA_VALUE *value, int *result);
-
 /* Shared render services used by builtin execution. */
 
 void jinja_provider_fail(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_STATUS status);
 
 /* Executor services used by expression evaluation and callable dispatch. */
-JINJA_CMETA_STATUS jinja_resolve_path(JINJA_CMETA_PROVIDER *provider,
-                                             JINJA_CMETA_NODE *context, vstr path,
-                                             JINJA_CMETA_NODE *result, int *found);
-
-JINJA_CMETA_NODE *jinja_nearest_loop_node(JINJA_CMETA_NODE *context);
-
-const JINJA_CMETA_VALUE *jinja_binding_find(JINJA_CMETA_PROVIDER *provider, vstr name);
-
-JINJA_CMETA_STATUS jinja_module_export(JINJA_CMETA_TEMPLATE_INSTANCE *instance,
-    vstr name, JINJA_CMETA_VALUE *value);
-
 JINJA_CMETA_STATUS jinja_block_value(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_TEMPLATE_INSTANCE *start, vstr name,
     JINJA_CMETA_CONTEXT *context, JINJA_CMETA_VALUE *value);

@@ -3384,6 +3384,80 @@ static JINJA_CMETA_STATUS jinja_validate_registered_extensions(
   return JINJA_CMETA_OK;
 }
 
+static JINJA_CMETA_STATUS jinja_program_initialize_vectors(JINJA_PROGRAM_BUILDER *program) {
+  stl_status status = JinjaInstructions_init(&program->instructions, JINJA_CMETA_MAX_INSTRUCTIONS);
+  if (status == STL_OK)
+    status = JinjaTranslations_init(&program->translations, JINJA_CMETA_MAX_INSTRUCTIONS);
+  if (status == STL_OK)
+    status = JinjaTranslationBindings_init(&program->translation_bindings, JINJA_CMETA_MAX_INSTRUCTIONS);
+  if (status == STL_OK) return JINJA_CMETA_OK;
+  if (status == STL_OUT_OF_MEMORY) return JINJA_CMETA_ERR_OUT_OF_MEMORY;
+  if (status == STL_CAPACITY_EXCEEDED) return JINJA_CMETA_ERR_CAPACITY;
+  return JINJA_CMETA_ERR_METADATA;
+}
+
+/* The builder owns temporary vectors. Publication copies into allocations
+ * already tracked by the compiled artifact, including on a partial failure. */
+static int jinja_program_store(JINJA_PROGRAM_BUILDER *program, JINJA_CMETA_TEMPLATE *templ) {
+  templ->instruction_count = JinjaInstructions_size(&program->instructions);
+  if (templ->instruction_count != 0u) {
+    if (templ->instruction_count > SIZE_MAX / sizeof(*templ->instructions)) {
+      program->status = JINJA_CMETA_ERR_CAPACITY;
+      return 0;
+    }
+    templ->instructions = (JINJA_CMETA_INSTRUCTION *)jinja_cmeta_artifact_allocate(templ, templ->instruction_count, sizeof(*templ->instructions));
+    if (templ->instructions == NULL) return 0;
+    memcpy(templ->instructions, JinjaInstructions_data(&program->instructions),
+           templ->instruction_count * sizeof(*templ->instructions));
+  }
+  templ->translation_count = JinjaTranslations_size(&program->translations);
+  if (templ->translation_count != 0u) {
+    templ->translations = (JINJA_CMETA_TRANSLATION *)jinja_cmeta_artifact_allocate(
+        templ, templ->translation_count, sizeof(*templ->translations));
+    if (templ->translations == NULL) return 0;
+    memcpy(templ->translations, JinjaTranslations_data(&program->translations),
+           templ->translation_count * sizeof(*templ->translations));
+  }
+  templ->translation_binding_count = JinjaTranslationBindings_size(&program->translation_bindings);
+  if (templ->translation_binding_count != 0u) {
+    templ->translation_bindings = (JINJA_CMETA_TRANSLATION_BINDING *)jinja_cmeta_artifact_allocate(
+        templ, templ->translation_binding_count, sizeof(*templ->translation_bindings));
+    if (templ->translation_bindings == NULL) return 0;
+    memcpy(templ->translation_bindings, JinjaTranslationBindings_data(&program->translation_bindings),
+           templ->translation_binding_count * sizeof(*templ->translation_bindings));
+  }
+  templ->program_strings = (char *)jinja_cmeta_artifact_allocate(templ, tstr_len(program->strings) + 1u, sizeof(char));
+  if (templ->program_strings == NULL) return 0;
+  memcpy(templ->program_strings, program->strings, tstr_len(program->strings) + 1u);
+  if (program->functions != NULL) {
+    const JINJA_FUNCTION_BUILDER *builder = program->functions;
+    if (builder->count != 0u) {
+      templ->functions = (JINJA_CMETA_FUNCTION *)jinja_cmeta_artifact_allocate(templ, builder->count, sizeof(*templ->functions));
+      if (templ->functions == NULL) return 0;
+      memcpy(templ->functions, builder->functions, builder->count * sizeof(*templ->functions));
+      templ->function_count = builder->count;
+    }
+    if (builder->parameter_count != 0u) {
+      templ->parameters = (JINJA_CMETA_PARAMETER *)jinja_cmeta_artifact_allocate(templ, builder->parameter_count, sizeof(*templ->parameters));
+      if (templ->parameters == NULL) return 0;
+      memcpy(templ->parameters, builder->parameters, builder->parameter_count * sizeof(*templ->parameters));
+      templ->parameter_count = builder->parameter_count;
+    }
+  }
+  return 1;
+}
+
+static void jinja_program_destroy(JINJA_PROGRAM_BUILDER *program) {
+  if (program->functions != NULL) {
+    jinja_template_tree_destroy(&program->functions->tree);
+    free(program->functions);
+  }
+  JinjaInstructions_destroy(&program->instructions);
+  JinjaTranslations_destroy(&program->translations);
+  JinjaTranslationBindings_destroy(&program->translation_bindings);
+  tstr_free(program->strings);
+}
+
 JINJA_CMETA_TEMPLATE *jinja_cmeta_compile_with_environment(vstr source,
     const JINJA_CMETA_COMPILE_OPTIONS *options, const JINJA_CMETA_ENV *env,
     JINJA_CMETA_ERROR *error) {
@@ -3406,7 +3480,6 @@ JINJA_CMETA_TEMPLATE *jinja_cmeta_compile_with_environment(vstr source,
   size_t parsed_statement = 0u;
   size_t invalid_utf8_offset;
   JINJA_CMETA_STATUS expression_status;
-  stl_status instruction_status;
 
   jinja_cmeta_error_clear(error);
   if ((config->extensions & ~(JINJA_CMETA_EXTENSION_TAG_DO |
@@ -3473,28 +3546,8 @@ JINJA_CMETA_TEMPLATE *jinja_cmeta_compile_with_environment(vstr source,
   if (pending_text == NULL) goto oom;
   program.strings = tstr_new();
   if (program.strings == NULL) goto oom;
-  instruction_status = JinjaInstructions_init(&program.instructions, JINJA_CMETA_MAX_INSTRUCTIONS);
-  if (instruction_status != STL_OK) {
-    program.status = instruction_status == STL_OUT_OF_MEMORY ? JINJA_CMETA_ERR_OUT_OF_MEMORY
-                     : instruction_status == STL_CAPACITY_EXCEEDED ? JINJA_CMETA_ERR_CAPACITY
-                                                                   : JINJA_CMETA_ERR_METADATA;
-    goto program_fail;
-  }
-  instruction_status = JinjaTranslations_init(&program.translations, JINJA_CMETA_MAX_INSTRUCTIONS);
-  if (instruction_status != STL_OK) {
-    program.status = instruction_status == STL_OUT_OF_MEMORY ? JINJA_CMETA_ERR_OUT_OF_MEMORY
-                     : instruction_status == STL_CAPACITY_EXCEEDED ? JINJA_CMETA_ERR_CAPACITY
-                                                                   : JINJA_CMETA_ERR_METADATA;
-    goto program_fail;
-  }
-  instruction_status = JinjaTranslationBindings_init(&program.translation_bindings,
-      JINJA_CMETA_MAX_INSTRUCTIONS);
-  if (instruction_status != STL_OK) {
-    program.status = instruction_status == STL_OUT_OF_MEMORY ? JINJA_CMETA_ERR_OUT_OF_MEMORY
-                     : instruction_status == STL_CAPACITY_EXCEEDED ? JINJA_CMETA_ERR_CAPACITY
-                                                                   : JINJA_CMETA_ERR_METADATA;
-    goto program_fail;
-  }
+  program.status = jinja_program_initialize_vectors(&program);
+  if (program.status != JINJA_CMETA_OK) goto program_fail;
   jinja_template_lexer_init(&lexer, source.data, source.len, &delimiters);
   for (;;) {
     int lex_status = jinja_template_lexer_open_next(&lexer, &token);
@@ -3675,59 +3728,16 @@ JINJA_CMETA_TEMPLATE *jinja_cmeta_compile_with_environment(vstr source,
                           "unable to finalize compiled expression storage");
     goto fail;
   }
-  templ->instruction_count = JinjaInstructions_size(&program.instructions);
-  if (templ->instruction_count != 0u) {
-    if (templ->instruction_count > SIZE_MAX / sizeof(*templ->instructions)) {
-      program.status = JINJA_CMETA_ERR_CAPACITY;
-      goto program_fail;
-    }
-    templ->instructions = (JINJA_CMETA_INSTRUCTION *)jinja_cmeta_artifact_allocate(templ, templ->instruction_count, sizeof(*templ->instructions));
-    if (templ->instructions == NULL) goto oom;
-    memcpy(templ->instructions, JinjaInstructions_data(&program.instructions),
-           templ->instruction_count * sizeof(*templ->instructions));
+  if (!jinja_program_store(&program, templ)) {
+    if (program.status != JINJA_CMETA_OK) goto program_fail;
+    goto oom;
   }
-  templ->translation_count = JinjaTranslations_size(&program.translations);
-  if (templ->translation_count != 0u) {
-    templ->translations = (JINJA_CMETA_TRANSLATION *)jinja_cmeta_artifact_allocate(
-        templ, templ->translation_count, sizeof(*templ->translations));
-    if (templ->translations == NULL) goto oom;
-    memcpy(templ->translations, JinjaTranslations_data(&program.translations),
-           templ->translation_count * sizeof(*templ->translations));
-  }
-  templ->translation_binding_count = JinjaTranslationBindings_size(&program.translation_bindings);
-  if (templ->translation_binding_count != 0u) {
-    templ->translation_bindings = (JINJA_CMETA_TRANSLATION_BINDING *)jinja_cmeta_artifact_allocate(
-        templ, templ->translation_binding_count, sizeof(*templ->translation_bindings));
-    if (templ->translation_bindings == NULL) goto oom;
-    memcpy(templ->translation_bindings, JinjaTranslationBindings_data(&program.translation_bindings),
-           templ->translation_binding_count * sizeof(*templ->translation_bindings));
-  }
-  templ->program_strings = (char *)jinja_cmeta_artifact_allocate(templ, tstr_len(program.strings) + 1u, sizeof(char));
-  if (templ->program_strings == NULL) goto oom;
-  memcpy(templ->program_strings, program.strings, tstr_len(program.strings) + 1u);
   if (program.functions != NULL) {
     JINJA_FUNCTION_BUILDER *builder = program.functions;
-    if (builder->count != 0u) {
-      templ->functions = (JINJA_CMETA_FUNCTION *)jinja_cmeta_artifact_allocate(templ, builder->count, sizeof(*templ->functions));
-      if (templ->functions == NULL) goto oom;
-      memcpy(templ->functions, builder->functions, builder->count * sizeof(*templ->functions));
-      templ->function_count = builder->count;
-    }
-    if (builder->parameter_count != 0u) {
-      templ->parameters = (JINJA_CMETA_PARAMETER *)jinja_cmeta_artifact_allocate(templ, builder->parameter_count, sizeof(*templ->parameters));
-      if (templ->parameters == NULL) goto oom;
-      memcpy(templ->parameters, builder->parameters, builder->parameter_count * sizeof(*templ->parameters));
-      templ->parameter_count = builder->parameter_count;
-    }
     JINJA_CMETA_STATUS layout_status = jinja_cmeta_build_layout(builder->source, &builder->tree, templ, error);
     if (layout_status != JINJA_CMETA_OK) goto fail;
   }
-  if (program.functions != NULL) jinja_template_tree_destroy(&program.functions->tree);
-  free(program.functions);
-  JinjaInstructions_destroy(&program.instructions);
-  JinjaTranslations_destroy(&program.translations);
-  JinjaTranslationBindings_destroy(&program.translation_bindings);
-  tstr_free(program.strings);
+  jinja_program_destroy(&program);
   tstr_free(pending_text);
   if (jinja_validate_registered_extensions(templ, env, expressions.source_offsets, error) != JINJA_CMETA_OK) {
     jinja_cmeta_release(templ);
@@ -3743,13 +3753,8 @@ oom:
                             ? templ->allocation_status : JINJA_CMETA_ERR_OUT_OF_MEMORY, cursor,
                         "unable to allocate compiled template storage");
 fail:
-  if (program.functions != NULL) jinja_template_tree_destroy(&program.functions->tree);
-  free(program.functions);
+  jinja_program_destroy(&program);
   jinja_cmeta_release(templ);
-  JinjaInstructions_destroy(&program.instructions);
-  JinjaTranslations_destroy(&program.translations);
-  JinjaTranslationBindings_destroy(&program.translation_bindings);
-  tstr_free(program.strings);
   tstr_free(pending_text);
   return NULL;
 }
