@@ -510,8 +510,8 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error),
                 DATA_BIND_OK);
-    check_equal(data_bind_object_from_json(codec, "InvalidMap", json, strlen(json),
-                                           &object, &error),
+    check_equal(data_bind_object_from(codec, "InvalidMap", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &error),
                 DATA_BIND_ERR_TYPE_MISMATCH);
     check_null(object);
     data_bind_object_free(object);
@@ -527,8 +527,8 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error),
                 DATA_BIND_OK);
-    check_equal(data_bind_object_from_xml(codec, "InvalidMap", xml, strlen(xml),
-                                          &object, &error),
+    check_equal(data_bind_object_from(codec, "InvalidMap", DATA_BIND_FORMAT_XML, xml, strlen(xml),
+                             NULL, &object, &error),
                 DATA_BIND_ERR_TYPE_MISMATCH);
     check_null(object);
     data_bind_object_free(object);
@@ -544,8 +544,8 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error),
                 DATA_BIND_OK);
-    check_equal(data_bind_object_from_csv(codec, "InvalidMap", csv, strlen(csv), 0,
-                                          &object, &error),
+    check_equal(data_bind_object_from(codec, "InvalidMap", DATA_BIND_FORMAT_CSV, csv, strlen(csv),
+                             &(DataBindObjectOptions){sizeof(DataBindObjectOptions), 0u, 0}, &object, &error),
                 DATA_BIND_ERR_TYPE_MISMATCH);
     check_null(object);
     data_bind_object_free(object);
@@ -803,7 +803,8 @@ spec("data_bind public API") {
           "%s", err.message);
     check_not_null(codec);
     if (codec) {
-      check(data_bind_object_from_json(codec, "Payload", json, strlen(json), &object, &err) ==
+      check(data_bind_object_from(codec, "Payload", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err) ==
                 DATA_BIND_OK, "%s", err.message);
       check_not_null(object);
     }
@@ -825,8 +826,8 @@ spec("data_bind public API") {
       check_equal(data_bind_object_serialize_yaml(codec, object, &yaml, NULL, &err), DATA_BIND_OK);
       check_contains(yaml, "9007199254740993");
       check_null(strstr(yaml, "\"9007199254740993\""));
-      check_equal(data_bind_object_from_yaml(codec, "Payload", yaml, strlen(yaml),
-                                              &yaml_roundtrip, &err),
+      check_equal(data_bind_object_from(codec, "Payload", DATA_BIND_FORMAT_YAML, yaml, strlen(yaml),
+                             NULL, &yaml_roundtrip, &err),
                    DATA_BIND_OK);
       check_not_null(yaml_roundtrip);
       if (yaml_roundtrip) {
@@ -880,7 +881,8 @@ spec("data_bind public API") {
     check(data_bind_create_from_text(schema, strlen(schema), &codec, &err) == DATA_BIND_OK,
           "%s", err.message);
     if (codec) {
-      check(data_bind_object_from_json(codec, "CsvRow", json, strlen(json), &object, &err) ==
+      check(data_bind_object_from(codec, "CsvRow", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err) ==
                 DATA_BIND_OK, "%s", err.message);
       check_not_null(object);
     }
@@ -902,7 +904,8 @@ spec("data_bind public API") {
       check_contains(csv, "\"A,\"\"B\"\"");
       check(csv_len >= 2 && csv[csv_len - 2] == '\r' && csv[csv_len - 1] == '\n');
 
-      check_equal(data_bind_object_from_csv(codec, "CsvRow", csv, csv_len, 0, &roundtrip, &err),
+      check_equal(data_bind_object_from(codec, "CsvRow", DATA_BIND_FORMAT_CSV, csv, csv_len,
+                             &(DataBindObjectOptions){sizeof(DataBindObjectOptions), 0u, 0}, &roundtrip, &err),
                    DATA_BIND_OK);
       check_not_null(roundtrip);
       root = data_bind_object_value(roundtrip);
@@ -979,7 +982,8 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec) {
-      check_equal(data_bind_object_from_json(codec, "Empty", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Empty", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
     }
     if (object) {
@@ -1004,8 +1008,8 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec) {
-      check_equal(data_bind_object_from_json(codec, "Item", invalid_csv_json,
-                                             strlen(invalid_csv_json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_JSON, invalid_csv_json, strlen(invalid_csv_json),
+                             NULL, &object, &err),
                   DATA_BIND_OK);
     }
     if (object) {
@@ -1022,8 +1026,8 @@ spec("data_bind public API") {
     data_bind_object_free(object);
     object = NULL;
     if (codec) {
-      check_equal(data_bind_object_from_json(codec, "Item", valid_json, strlen(valid_json),
-                                             &object, &err), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_JSON, valid_json, strlen(valid_json),
+                             NULL, &object, &err), DATA_BIND_OK);
     }
     if (object) {
       check_equal(data_bind_object_serialize_csv(codec, object, &csv, &csv_len, &err),
@@ -1050,15 +1054,16 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec) {
-      check_equal(data_bind_object_from_yaml(codec, "Item", yaml, strlen(yaml), &object, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_YAML, yaml, strlen(yaml),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(
           data_bind_value_as_string(data_bind_value_get(data_bind_object_value(object), "name")),
           "yaml");
       check_equal(data_bind_object_serialize_yaml(codec, object, &serialized, NULL, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_object_from_yaml(codec, "Item", serialized, strlen(serialized),
-                                              &roundtrip, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_YAML, serialized, strlen(serialized),
+                             NULL, &roundtrip, &err),
                    DATA_BIND_OK);
       check_equal(
           data_bind_value_as_string(data_bind_value_get(data_bind_object_value(roundtrip), "name")),
@@ -1069,15 +1074,16 @@ spec("data_bind public API") {
       object = NULL;
       roundtrip = NULL;
 
-      check_equal(data_bind_object_from_xml(codec, "Item", xml, strlen(xml), &object, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_XML, xml, strlen(xml),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(
           data_bind_value_as_string(data_bind_value_get(data_bind_object_value(object), "name")),
           "xml");
       check_equal(data_bind_object_serialize_xml(codec, object, &serialized, NULL, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_object_from_xml(codec, "Item", serialized, strlen(serialized),
-                                             &roundtrip, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_XML, serialized, strlen(serialized),
+                             NULL, &roundtrip, &err),
                    DATA_BIND_OK);
       check_equal(
           data_bind_value_as_string(data_bind_value_get(data_bind_object_value(roundtrip), "name")),
@@ -1114,7 +1120,8 @@ spec("data_bind public API") {
              "{\"id\":1,\"count\":1.5,\"at\":\"09:30\",\"huge\":\"%s\"}", huge);
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec) {
-      check_equal(data_bind_object_from_json(codec, "Exact", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Exact", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_not_null(object);
       if (object) {
@@ -1159,7 +1166,8 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec) {
-      check_equal(data_bind_object_from_bin(codec, "Item", bin, sizeof(bin), &object, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_BINARY, bin, sizeof(bin),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_clone(object, &copy), DATA_BIND_OK);
       check_true(data_bind_object_value(object) != data_bind_object_value(copy));
@@ -1170,7 +1178,8 @@ spec("data_bind public API") {
       object = NULL;
       copy = NULL;
 
-      check_equal(data_bind_object_from_csv(codec, "Item", csv, strlen(csv), 0, &object, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_CSV, csv, strlen(csv),
+                             &(DataBindObjectOptions){sizeof(DataBindObjectOptions), 0u, 0}, &object, &err),
                    DATA_BIND_OK);
       check_equal(
           data_bind_value_as_string(data_bind_value_get(data_bind_object_value(object), "name")),
@@ -1194,13 +1203,15 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec) {
-      check_equal(data_bind_object_from_json(codec, "Order", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_serialize_bin(codec, object, &wire, &wire_len, &err),
                    DATA_BIND_OK);
       check_equal(wire_len, sizeof(expected));
       if (wire && wire_len == sizeof(expected)) check_equal(wire, expected, sizeof(expected));
-      check_equal(data_bind_object_from_bin(codec, "Order", wire, wire_len, &roundtrip, &err),
+      check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             NULL, &roundtrip, &err),
                    DATA_BIND_OK);
       if (roundtrip) {
         const DataBindValue *value = data_bind_object_value(roundtrip);
@@ -1236,7 +1247,8 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec != NULL) {
-      check_equal(data_bind_object_from_json(codec, "Text", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Text", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       if (object != NULL) {
         const DataBindValue *value = data_bind_value_get(data_bind_object_value(object), "value");
@@ -1250,8 +1262,8 @@ spec("data_bind public API") {
         check_equal(data_bind_object_serialize_json(codec, object, &serialized_json,
                                                      &serialized_json_len, &err),
                      DATA_BIND_OK);
-        check_equal(data_bind_object_from_json(codec, "Text", serialized_json,
-                                                serialized_json_len, &json_roundtrip, &err),
+        check_equal(data_bind_object_from(codec, "Text", DATA_BIND_FORMAT_JSON, serialized_json, serialized_json_len,
+                             NULL, &json_roundtrip, &err),
                      DATA_BIND_OK);
         if (json_roundtrip != NULL) {
           value = data_bind_value_get(data_bind_object_value(json_roundtrip), "value");
@@ -1264,7 +1276,8 @@ spec("data_bind public API") {
         check_equal(wire_len, sizeof(expected));
         if (wire != NULL && wire_len == sizeof(expected))
           check_equal(wire, expected, sizeof(expected));
-        check_equal(data_bind_object_from_bin(codec, "Text", wire, wire_len, &roundtrip, &err),
+        check_equal(data_bind_object_from(codec, "Text", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             NULL, &roundtrip, &err),
                      DATA_BIND_OK);
         if (roundtrip != NULL) {
           value = data_bind_value_get(data_bind_object_value(roundtrip), "value");
@@ -1292,7 +1305,8 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec != NULL) {
-      check_equal(data_bind_object_from_bin(codec, "Text", wire, sizeof(wire), &object, &err),
+      check_equal(data_bind_object_from(codec, "Text", DATA_BIND_FORMAT_BINARY, wire, sizeof(wire),
+                             NULL, &object, &err),
                    DATA_BIND_ERR_TYPE_MISMATCH);
       check_null(object);
     }
@@ -1327,11 +1341,13 @@ spec("data_bind public API") {
       DataBindMapEntry entry;
       uint64_t exact = 0;
       size_t raw_len = 0;
-      check_equal(data_bind_object_from_json(codec, "Values", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Values", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_serialize_bin(codec, object, &wire, &wire_len, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_object_from_bin(codec, "Values", wire, wire_len, &roundtrip, &err),
+      check_equal(data_bind_object_from(codec, "Values", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             NULL, &roundtrip, &err),
                    DATA_BIND_OK);
       root = data_bind_object_value(roundtrip);
       values = data_bind_value_get(root, "values");
@@ -1391,11 +1407,13 @@ spec("data_bind public API") {
       int64_t signed_value = 0;
       uint64_t unsigned_value = 0;
 
-      check_equal(data_bind_object_from_json(codec, "Aliases", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Aliases", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_serialize_bin(codec, object, &wire, &wire_len, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_object_from_bin(codec, "Aliases", wire, wire_len, &roundtrip, &err),
+      check_equal(data_bind_object_from(codec, "Aliases", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             NULL, &roundtrip, &err),
                    DATA_BIND_OK);
 
       root = data_bind_object_value(roundtrip);
@@ -1447,7 +1465,8 @@ spec("data_bind public API") {
 
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec) {
-      check(data_bind_object_from_bin(codec, "Values", wire, sizeof(wire), &object, &err) !=
+      check(data_bind_object_from(codec, "Values", DATA_BIND_FORMAT_BINARY, wire, sizeof(wire),
+                             NULL, &object, &err) !=
             DATA_BIND_OK);
       check_null(object);
       data_bind_free(codec);
@@ -1472,11 +1491,13 @@ spec("data_bind public API") {
     if (codec) {
       const DataBindValue *root;
       const DataBindValue *bids;
-      check_equal(data_bind_object_from_json(codec, "Book", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Book", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_serialize_bin(codec, object, &wire, &wire_len, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_object_from_bin(codec, "Book", wire, wire_len, &roundtrip, &err),
+      check_equal(data_bind_object_from(codec, "Book", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             NULL, &roundtrip, &err),
                    DATA_BIND_OK);
       root = data_bind_object_value(roundtrip);
       bids = data_bind_value_get(root, "bids");
@@ -1533,13 +1554,13 @@ spec("data_bind public API") {
     }
 
     it("projects reachable records without unrelated unsupported Binary declarations") {
-      check_equal(data_bind_object_from_json(codec, "Parent", json, sizeof(json) - 1u,
-                                              &object, &error), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, "Parent", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &object, &error), DATA_BIND_OK);
       check_equal(data_bind_object_serialize_bin(codec, object, &wire, &wire_len, &error), DATA_BIND_OK);
       check_equal(wire_len, sizeof(expected));
       check_equal(wire, expected, sizeof(expected));
-      check_equal(data_bind_object_from_bin(codec, "Parent", expected, sizeof(expected),
-                                             &roundtrip, &error), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, "Parent", DATA_BIND_FORMAT_BINARY, expected, sizeof(expected),
+                             NULL, &roundtrip, &error), DATA_BIND_OK);
       const DataBindValue *root = data_bind_object_value(roundtrip);
       const DataBindValue *child = data_bind_value_at(data_bind_value_get(root, "children"), 0u);
       check_equal(data_bind_value_as_int(data_bind_value_get(child, "id")), 4660);
@@ -1554,8 +1575,8 @@ spec("data_bind public API") {
                   DATA_BIND_ERR_SCHEMA);
       check_null(value);
       static const char unsupported_json[] = "{\"price\":\"12.34\"}";
-      check_equal(data_bind_object_from_json(codec, "Unrelated", unsupported_json,
-                                              sizeof(unsupported_json) - 1u, &object, &error), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, "Unrelated", DATA_BIND_FORMAT_JSON, unsupported_json, sizeof(unsupported_json) - 1u,
+                             NULL, &object, &error), DATA_BIND_OK);
       check_equal(data_bind_object_serialize_bin(codec, object, &wire, &wire_len, &error),
                   DATA_BIND_ERR_SCHEMA);
       check_null(wire);
@@ -1581,7 +1602,8 @@ spec("data_bind public API") {
     memset(output, 0xa5, sizeof(output));
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     if (codec) {
-      check_equal(data_bind_object_from_json(codec, "Item", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_serialize_bin_into(codec, object, output, sizeof(guard),
                                                        &wire_len, &err),
@@ -1618,7 +1640,8 @@ spec("data_bind public API") {
     check_equal(data_bind_create_from_text(other_schema, strlen(other_schema), &other, &err),
                  DATA_BIND_OK);
     if (codec && other) {
-      check_equal(data_bind_object_from_json(codec, "Item", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_serialize_bin(codec, object, &wire, &wire_len, &err),
                    DATA_BIND_ERR_SCHEMA);
@@ -1656,7 +1679,8 @@ spec("data_bind public API") {
                                             &mismatched, &err),
                  DATA_BIND_OK);
     if (codec && equivalent && mismatched) {
-      check_equal(data_bind_object_from_json(codec, "Item", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_clone(object, &copy), DATA_BIND_OK);
       check_equal(data_bind_object_serialize_json(equivalent, copy, &output, &output_len, &err),
@@ -2349,7 +2373,8 @@ spec("data_bind public API") {
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     check_not_null(codec);
     if (codec != NULL) {
-      check_equal(data_bind_object_from_json(codec, "Order", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_value_as_int(
                        data_bind_value_get(data_bind_object_value(object), "id")),
@@ -2360,8 +2385,8 @@ spec("data_bind public API") {
       data_bind_object_free(object);
       object = NULL;
 
-      check_equal(data_bind_object_from_json(codec, "Order", legacy_json, strlen(legacy_json),
-                                              &object, &err),
+      check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, legacy_json, strlen(legacy_json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_value_as_int(
                        data_bind_value_get(data_bind_object_value(object), "id")),
@@ -2369,7 +2394,8 @@ spec("data_bind public API") {
       data_bind_object_free(object);
       object = NULL;
 
-      check_equal(data_bind_object_from_yaml(codec, "Order", yaml, strlen(yaml), &object, &err),
+      check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_YAML, yaml, strlen(yaml),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_value_as_int(
                        data_bind_value_get(data_bind_object_value(object), "id")),
@@ -2396,7 +2422,8 @@ spec("data_bind public API") {
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     check_not_null(codec);
     if (codec != NULL) {
-      check_equal(data_bind_object_from_xml(codec, "Order", xml, strlen(xml), &object, &err),
+      check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_XML, xml, strlen(xml),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_value_as_int(
                        data_bind_value_get(data_bind_object_value(object), "id")),
@@ -2407,7 +2434,8 @@ spec("data_bind public API") {
       data_bind_object_free(object);
       object = NULL;
 
-      check_equal(data_bind_object_from_csv(codec, "Order", csv, strlen(csv), 0, &object, &err),
+      check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_CSV, csv, strlen(csv),
+                             &(DataBindObjectOptions){sizeof(DataBindObjectOptions), 0u, 0}, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_value_as_int(
                        data_bind_value_get(data_bind_object_value(object), "id")),
@@ -2437,7 +2465,8 @@ spec("data_bind public API") {
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &err), DATA_BIND_OK);
     check_not_null(codec);
     if (codec != NULL) {
-      check_equal(data_bind_object_from_json(codec, "Order", json, strlen(json), &object, &err),
+      check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_serialize_json(codec, object, &json_output, &output_len, &err),
                    DATA_BIND_OK);
@@ -2488,7 +2517,8 @@ spec("data_bind public API") {
     check_not_null(codec);
     if (codec != NULL) {
       check_equal(
-          data_bind_object_from_json(codec, "Envelope", json, strlen(json), &object, &err),
+          data_bind_object_from(codec, "Envelope", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
           DATA_BIND_OK);
       choice = data_bind_value_get(data_bind_object_value(object), "choice");
       check_equal(data_bind_value_as_int(data_bind_value_get(choice, "buy")), 21);
@@ -2496,7 +2526,8 @@ spec("data_bind public API") {
       object = NULL;
 
       check_equal(
-          data_bind_object_from_yaml(codec, "Envelope", yaml, strlen(yaml), &object, &err),
+          data_bind_object_from(codec, "Envelope", DATA_BIND_FORMAT_YAML, yaml, strlen(yaml),
+                             NULL, &object, &err),
           DATA_BIND_OK);
       choice = data_bind_value_get(data_bind_object_value(object), "choice");
       check_equal(data_bind_value_as_int(data_bind_value_get(choice, "buy")), 22);
@@ -2504,7 +2535,8 @@ spec("data_bind public API") {
       object = NULL;
 
       check_equal(
-          data_bind_object_from_xml(codec, "Envelope", xml, strlen(xml), &object, &err),
+          data_bind_object_from(codec, "Envelope", DATA_BIND_FORMAT_XML, xml, strlen(xml),
+                             NULL, &object, &err),
           DATA_BIND_OK);
       choice = data_bind_value_get(data_bind_object_value(object), "choice");
       check_equal(data_bind_value_as_int(data_bind_value_get(choice, "buy")), 23);
@@ -2512,7 +2544,8 @@ spec("data_bind public API") {
       object = NULL;
 
       check_equal(
-          data_bind_object_from_csv(codec, "Envelope", csv, strlen(csv), 0, &object, &err),
+          data_bind_object_from(codec, "Envelope", DATA_BIND_FORMAT_CSV, csv, strlen(csv),
+                             &(DataBindObjectOptions){sizeof(DataBindObjectOptions), 0u, 0}, &object, &err),
           DATA_BIND_OK);
       choice = data_bind_value_get(data_bind_object_value(object), "choice");
       check_equal(data_bind_value_as_int(data_bind_value_get(choice, "buy")), 24);
@@ -2538,7 +2571,8 @@ spec("data_bind public API") {
     check_not_null(codec);
     if (codec != NULL) {
       check_equal(
-          data_bind_object_from_json(codec, "Envelope", json, strlen(json), &object, &err),
+          data_bind_object_from(codec, "Envelope", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &err),
           DATA_BIND_OK);
       check_equal(data_bind_object_serialize_json(codec, object, &mapped_json, &output_len, &err),
                    DATA_BIND_OK);
