@@ -74,9 +74,15 @@ static DataBindValue *data_bind_json_path_bench_dom(void) {
 
 static DataBindValue *data_bind_json_path_bench_stream(void) {
   DataBindValue *value = NULL;
-  data_bind_stream_t *stream = data_bind_stream_json_path_all_create(
-      g_json_path_codec, "Order", DATA_BIND_JSON_PATH_BENCH_PATH, &value, NULL);
-  if (stream == NULL ||
+  data_bind_stream_t *stream = NULL;
+  DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+  config.format = DATA_BIND_FORMAT_JSON;
+  config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+  config.type_name = "Order";
+  config.path = DATA_BIND_JSON_PATH_BENCH_PATH;
+  config.out_value = &value;
+  DataBindStatus create_status = data_bind_stream_create(g_json_path_codec, &config, &stream, NULL);
+  if (create_status != DATA_BIND_OK ||
       data_bind_stream_feed(stream, g_json_path_input, g_json_path_input_len) != DATA_BIND_OK ||
       data_bind_stream_finish(stream) != DATA_BIND_OK) {
     g_json_path_failures++;
@@ -91,9 +97,15 @@ static DataBindValue *data_bind_json_path_bench_stream(void) {
 static size_t data_bind_json_path_bench_callback_only(void) {
   DataBindValue *value = NULL;
   size_t count = 0;
-  data_bind_stream_t *stream = data_bind_stream_json_path_all_create(
-      g_json_path_codec, "Order", DATA_BIND_JSON_PATH_BENCH_PATH, &value, NULL);
-  if (stream == NULL ||
+  data_bind_stream_t *stream = NULL;
+  DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+  config.format = DATA_BIND_FORMAT_JSON;
+  config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+  config.type_name = "Order";
+  config.path = DATA_BIND_JSON_PATH_BENCH_PATH;
+  config.out_value = &value;
+  DataBindStatus create_status = data_bind_stream_create(g_json_path_codec, &config, &stream, NULL);
+  if (create_status != DATA_BIND_OK ||
       data_bind_stream_set_record_callback(stream, data_bind_json_path_bench_consume, &count) !=
           DATA_BIND_OK ||
       data_bind_stream_set_output_mode(stream, DATA_BIND_STREAM_OUTPUT_CALLBACK_ONLY) !=
@@ -121,9 +133,15 @@ static DataBindValue *data_bind_json_path_bench_dom_single(void) {
 
 static DataBindValue *data_bind_json_path_bench_stream_single(void) {
   DataBindValue *value = NULL;
-  data_bind_stream_t *stream = data_bind_stream_json_path_create(
-      g_json_path_codec, "Order", DATA_BIND_JSON_PATH_BENCH_SINGLE_PATH, &value, NULL);
-  if (stream == NULL ||
+  data_bind_stream_t *stream = NULL;
+  DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+  config.format = DATA_BIND_FORMAT_JSON;
+  config.selection = DATA_BIND_STREAM_SELECT_PATH_FIRST;
+  config.type_name = "Order";
+  config.path = DATA_BIND_JSON_PATH_BENCH_SINGLE_PATH;
+  config.out_value = &value;
+  DataBindStatus create_status = data_bind_stream_create(g_json_path_codec, &config, &stream, NULL);
+  if (create_status != DATA_BIND_OK ||
       data_bind_stream_feed(stream, g_json_path_input, g_json_path_input_len) != DATA_BIND_OK ||
       data_bind_stream_finish(stream) != DATA_BIND_OK) {
     g_json_path_failures++;
