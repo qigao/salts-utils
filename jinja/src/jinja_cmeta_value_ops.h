@@ -64,4 +64,8 @@ JINJA_CMETA_STATUS jinja_range_find(size_t max_string_bytes,
 JINJA_CMETA_STATUS jinja_value_divisibleby(size_t max_string_bytes,
     const JINJA_CMETA_VALUE *value, const JINJA_CMETA_VALUE *divisor, int *result);
 
+/* A temporary loop view borrows, never owns or advances, the loop cursor. */
+JINJA_CMETA_ITERATOR_STATE *jinja_iterator_for_value(
+    const JINJA_CMETA_VALUE *value, JINJA_CMETA_ITERATOR_STATE *loop_view);
+
 #endif
