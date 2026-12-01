@@ -848,8 +848,8 @@ suite("Data Bind") {
           DataBindError error = DATA_BIND_ERROR_INIT;
           uint8_t *encoded = NULL;
           size_t length = 0u;
-          check_equal(data_bind_object_from_bin(codec, "Event", expected,
-              sizeof(expected), &object, &error), DATA_BIND_OK);
+          check_equal(data_bind_object_from(codec, "Event", DATA_BIND_FORMAT_BINARY, expected, sizeof(expected),
+                             NULL, &object, &error), DATA_BIND_OK);
           check_equal(data_bind_object_serialize_bin(
               codec, object, &encoded, &length, &error), DATA_BIND_OK);
           check_equal(length, sizeof(expected));
