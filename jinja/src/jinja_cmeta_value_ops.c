@@ -483,3 +483,13 @@ JINJA_CMETA_STATUS jinja_value_divisibleby(size_t max_string_bytes,
   }
   return JINJA_CMETA_OK;
 }
+
+/* A direct loop already owns its cursor. This temporary view never owns
+ * consumption state or escapes the synchronous operation. */
+JINJA_CMETA_ITERATOR_STATE *jinja_iterator_for_value(
+    const JINJA_CMETA_VALUE *value, JINJA_CMETA_ITERATOR_STATE *loop_view) {
+  if (value->kind != JINJA_CMETA_VALUE_LOOP) return value->iterator;
+  *loop_view = (JINJA_CMETA_ITERATOR_STATE){
+      .kind = JINJA_CMETA_ITERATOR_LOOP, .loop = value->loop};
+  return loop_view;
+}
