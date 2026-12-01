@@ -11,6 +11,7 @@
 #include "jinja_cmeta_compare.h"
 #include "jinja_cmeta_iterator.h"
 #include "jinja_cmeta_builtin.h"
+#include "jinja_cmeta_output.h"
 #include "jinja_cmeta_cells.h"
 #include "jinja_cmeta_environment.h"
 #include "jinja_float.h"
@@ -76,8 +77,6 @@ static void jinja_record_render_error(JINJA_CMETA_PROVIDER *provider, JINJA_CMET
   jinja_cmeta_error_name(error, provider->instance->templ->name);
 }
 
-static const char jinja_template_reference_repr[] = "<TemplateReference None>";
-
 static JINJA_CMETA_STATUS jinja_block_value(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_TEMPLATE_INSTANCE *start, vstr name,
     JINJA_CMETA_CONTEXT *context, JINJA_CMETA_VALUE *value);
@@ -85,13 +84,6 @@ static JINJA_CMETA_STATUS jinja_super_value(JINJA_CMETA_PROVIDER *provider,
     const JINJA_CMETA_CLOSURE *block, JINJA_CMETA_VALUE *value);
 static JINJA_CMETA_STATUS jinja_module_export(JINJA_CMETA_TEMPLATE_INSTANCE *instance,
     vstr name, JINJA_CMETA_VALUE *value);
-
-static int jinja_output_suppressed(const JINJA_CMETA_PROVIDER *provider) {
-  for (const JINJA_CMETA_OUTPUT_GUARD *guard = provider->output_guard;
-       guard != NULL; guard = guard->previous)
-    if (guard->suppress && guard->capture_depth == provider->capture_depth) return 1;
-  return 0;
-}
 
 static JINJA_CMETA_STATUS jinja_scope_initialize(JINJA_CMETA_PROVIDER *provider,
     size_t scope, JINJA_CMETA_ACTIVATION *parent);
@@ -1600,12 +1592,6 @@ static JINJA_CMETA_STATUS jinja_loop_bind(JINJA_CMETA_PROVIDER *provider, JINJA_
   return jinja_binding_write(provider, vstr_from_cstr("loop"), &value);
 }
 
-int jinja_string_bytes_fit(const JINJA_CMETA_PROVIDER *provider, size_t size) {
-  return provider->shared.slice_byte_count <= provider->shared.semantics.max_string_bytes &&
-      provider->shared.pending_string_bytes <= provider->shared.semantics.max_string_bytes - provider->shared.slice_byte_count &&
-      size <= provider->shared.semantics.max_string_bytes - provider->shared.slice_byte_count - provider->shared.pending_string_bytes;
-}
-
 JINJA_CMETA_STATUS jinja_value_identify(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_VALUE *value) {
   if (value->identity.serial != 0u || value->identity.source != NULL) return JINJA_CMETA_OK;
   if (value->kind == JINJA_CMETA_VALUE_BORROWED && value->borrowed.object != NULL) {
@@ -1948,7 +1934,7 @@ JINJA_CMETA_STATUS jinja_invoke_host_function(JINJA_CMETA_PROVIDER *provider,
     *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_FLOAT, .floating = result.value.floating};
     break;
   case JINJA_CMETA_CALL_VALUE_STRING: {
-    const size_t offset = provider->shared.slice_byte_count;
+    const size_t offset = provider->shared.output.slice_byte_count;
     if (!vstr_is_valid(result.value.string) || vstr_utf8_invalid_offset(result.value.string) != VSTR_NPOS) {
       jinja_cmeta_memory_drop(arguments);
       return JINJA_CMETA_ERR_METADATA;
@@ -1960,7 +1946,7 @@ JINJA_CMETA_STATUS jinja_invoke_host_function(JINJA_CMETA_PROVIDER *provider,
     *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_STRING,
         .string_safe = result.value.string_safe,
         .string = result.value.string.len == 0u ? vstr_from_cstr("")
-            : vstr_from_buf(provider->shared.slice_bytes + offset, result.value.string.len)};
+            : vstr_from_buf(provider->shared.output.slice_bytes + offset, result.value.string.len)};
     break;
   }
   default:
@@ -2625,476 +2611,6 @@ static void *jinja_provider_value_node(JINJA_CMETA_PROVIDER *provider,
   return node;
 }
 
-static JINJA_CMETA_STATUS jinja_repr_write(JINJA_CMETA_PROVIDER *provider,
-                                           int (*out_fn)(const char *, size_t, void *),
-                                           void *renderer_data, const char *text, size_t size) {
-  if (provider == NULL || out_fn == NULL || (size != 0u && text == NULL))
-    return JINJA_CMETA_ERR_RENDER;
-  if (size != 0u && out_fn(text, size, renderer_data) != 0) {
-    jinja_provider_fail(provider, JINJA_CMETA_ERR_RENDER);
-    return JINJA_CMETA_ERR_RENDER;
-  }
-  return JINJA_CMETA_OK;
-}
-
-static JINJA_CMETA_STATUS jinja_dump_string_repr(JINJA_CMETA_PROVIDER *provider, vstr value,
-                                                 int (*out_fn)(const char *, size_t, void *),
-                                                 void *renderer_data) {
-  char quote = '\'';
-  size_t chunk_start = 0u;
-  size_t i;
-  int has_single = 0;
-  int has_double = 0;
-
-  if (!vstr_is_valid(value)) return JINJA_CMETA_ERR_RENDER;
-  for (i = 0u; i < value.len; ++i) {
-    has_single |= value.data[i] == '\'';
-    has_double |= value.data[i] == '"';
-  }
-  if (has_single && !has_double) quote = '"';
-  if (jinja_repr_write(provider, out_fn, renderer_data, &quote, 1u) != JINJA_CMETA_OK)
-    return JINJA_CMETA_ERR_RENDER;
-
-  for (i = 0u; i < value.len; ++i) {
-    const unsigned char byte = (unsigned char)value.data[i];
-    const char *escape = NULL;
-    size_t escape_size = 0u;
-    char escaped_byte[4];
-
-    if (value.data[i] == quote) {
-      escaped_byte[0] = '\\';
-      escaped_byte[1] = quote;
-      escape = escaped_byte;
-      escape_size = 2u;
-    } else if (value.data[i] == '\\') {
-      escape = "\\\\";
-      escape_size = 2u;
-    } else if (value.data[i] == '\n') {
-      escape = "\\n";
-      escape_size = 2u;
-    } else if (value.data[i] == '\r') {
-      escape = "\\r";
-      escape_size = 2u;
-    } else if (value.data[i] == '\t') {
-      escape = "\\t";
-      escape_size = 2u;
-    } else if (byte < 0x20u || byte == 0x7fu) {
-      static const char hexadecimal[] = "0123456789abcdef";
-      escaped_byte[0] = '\\';
-      escaped_byte[1] = 'x';
-      escaped_byte[2] = hexadecimal[byte >> 4u];
-      escaped_byte[3] = hexadecimal[byte & 0x0fu];
-      escape = escaped_byte;
-      escape_size = sizeof(escaped_byte);
-    }
-    if (escape == NULL) continue;
-    if (i != chunk_start &&
-        jinja_repr_write(provider, out_fn, renderer_data, value.data + chunk_start,
-                         i - chunk_start) != JINJA_CMETA_OK)
-      return JINJA_CMETA_ERR_RENDER;
-    if (jinja_repr_write(provider, out_fn, renderer_data, escape, escape_size) != JINJA_CMETA_OK)
-      return JINJA_CMETA_ERR_RENDER;
-    chunk_start = i + 1u;
-  }
-  if (chunk_start != value.len &&
-      jinja_repr_write(provider, out_fn, renderer_data, value.data + chunk_start,
-                       value.len - chunk_start) != JINJA_CMETA_OK)
-    return JINJA_CMETA_ERR_RENDER;
-  return jinja_repr_write(provider, out_fn, renderer_data, &quote, 1u);
-}
-
-static JINJA_CMETA_STATUS jinja_dump_value_repr_impl(JINJA_CMETA_PROVIDER *provider,
-    const JINJA_CMETA_VALUE *value, size_t depth,
-    int (*out_fn)(const char *, size_t, void *), void *renderer_data);
-
-JINJA_CMETA_STATUS jinja_dump_value_repr(JINJA_CMETA_PROVIDER *provider,
-    const JINJA_CMETA_VALUE *value, size_t depth,
-    int (*out_fn)(const char *, size_t, void *), void *renderer_data) {
-  if (provider == NULL || value == NULL || provider->instance->templ == NULL)
-    return JINJA_CMETA_ERR_RENDER;
-  if (depth >= JINJA_CMETA_MAX_BLOCK_DEPTH) return JINJA_CMETA_ERR_CAPACITY;
-  if (!jinja_value_is_container(value->kind) && value->kind != JINJA_CMETA_VALUE_NAMESPACE)
-    return jinja_dump_value_repr_impl(provider, value, depth, out_fn, renderer_data);
-
-  /* Only ancestors are recursive: sibling aliases and shallow copies retain
-   * their complete repr. Frames borrow live caller values, with O(depth<=64)
-   * identity lookup and no state surviving the synchronous output call. */
-  size_t active_frames = 0u;
-  for (const JINJA_CMETA_REPR_FRAME *ancestor = provider->repr_frame;
-       ancestor != NULL; ancestor = ancestor->parent) {
-    ++active_frames;
-    if (ancestor->value->kind != value->kind) continue;
-    int same = 0;
-    JINJA_CMETA_STATUS status = jinja_same_value(&provider->shared.semantics, ancestor->value, value, &same);
-    if (status != JINJA_CMETA_OK) return status;
-    if (same) {
-      const char *marker = value->kind == JINJA_CMETA_VALUE_LIST ? "[...]"
-          : value->kind == JINJA_CMETA_VALUE_TUPLE ? "(...)"
-          : value->kind == JINJA_CMETA_VALUE_DICT ? "{...}" : "<Namespace {...}>";
-      return jinja_repr_write(provider, out_fn, renderer_data, marker, strlen(marker));
-    }
-  }
-  /* Lazy loop length may reenter repr with local depth zero. Bound the actual
-   * active path before pushing; a recursion marker above needs no new frame. */
-  if (active_frames >= JINJA_CMETA_MAX_BLOCK_DEPTH) return JINJA_CMETA_ERR_CAPACITY;
-  const JINJA_CMETA_REPR_FRAME frame = {provider->repr_frame, value};
-  provider->repr_frame = &frame;
-  JINJA_CMETA_STATUS status = jinja_dump_value_repr_impl(provider, value, depth, out_fn, renderer_data);
-  provider->repr_frame = frame.parent;
-  return status;
-}
-
-static JINJA_CMETA_STATUS jinja_dump_value_repr_impl(JINJA_CMETA_PROVIDER *provider,
-                                                const JINJA_CMETA_VALUE *value, size_t depth,
-                                                int (*out_fn)(const char *, size_t, void *),
-                                                void *renderer_data) {
-  JINJA_CMETA_SCALAR scalar;
-  JINJA_CMETA_STATUS status;
-  enum { JINJA_VALUE_REPR_CAPACITY = 96 };
-  char buffer[JINJA_VALUE_REPR_CAPACITY];
-  size_t size = 0u;
-
-  if (value->kind == JINJA_CMETA_VALUE_TEMPLATE)
-    return jinja_repr_write(provider, out_fn, renderer_data, jinja_template_reference_repr,
-        sizeof(jinja_template_reference_repr) - 1u);
-  if (value->kind == JINJA_CMETA_VALUE_MODULE) {
-    if (value->instance == NULL || value->instance->module_state != JINJA_CMETA_MODULE_READY)
-      return JINJA_CMETA_ERR_METADATA;
-    static const char prefix[] = "<TemplateModule ";
-    status = jinja_repr_write(provider, out_fn, renderer_data, prefix, sizeof(prefix) - 1u);
-    if (status == JINJA_CMETA_OK)
-      status = jinja_dump_string_repr(provider, value->instance->templ->name, out_fn, renderer_data);
-    if (status == JINJA_CMETA_OK)
-      status = jinja_repr_write(provider, out_fn, renderer_data, ">", 1u);
-    return status;
-  }
-  if (value->kind == JINJA_CMETA_VALUE_MISSING) {
-    static const char text[] = "missing";
-    return jinja_repr_write(provider, out_fn, renderer_data, text, sizeof(text) - 1u);
-  }
-  if (value->kind == JINJA_CMETA_VALUE_LOOP) {
-    JINJA_CMETA_VALUE length;
-    status = jinja_loop_attribute(provider, value->loop, vstr_from_cstr("length"), &length);
-    if (status != JINJA_CMETA_OK) return status;
-    int written = snprintf(buffer, sizeof(buffer), "<LoopContext %zu/%lld>",
-        value->loop->loop_current->loop_index + 1u, (long long)length.integer);
-    if (written < 0 || (size_t)written >= sizeof(buffer)) return JINJA_CMETA_ERR_RENDER;
-    return jinja_repr_write(provider, out_fn, renderer_data, buffer, (size_t)written);
-  }
-  if (value->kind == JINJA_CMETA_VALUE_CALLABLE) {
-    if (value->callable.kind == 0) {
-      static const char prefix[] = "<function ";
-      status = jinja_repr_write(provider, out_fn, renderer_data, prefix, sizeof(prefix) - 1u);
-      if (status == JINJA_CMETA_OK)
-        status = jinja_repr_write(provider, out_fn, renderer_data,
-            value->callable.host->name.data, value->callable.host->name.len);
-      if (status == JINJA_CMETA_OK) status = jinja_repr_write(provider, out_fn, renderer_data, ">", 1u);
-      return status;
-    }
-    const char *text;
-    switch (value->callable.kind) {
-    case JINJA_CMETA_EXPRESSION_MACRO: {
-      if (value->callable.closure == NULL || value->callable.closure->instance == NULL ||
-          value->callable.closure->function >= value->callable.closure->instance->templ->function_count)
-        return JINJA_CMETA_ERR_METADATA;
-      const JINJA_CMETA_TEMPLATE *templ = value->callable.closure->instance->templ;
-      const JINJA_CMETA_FUNCTION *function = &templ->functions[value->callable.closure->function];
-      static const char prefix[] = "<Macro ";
-      static const char anonymous[] = "anonymous";
-      status = jinja_repr_write(provider, out_fn, renderer_data, prefix, sizeof(prefix) - 1u);
-      if (status == JINJA_CMETA_OK) {
-        if (function->name_length == 0u)
-          status = jinja_repr_write(provider, out_fn, renderer_data, anonymous, sizeof(anonymous) - 1u);
-        else
-          status = jinja_dump_string_repr(provider,
-              vstr_from_buf(templ->program_strings + function->name_offset, function->name_length),
-              out_fn, renderer_data);
-      }
-      if (status == JINJA_CMETA_OK) status = jinja_repr_write(provider, out_fn, renderer_data, ">", 1u);
-      return status;
-    }
-    case JINJA_CMETA_EXPRESSION_RANGE: text = "<class 'range'>"; break;
-    case JINJA_CMETA_EXPRESSION_DICT_CALL: text = "<class 'dict'>"; break;
-    case JINJA_CMETA_EXPRESSION_NAMESPACE: text = "<class 'jinja2.utils.Namespace'>"; break;
-    case JINJA_CMETA_EXPRESSION_CYCLER: text = "<class 'jinja2.utils.Cycler'>"; break;
-    case JINJA_CMETA_EXPRESSION_JOINER: text = "<class 'jinja2.utils.Joiner'>"; break;
-    /* Bound-method repr embeds a Python object address; no fabricated host identity. */
-    default: return JINJA_CMETA_ERR_RENDER;
-    }
-    return jinja_repr_write(provider, out_fn, renderer_data, text, strlen(text));
-  }
-  if (value->kind == JINJA_CMETA_VALUE_NAMESPACE) {
-    if (value->namespace_dict == NULL) return JINJA_CMETA_ERR_RENDER;
-    static const char prefix[] = "<Namespace ";
-    status = jinja_repr_write(provider, out_fn, renderer_data, prefix, sizeof(prefix) - 1u);
-    if (status == JINJA_CMETA_OK)
-      status = jinja_dump_value_repr(provider, value->namespace_dict, depth + 1u, out_fn, renderer_data);
-    if (status == JINJA_CMETA_OK) status = jinja_repr_write(provider, out_fn, renderer_data, ">", 1u);
-    return status;
-  }
-  if (value->kind == JINJA_CMETA_VALUE_RANGE) {
-    int written;
-    if (value->range.step == 1)
-      written = snprintf(buffer, sizeof(buffer), "range(%lld, %lld)", (long long)value->range.start,
-                         (long long)value->range.stop);
-    else
-      written =
-          snprintf(buffer, sizeof(buffer), "range(%lld, %lld, %lld)", (long long)value->range.start,
-                   (long long)value->range.stop, (long long)value->range.step);
-    if (written < 0 || (size_t)written >= sizeof(buffer)) return JINJA_CMETA_ERR_RENDER;
-    return jinja_repr_write(provider, out_fn, renderer_data, buffer, (size_t)written);
-  }
-  if (value->kind == JINJA_CMETA_VALUE_DICT) {
-    size_t position;
-    size_t written = 0u;
-    status = jinja_repr_write(provider, out_fn, renderer_data, "{", 1u);
-    for (position = 0u; status == JINJA_CMETA_OK && position < value->collection_item_count;
-         ++position) {
-      JINJA_CMETA_VALUE key;
-      JINJA_CMETA_VALUE item;
-      JINJA_CMETA_VALUE ignored;
-      int first;
-      int found = 0;
-
-      status = jinja_dict_entry_is_first(&provider->shared.semantics, value, position, 0u, &first);
-      if (status != JINJA_CMETA_OK || !first) continue;
-      status = jinja_dict_entry_value(&provider->shared.semantics, value, position, 0u, &key, &ignored);
-      if (status == JINJA_CMETA_OK)
-        status = jinja_dict_lookup(&provider->shared.semantics, value, &key, 0u, &item, &found);
-      if (status == JINJA_CMETA_OK && !found) status = JINJA_CMETA_ERR_RENDER;
-      if (status == JINJA_CMETA_OK && written != 0u)
-        status = jinja_repr_write(provider, out_fn, renderer_data, ", ", 2u);
-      if (status == JINJA_CMETA_OK)
-        status = jinja_dump_value_repr(provider, &key, depth + 1u, out_fn, renderer_data);
-      if (status == JINJA_CMETA_OK)
-        status = jinja_repr_write(provider, out_fn, renderer_data, ": ", 2u);
-      if (status == JINJA_CMETA_OK)
-        status = jinja_dump_value_repr(provider, &item, depth + 1u, out_fn, renderer_data);
-      if (status == JINJA_CMETA_OK) ++written;
-    }
-    if (status == JINJA_CMETA_OK)
-      status = jinja_repr_write(provider, out_fn, renderer_data, "}", 1u);
-    return status;
-  }
-  if (jinja_value_is_collection(value->kind)) {
-    const int tuple = value->kind == JINJA_CMETA_VALUE_TUPLE;
-    size_t i;
-    status = jinja_repr_write(provider, out_fn, renderer_data, tuple ? "(" : "[", 1u);
-    for (i = 0u; status == JINJA_CMETA_OK && i < value->collection_item_count; ++i) {
-      JINJA_CMETA_VALUE item;
-      if (i != 0u) status = jinja_repr_write(provider, out_fn, renderer_data, ", ", 2u);
-      if (status == JINJA_CMETA_OK)
-        status = jinja_collection_item_value(&provider->shared.semantics, value, i, depth, &item);
-      if (status == JINJA_CMETA_OK)
-        status = jinja_dump_value_repr(provider, &item, depth + 1u, out_fn, renderer_data);
-    }
-    if (status == JINJA_CMETA_OK && tuple && value->collection_item_count == 1u)
-      status = jinja_repr_write(provider, out_fn, renderer_data, ",", 1u);
-    if (status == JINJA_CMETA_OK)
-      status = jinja_repr_write(provider, out_fn, renderer_data, tuple ? ")" : "]", 1u);
-    return status;
-  }
-  if (value->kind == JINJA_CMETA_VALUE_UNDEFINED)
-    return jinja_repr_write(provider, out_fn, renderer_data, "Undefined", 9u);
-  if (value->kind == JINJA_CMETA_VALUE_NONE)
-    return jinja_repr_write(provider, out_fn, renderer_data, "None", 4u);
-
-  status = jinja_scalar_from_value(provider->shared.semantics.max_string_bytes, value, &scalar);
-  if (status != JINJA_CMETA_OK) return status;
-  switch (scalar.kind) {
-  case JINJA_CMETA_SCALAR_BOOL:
-    return jinja_repr_write(provider, out_fn, renderer_data, scalar.boolean ? "True" : "False",
-                            scalar.boolean ? 4u : 5u);
-  case JINJA_CMETA_SCALAR_SINT: {
-    int written = snprintf(buffer, sizeof(buffer), "%lld", (long long)scalar.sint);
-    if (written < 0 || (size_t)written >= sizeof(buffer)) return JINJA_CMETA_ERR_RENDER;
-    size = (size_t)written;
-    break;
-  }
-  case JINJA_CMETA_SCALAR_UINT: {
-    int written = snprintf(buffer, sizeof(buffer), "%llu", (unsigned long long)scalar.uint);
-    if (written < 0 || (size_t)written >= sizeof(buffer)) return JINJA_CMETA_ERR_RENDER;
-    size = (size_t)written;
-    break;
-  }
-  case JINJA_CMETA_SCALAR_FLOAT:
-    if (!jinja_float_format(scalar.floating, buffer, sizeof(buffer), &size))
-      return JINJA_CMETA_ERR_RENDER;
-    break;
-  case JINJA_CMETA_SCALAR_STRING: {
-    const int markup = jinja_value_is_safe(value);
-    if (markup) {
-      static const char prefix[] = "Markup(";
-      status = jinja_repr_write(provider, out_fn, renderer_data, prefix, sizeof(prefix) - 1u);
-    }
-    if (status == JINJA_CMETA_OK)
-      status = jinja_dump_string_repr(provider, vstr_from_buf((const char *)scalar.data, scalar.size),
-                                      out_fn, renderer_data);
-    if (status == JINJA_CMETA_OK && markup)
-      status = jinja_repr_write(provider, out_fn, renderer_data, ")", 1u);
-    return status;
-  }
-  case JINJA_CMETA_SCALAR_NONE:
-    return jinja_repr_write(provider, out_fn, renderer_data, "None", 4u);
-  case JINJA_CMETA_SCALAR_UNDEFINED:
-    return jinja_repr_write(provider, out_fn, renderer_data, "Undefined", 9u);
-  }
-  return jinja_repr_write(provider, out_fn, renderer_data, buffer, size);
-}
-
-static int jinja_dump(void *opaque_node, int (*out_fn)(const char *, size_t, void *),
-                      void *renderer_data, void *provider_data) {
-  JINJA_CMETA_NODE *node = (JINJA_CMETA_NODE *)opaque_node;
-  JINJA_CMETA_PROVIDER *provider = (JINJA_CMETA_PROVIDER *)provider_data;
-  char buffer[64];
-  int written = 0;
-
-  if (node == NULL || out_fn == NULL || provider->shared.status != JINJA_CMETA_OK) return -1;
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_CYCLER ||
-      node->expression_kind == JINJA_CMETA_EXPRESSION_JOINER) {
-    jinja_provider_fail(provider, JINJA_CMETA_ERR_RENDER);
-    return -1;
-  }
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_SELF) {
-    return out_fn(jinja_template_reference_repr, sizeof(jinja_template_reference_repr) - 1u, renderer_data);
-  }
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_MODULE) {
-    if (node->instance == NULL || node->instance->module_state != JINJA_CMETA_MODULE_READY) {
-      jinja_provider_fail(provider, JINJA_CMETA_ERR_METADATA);
-      return -1;
-    }
-    return out_fn(node->instance->module_body.data, node->instance->module_body.len, renderer_data);
-  }
-  if (node->is_loop_object || node->is_missing) {
-    JINJA_CMETA_VALUE value = jinja_value_from_node(node);
-    JINJA_CMETA_STATUS status = jinja_dump_value_repr(provider, &value, 0u, out_fn, renderer_data);
-    if (status != JINJA_CMETA_OK) jinja_provider_fail(provider, status);
-    return status == JINJA_CMETA_OK ? 0 : -1;
-  }
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_NAMESPACE ||
-      node->expression_kind == JINJA_CMETA_EXPRESSION_CALL) {
-    JINJA_CMETA_VALUE value = jinja_value_from_node(node);
-    JINJA_CMETA_STATUS status = jinja_dump_value_repr(provider, &value, 0u, out_fn, renderer_data);
-    if (status != JINJA_CMETA_OK) jinja_provider_fail(provider, status);
-    return status == JINJA_CMETA_OK ? 0 : -1;
-  }
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_ITEMS) {
-    /* Object repr policy is tracked by issue #26; never silently emit nothing. */
-    jinja_provider_fail(provider, JINJA_CMETA_ERR_RENDER);
-    return -1;
-  }
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_RANGE) {
-    JINJA_CMETA_VALUE value = {.kind = JINJA_CMETA_VALUE_RANGE, .range = node->range};
-    JINJA_CMETA_STATUS status = jinja_dump_value_repr(provider, &value, 0u, out_fn, renderer_data);
-    if (status != JINJA_CMETA_OK) jinja_provider_fail(provider, status);
-    return status == JINJA_CMETA_OK ? 0 : -1;
-  }
-  if (jinja_expression_is_container(node->expression_kind)) {
-    JINJA_CMETA_VALUE value = {
-        .identity = node->value_identity,
-        .kind = node->expression_kind == JINJA_CMETA_EXPRESSION_LIST    ? JINJA_CMETA_VALUE_LIST
-                : node->expression_kind == JINJA_CMETA_EXPRESSION_TUPLE ? JINJA_CMETA_VALUE_TUPLE
-                                                                        : JINJA_CMETA_VALUE_DICT,
-        .collection_values = node->collection_values,
-        .collection_item_count = node->collection_item_count};
-    JINJA_CMETA_STATUS status = jinja_dump_value_repr(provider, &value, 0u, out_fn, renderer_data);
-    if (status != JINJA_CMETA_OK) jinja_provider_fail(provider, status);
-    return status == JINJA_CMETA_OK ? 0 : -1;
-  }
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_BOOL && node->desc->kind == CMETA_DATA_BOOL) {
-    bool value;
-    memcpy(&value, node->object, sizeof(value));
-    return out_fn(value ? "True" : "False", value ? 4u : 5u, renderer_data);
-  }
-  switch (node->desc->kind) {
-  case CMETA_DATA_BOOL: {
-    bool value;
-    memcpy(&value, node->object, sizeof(value));
-    return out_fn(value ? "true" : "false", value ? 4u : 5u, renderer_data);
-  }
-  case CMETA_DATA_SINT: {
-    int64_t value;
-    JINJA_CMETA_STATUS status = jinja_read_signed(jinja_node_view(node), &value);
-    if (status != JINJA_CMETA_OK) {
-      jinja_provider_fail(provider, status);
-      return -1;
-    }
-    written = snprintf(buffer, sizeof(buffer), "%lld", (long long)value);
-    break;
-  }
-  case CMETA_DATA_UINT: {
-    uint64_t value;
-    JINJA_CMETA_STATUS status = jinja_read_unsigned(jinja_node_view(node), &value);
-    if (status != JINJA_CMETA_OK) {
-      jinja_provider_fail(provider, status);
-      return -1;
-    }
-    written = snprintf(buffer, sizeof(buffer), "%llu", (unsigned long long)value);
-    break;
-  }
-  case CMETA_DATA_FLOAT: {
-    double value;
-    size_t size;
-    JINJA_CMETA_STATUS status = jinja_read_float(jinja_node_view(node), &value);
-    if (status != JINJA_CMETA_OK) {
-      jinja_provider_fail(provider, status);
-      return -1;
-    }
-    if (!jinja_float_format(value, buffer, sizeof(buffer), &size)) {
-      jinja_provider_fail(provider, JINJA_CMETA_ERR_RENDER);
-      return -1;
-    }
-    written = (int)size;
-    break;
-  }
-  case CMETA_DATA_STRING:
-  case CMETA_DATA_BYTES: {
-    const unsigned char *data = NULL;
-    size_t size = 0u;
-    cmeta_status status =
-        cmeta_data_buffer_read(node->desc, node->object, provider->shared.semantics.max_string_bytes, &data, &size);
-    if (status != CMETA_OK) {
-      jinja_provider_fail(provider, status == CMETA_CAPACITY_EXCEEDED ? JINJA_CMETA_ERR_CAPACITY
-                                                                      : JINJA_CMETA_ERR_METADATA);
-      return -1;
-    }
-    if (size == 0u) return 0;
-    if (out_fn((const char *)data, size, renderer_data) != 0) {
-      jinja_provider_fail(provider, JINJA_CMETA_ERR_RENDER);
-      return -1;
-    }
-    return 0;
-  }
-  case CMETA_DATA_ENUM: {
-    const cmeta_data_enum_shape *shape = (const cmeta_data_enum_shape *)node->desc->shape;
-    int64_t value;
-    const char *text;
-    if (cmeta_data_enum_read(node->desc, node->object, &value) != CMETA_OK || shape == NULL ||
-        (text = cmeta_enum_to_string(shape->meta, value)) == NULL) {
-      jinja_provider_fail(provider, JINJA_CMETA_ERR_METADATA);
-      return -1;
-    }
-    return out_fn(text, strlen(text), renderer_data);
-  }
-  case CMETA_DATA_STRUCT:
-  case CMETA_DATA_CUSTOM:
-    return 0;
-  default:
-    jinja_provider_fail(provider, JINJA_CMETA_ERR_METADATA);
-    return -1;
-  }
-
-  if (written < 0 || (size_t)written >= sizeof(buffer)) {
-    jinja_provider_fail(provider, JINJA_CMETA_ERR_RENDER);
-    return -1;
-  }
-  if (out_fn(buffer, (size_t)written, renderer_data) != 0) {
-    jinja_provider_fail(provider, JINJA_CMETA_ERR_RENDER);
-    return -1;
-  }
-  return 0;
-}
-
 static int jinja_borrowed_truthy(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_BORROWED_VIEW node) {
   if (node.object == NULL || !cmeta_data_desc_valid(node.desc)) {
     jinja_provider_fail(provider, JINJA_CMETA_ERR_METADATA);
@@ -3296,34 +2812,6 @@ static JINJA_CMETA_NODE *jinja_iteration_child_at(JINJA_CMETA_NODE *node, unsign
   return NULL;
 }
 
-
-static int jinja_output_verbatim(const char *text, size_t size, void *opaque) {
-  JINJA_CMETA_PROVIDER *provider = (JINJA_CMETA_PROVIDER *)opaque;
-  if (jinja_output_suppressed(provider)) return 0;
-  if (provider->shared.status != JINJA_CMETA_OK) return -1;
-  if (provider->capture_depth != 0u) {
-    size_t slot = provider->capture_stack[provider->capture_depth - 1u];
-    JINJA_CMETA_STATUS append_status;
-    if (provider->shared.capture_bytes > provider->shared.semantics.max_string_bytes ||
-        size > provider->shared.semantics.max_string_bytes - provider->shared.capture_bytes ||
-        !jinja_cmeta_string_append_fits(jinja_cmeta_text_length(&provider->shared.capture_buffers[slot]), size, SIZE_MAX)) {
-      jinja_provider_fail(provider, JINJA_CMETA_ERR_CAPACITY);
-      return -1;
-    }
-    append_status = jinja_cmeta_text_append(&provider->shared.capture_buffers[slot], text, size);
-    if (append_status != JINJA_CMETA_OK) {
-      jinja_provider_fail(provider, append_status);
-      return -1;
-    }
-    provider->shared.capture_bytes += size;
-    return 0;
-  }
-  return provider->shared.renderer->write(text, size, provider->shared.renderer_data);
-}
-
-static int jinja_output_escaped(const char *text, size_t size, void *opaque) {
-  return jinja_html_write(text, size, jinja_output_verbatim, opaque);
-}
 
 typedef struct JINJA_LOOP_FRAME {
   JINJA_CMETA_ACTIVATION *activation;
@@ -3657,18 +3145,18 @@ static JINJA_CMETA_STATUS jinja_with_begin(JINJA_CMETA_PROVIDER *provider,
 static JINJA_CMETA_STATUS jinja_capture_begin(JINJA_CMETA_PROVIDER *provider) {
   JINJA_CMETA_STATUS status;
   JINJA_CMETA_TEXT bytes = {0};
-  if (provider->shared.capture_count == provider->shared.semantics.node_capacity ||
+  if (provider->shared.output.capture_count == provider->shared.semantics.node_capacity ||
       provider->capture_depth == JINJA_CMETA_MAX_BLOCK_DEPTH) return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_scope_enter(provider);
   if (status != JINJA_CMETA_OK) return status;
-  if (provider->shared.capture_buffers == NULL) {
-    provider->shared.capture_buffers = (JINJA_CMETA_TEXT *)jinja_provider_zero(provider, provider->shared.semantics.node_capacity, sizeof(*provider->shared.capture_buffers));
-    if (provider->shared.capture_buffers == NULL) return provider->shared.status;
+  if (provider->shared.output.capture_buffers == NULL) {
+    provider->shared.output.capture_buffers = (JINJA_CMETA_TEXT *)jinja_provider_zero(provider, provider->shared.semantics.node_capacity, sizeof(*provider->shared.output.capture_buffers));
+    if (provider->shared.output.capture_buffers == NULL) return provider->shared.status;
   }
   status = jinja_cmeta_text_init(&bytes, provider->shared.memory);
   if (status != JINJA_CMETA_OK) return status;
-  provider->shared.capture_buffers[provider->shared.capture_count] = bytes;
-  provider->capture_stack[provider->capture_depth++] = provider->shared.capture_count++;
+  provider->shared.output.capture_buffers[provider->shared.output.capture_count] = bytes;
+  provider->capture_stack[provider->capture_depth++] = provider->shared.output.capture_count++;
   return JINJA_CMETA_OK;
 }
 
@@ -3676,7 +3164,7 @@ static JINJA_CMETA_STATUS jinja_capture_evaluate(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_NODE *context, const JINJA_CMETA_INSTRUCTION *header, JINJA_CMETA_VALUE *result) {
   JINJA_CMETA_STATUS status;
   if (provider->capture_depth == 0u) return JINJA_CMETA_ERR_RENDER;
-  JINJA_CMETA_TEXT bytes = provider->shared.capture_buffers[provider->capture_stack[provider->capture_depth - 1u]];
+  JINJA_CMETA_TEXT bytes = provider->shared.output.capture_buffers[provider->capture_stack[provider->capture_depth - 1u]];
   /* The buffer is now sealed. Filters run before leaving this local scope,
    * while the resulting immutable view survives until render cleanup. */
   provider->capture_value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_STRING,
@@ -4082,7 +3570,7 @@ static JINJA_CMETA_STATUS jinja_execute_translation(JINJA_CMETA_PROVIDER *provid
     status = JINJA_CMETA_ERR_METADATA;
     goto cleanup;
   }
-  const size_t offset = provider->shared.slice_byte_count;
+  const size_t offset = provider->shared.output.slice_byte_count;
   if (jinja_concat_write(result.value.string.data, result.value.string.len, provider) != 0) {
     status = provider->shared.status;
     goto cleanup;
@@ -4090,7 +3578,7 @@ static JINJA_CMETA_STATUS jinja_execute_translation(JINJA_CMETA_PROVIDER *provid
   value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_STRING,
       .string_safe = result.value.string_safe,
       .string = result.value.string.len == 0u ? vstr_from_cstr("")
-          : vstr_from_buf(provider->shared.slice_bytes + offset, result.value.string.len)};
+          : vstr_from_buf(provider->shared.output.slice_bytes + offset, result.value.string.len)};
   node = jinja_provider_value_node(provider, &value, context);
   if (node == NULL) { status = provider->shared.status; goto cleanup; }
   status = jinja_dump(node, provider->autoescape && !jinja_value_is_safe(&value)
@@ -4177,7 +3665,7 @@ static JINJA_CMETA_STATUS jinja_execute_reference(JINJA_CMETA_PROVIDER *provider
     status = jinja_capture_begin(provider);
     if (status == JINJA_CMETA_OK) status = jinja_execute_instance(provider, instance);
     if (status == JINJA_CMETA_OK) {
-      JINJA_CMETA_TEXT bytes = provider->shared.capture_buffers[provider->capture_stack[captures]];
+      JINJA_CMETA_TEXT bytes = provider->shared.output.capture_buffers[provider->capture_stack[captures]];
       instance->module_body = vstr_from_buf(jinja_cmeta_text_data(&bytes), jinja_cmeta_text_length(&bytes));
       instance->module_value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_MODULE, .instance = instance};
       status = jinja_value_identify(provider, &instance->module_value);
@@ -4749,7 +4237,7 @@ static JINJA_CMETA_STATUS jinja_invoke_function(JINJA_CMETA_PROVIDER *provider,
   status = jinja_execute_range(provider, &provider->shared.nodes[0], function->body_begin, function->body_end,
       provider->shared.max_render_depth, provider->shared.error_offset, NULL);
   if (status == JINJA_CMETA_OK && value != NULL) {
-    JINJA_CMETA_TEXT bytes = provider->shared.capture_buffers[provider->capture_stack[captures]];
+    JINJA_CMETA_TEXT bytes = provider->shared.output.capture_buffers[provider->capture_stack[captures]];
     *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_STRING,
         .string = vstr_from_buf(jinja_cmeta_text_data(&bytes), jinja_cmeta_text_length(&bytes)), .string_safe = escaping};
   }
@@ -4811,7 +4299,7 @@ static JINJA_CMETA_STATUS jinja_invoke_loop(JINJA_CMETA_PROVIDER *provider,
       provider->instance->templ->instructions[state->opener].end, provider->shared.max_render_depth,
       provider->shared.error_offset, &input);
   if (status == JINJA_CMETA_OK) {
-    JINJA_CMETA_TEXT bytes = provider->shared.capture_buffers[provider->capture_stack[captures]];
+    JINJA_CMETA_TEXT bytes = provider->shared.output.capture_buffers[provider->capture_stack[captures]];
     *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_STRING,
         .string = vstr_from_buf(jinja_cmeta_text_data(&bytes), jinja_cmeta_text_length(&bytes)), .string_safe = state->autoescape};
   }
@@ -4850,17 +4338,6 @@ static JINJA_CMETA_STATUS jinja_evaluate_recursive_loop(JINJA_CMETA_PROVIDER *pr
   return jinja_invoke_loop(provider, loop->loop_sequence, &call, value);
 }
 
-static JINJA_CMETA_RENDER_OPTIONS jinja_render_options(const JINJA_CMETA_RENDER_OPTIONS *options) {
-  JINJA_CMETA_RENDER_OPTIONS result = JINJA_CMETA_RENDER_OPTIONS_INIT;
-  if (options != NULL) result = *options;
-  if (result.max_nodes == 0u) result.max_nodes = JINJA_CMETA_DEFAULT_MAX_NODES;
-  if (result.max_string_bytes == 0u) result.max_string_bytes = JINJA_CMETA_DEFAULT_MAX_STRING_BYTES;
-  if (result.max_render_depth == 0u) result.max_render_depth = JINJA_CMETA_MAX_BLOCK_DEPTH;
-  if (result.max_value_visits == 0u) result.max_value_visits = JINJA_CMETA_DEFAULT_MAX_VALUE_VISITS;
-  if (result.max_value_depth == 0u) result.max_value_depth = JINJA_CMETA_MAX_VALUE_DEPTH;
-  return result;
-}
-
 /* The scope owns every render allocation; all borrowed values die before the
  * retained templates. This also covers workspace allocation failures. */
 static cmeta_status jinja_provider_init(void *storage) {
@@ -4872,7 +4349,6 @@ static void jinja_provider_destroy(void *storage) {
   JINJA_CMETA_PROVIDER *provider = (JINJA_CMETA_PROVIDER *)storage;
   if (provider->shared.field_name.bytes != NULL)
     jinja_cmeta_text_destroy(&provider->shared.field_name);
-  for (size_t i = 0u; i < provider->shared.capture_count; ++i) jinja_cmeta_text_destroy(&provider->shared.capture_buffers[i]);
   while (provider->shared.closures != NULL) {
     JINJA_CMETA_CLOSURE *closure = provider->shared.closures;
     provider->shared.closures = closure->next;
@@ -4890,8 +4366,7 @@ static void jinja_provider_destroy(void *storage) {
     jinja_cmeta_memory_drop(context);
   }
   jinja_iterator_owner_destroy(&provider->shared.iterator_owner);
-  jinja_cmeta_memory_drop(provider->shared.capture_buffers);
-  jinja_cmeta_memory_drop(provider->shared.slice_bytes);
+  jinja_output_owner_destroy(&provider->shared.output);
   while (provider->shared.loop_states != NULL) {
     JINJA_CMETA_LOOP_STATE *filter = provider->shared.loop_states;
     provider->shared.loop_states = filter->next;
@@ -4971,7 +4446,7 @@ static JINJA_CMETA_STATUS jinja_render_owned(JINJA_CMETA_PROVIDER *provider,
   }
   if (resolved.max_nodes > SIZE_MAX / sizeof(*provider->shared.nodes) ||
       resolved.max_nodes > SIZE_MAX / sizeof(*provider->shared.bindings) ||
-      resolved.max_nodes > SIZE_MAX / sizeof(*provider->shared.capture_buffers) ||
+      resolved.max_nodes > SIZE_MAX / sizeof(*provider->shared.output.capture_buffers) ||
       resolved.max_nodes > SIZE_MAX / sizeof(*provider->shared.changed_values) ||
 
       max_values > SIZE_MAX / sizeof(JINJA_CMETA_VALUE)) {
@@ -5007,8 +4482,8 @@ static JINJA_CMETA_STATUS jinja_render_owned(JINJA_CMETA_PROVIDER *provider,
   provider->shared.semantics.max_value_depth = resolved.max_value_depth;
   provider->shared.error_offset = &error_offset;
   provider->shared.status = JINJA_CMETA_OK;
-  provider->shared.renderer = renderer;
-  provider->shared.renderer_data = renderer_data;
+  provider->shared.output.renderer = renderer;
+  provider->shared.output.renderer_data = renderer_data;
   (void)jinja_provider_node(provider, root, root_desc, NULL);
 
   if (provider->shared.status == JINJA_CMETA_OK) {
@@ -5062,72 +4537,4 @@ JINJA_CMETA_STATUS jinja_cmeta_render_ex(const JINJA_CMETA_TEMPLATE *templ,
     const JINJA_CMETA_RENDER_OPTIONS *options, const JINJA_CMETA_RUNTIME_CONFIG *config,
     const JINJA_CMETA_RENDERER *renderer, void *renderer_data, JINJA_CMETA_ERROR *error) {
   return jinja_cmeta_render_internal(templ, root_desc, root, options, renderer, renderer_data, config, NULL, error);
-}
-
-typedef struct JINJA_STRING_OUTPUT {
-  JINJA_CMETA_TEXT bytes;
-  size_t limit;
-  JINJA_CMETA_STATUS status;
-} JINJA_STRING_OUTPUT;
-
-static int jinja_string_output_write(const char *text, size_t size, void *opaque) {
-  JINJA_STRING_OUTPUT *output = (JINJA_STRING_OUTPUT *)opaque;
-  const size_t used = jinja_cmeta_text_length(&output->bytes);
-  if (output->status != JINJA_CMETA_OK) return -1;
-  if (!jinja_cmeta_string_append_fits(used, size, output->limit)) {
-    output->status = JINJA_CMETA_ERR_CAPACITY;
-    return -1;
-  }
-  output->status = jinja_cmeta_text_append(&output->bytes, text, size);
-  return output->status == JINJA_CMETA_OK ? 0 : -1;
-}
-
-JINJA_CMETA_STATUS jinja_cmeta_render_string(const JINJA_CMETA_TEMPLATE *templ,
-    const cmeta_data_desc *root_desc, const void *root, const JINJA_CMETA_RENDER_OPTIONS *options,
-    char **out_text, JINJA_CMETA_ERROR *error) {
-  return jinja_cmeta_render_string_ex(templ, root_desc, root, options, NULL, out_text, error);
-}
-
-JINJA_CMETA_STATUS jinja_cmeta_render_string_ex(const JINJA_CMETA_TEMPLATE *templ,
-    const cmeta_data_desc *root_desc, const void *root, const JINJA_CMETA_RENDER_OPTIONS *options,
-    const JINJA_CMETA_RUNTIME_CONFIG *config, char **out_text, JINJA_CMETA_ERROR *error) {
-  const JINJA_CMETA_RENDERER renderer = {jinja_string_output_write};
-  JINJA_STRING_OUTPUT output = {0};
-  JINJA_CMETA_MEMORY memory = {.limit = SIZE_MAX};
-  JINJA_CMETA_STATUS status;
-
-  jinja_cmeta_error_clear(error);
-  if (templ != NULL) jinja_cmeta_error_name(error, templ->name);
-  if (out_text == NULL) {
-    jinja_cmeta_error_set(error, JINJA_CMETA_ERR_INVALID_ARGUMENT, 0u, "out_text must not be NULL");
-    return JINJA_CMETA_ERR_INVALID_ARGUMENT;
-  }
-  *out_text = NULL;
-  output.limit = jinja_render_options(options).max_string_bytes;
-  status = jinja_cmeta_text_init(&output.bytes, &memory);
-  if (status != JINJA_CMETA_OK) {
-    jinja_cmeta_error_set(error, status, 0u, "unable to initialize the string renderer");
-    return status;
-  }
-  status = jinja_cmeta_render_internal(templ, root_desc, root, options, &renderer, &output, config, &memory, error);
-  if (output.status != JINJA_CMETA_OK) {
-    status = output.status;
-    jinja_cmeta_error_set(error, status, error == NULL ? 0u : error->offset,
-        "unable to retain rendered output within byte budget");
-  }
-  if (status == JINJA_CMETA_OK) {
-    const size_t bytes = jinja_cmeta_text_length(&output.bytes) + 1u;
-    void *copy = NULL;
-    status = jinja_cmeta_memory_status(jinja_cmeta_memory_allocate(&memory, bytes, &copy));
-    if (status == JINJA_CMETA_OK) {
-      memcpy(copy, jinja_cmeta_text_data(&output.bytes), bytes);
-      /* The copy and retained output overlap in the ledger until transfer. */
-      jinja_cmeta_memory_disown(&memory, bytes);
-      *out_text = (char *)copy;
-    } else {
-      jinja_cmeta_error_set(error, status, 0u, "unable to copy the rendered output");
-    }
-  }
-  jinja_cmeta_text_destroy(&output.bytes);
-  return status;
 }
