@@ -133,8 +133,10 @@ DATA_BIND_API DataBindStatus data_bind_message_plan_acquire_generated(
  * surface. Field VALUE access is resolved through cmeta_object_field_read/assign;
  * field offsets are descriptive only and may be CMETA_FIELD_DYNAMIC_OFFSET.
  *
- * The plan borrows object_data and copies logical DataBind/validation metadata.
- * It performs no schema lookup after compilation.
+ * The plan borrows immutable object_data and copies logical
+ * DataBind/validation metadata. Native temporary field plans and logical
+ * root depth/node requirements are admitted once. It performs no schema
+ * lookup after compilation.
  */
 DATA_BIND_API DataBindStatus data_bind_message_plan_compile_object(
     DataBind *codec,
@@ -276,8 +278,14 @@ DATA_BIND_API DataBindStatus data_bind_message_plan_encode_native(
  *
  * The caller owns object lifetime and must discard/destroy the staging object
  * on failure. This API never claims bytewise rollback for arbitrary dynamic
- * runtimes. Each VALUE is decoded into bounded temporary native storage,
- * validated, then published through cmeta_object_field_assign().
+ * runtimes. Each VALUE is decoded through its compiled native plan into
+ * bounded temporary native storage, validated, then published through
+ * cmeta_object_field_assign(). The temporary is always released by DataBind.
+ * Depth/item descriptor admission includes the logical root; decoded item
+ * and owned-byte budgets are cumulative over the root and all decoded VALUE
+ * fields/defaults, as in native MessagePlan. ABSENT/NULL state-only fields
+ * do not consume additional native decode usage. No runtime descriptor
+ * traversal scratch is required.
  */
 DATA_BIND_API DataBindStatus data_bind_message_plan_decode_object(
     const DataBindMessagePlan *plan,
