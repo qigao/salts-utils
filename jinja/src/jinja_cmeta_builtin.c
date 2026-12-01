@@ -1,5 +1,6 @@
 #include "jinja_cmeta_builtin.h"
 #include "jinja_cmeta_output.h"
+#include "jinja_cmeta_expression.h"
 #include "jinja_cmeta_iterator.h"
 #include "jinja_cmeta_borrow.h"
 #include "jinja_cmeta_scalar.h"
