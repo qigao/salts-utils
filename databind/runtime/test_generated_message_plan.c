@@ -356,7 +356,7 @@ spec("Generated codec-owned MessagePlan preparation") {
     free(artifacts);
   }
 
-  it("reuses admitted fields with only root traversal workspace and exact runtime budgets") {
+  it("reuses admitted root and fields with only field staging and exact runtime budgets") {
     static const unsigned char field_name[] = "text";
     static const unsigned char payload[] = "cat";
     const NativeReaderProbeStep steps[] = {
@@ -368,7 +368,7 @@ spec("Generated codec-owned MessagePlan preparation") {
         native_reader_probe_token(CSERDE_MAP_END)};
     union {
       DataBindNativeTestAlignment alignment;
-      unsigned char bytes[PREPARED_TEST_MAX_DEPTH * sizeof(const cmeta_data_desc *)];
+      unsigned char bytes[sizeof(tstr) + _Alignof(tstr)];
     } workspace;
     DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
     DataBindMessagePlanDiagnostic diagnostic = DATA_BIND_MESSAGE_PLAN_DIAGNOSTIC_INIT;
@@ -380,26 +380,31 @@ spec("Generated codec-owned MessagePlan preparation") {
     options.workspace = workspace.bytes;
     options.workspace_bytes = sizeof(workspace.bytes);
     options.max_depth = PREPARED_TEST_MAX_DEPTH;
-    /* Root lifecycle needs this traversal capacity; a second raw field
-     * admission could not fit alongside the bitmap and field staging. */
+    /* An aligned base needs one bitmap byte, alignment padding and one
+     * tstr staging slot. Neither raw root nor raw field traversal can fit. */
     TailOnly_init(&value);
-    for (size_t i = 0u; i < 4u; ++i) {
+    for (size_t i = 0u; i < 7u; ++i) {
       NativeReaderProbe probe;
       cserde_reader reader = {0};
       DataBindStatus status;
+      options.max_depth = i == 3u ? 1u : PREPARED_TEST_MAX_DEPTH;
       options.max_items = i == 2u ? 1u : 2u;
       options.max_owned_bytes = i == 1u ? 2u : 3u;
+      options.workspace = i == 4u ? (void *)&value :
+                          i == 5u ? (void *)&reader : (void *)workspace.bytes;
+      options.workspace_bytes = i == 4u ? sizeof(value) :
+                                i == 5u ? sizeof(reader) : sizeof(workspace.bytes);
       check_equal(native_reader_probe_open(
           &probe, steps, sizeof(steps) / sizeof(steps[0]), &reader), CSERDE_OK);
       status = data_bind_message_plan_decode_native(
           plan, &options, &reader, &value, sizeof(value), &diagnostic);
-      if (i == 0u || i == 3u) {
+      if (i == 0u || i == 6u) {
         check_equal(status, DATA_BIND_OK);
         if (status == DATA_BIND_OK) check_equal(value.text, "cat");
       } else {
-        check_equal(status, DATA_BIND_ERR_LIMIT);
+        check_equal(status, i >= 4u ? DATA_BIND_ERR_INVALID_ARG : DATA_BIND_ERR_LIMIT);
         check_null(value.text);
-        if (i == 2u) check_equal(probe.calls, 0u);
+        if (i >= 2u) check_equal(probe.calls, 0u);
       }
       TailOnly_clear(&value);
     }
