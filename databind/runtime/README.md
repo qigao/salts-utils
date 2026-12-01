@@ -94,7 +94,7 @@ CFlow 适配代码的体积代价，不宣称性能收益。Parser/Query 实现�
 迁移时将旧 `DataBindCore`、`DataBind*Adapter`、`DataBindCMeta`、`DataBindCFlow` 链接项
 替换为 `Salts::DataBind`，重新构建调用方，并使用干净的 SDK 安装目录；旧静态库和适配
 DLL 不再安装，也不提供兼容目标。已编译的旧程序不能直接换用新包。函数签名、C 数据
-布局、数据格式、对象所有权、状态提交及失败清理语义保持不变；C ABI 版本仍为 10。
+布局、数据格式、对象所有权、状态提交及失败清理语义保持不变；该历史合并阶段的 C ABI 为 10。
 回滚应恢复旧版 SDK 与对应调用方产物，不能混用两版库。验证范围包括 provider、native
 生命周期、格式输出、CMeta/CFlow、C/C++ 消费与既有 package-config 测试。
 
@@ -305,7 +305,7 @@ wire layout、外部名称、presence、defaults、validation 与 fingerprint �
 - 大批量输入：使用 `DataBindStreamConfig` + `data_bind_stream_create()`。
 - schema 工具：使用 reflection API；普通业务代码不依赖 reflection 数据结构。
 
-这里的所有权不可混用：`DataBindObject` / `DataBindValue` / `DataBindRecord` 的 owning
+这里的所有权不可混用：`DataBindObject` / `DataBindValue` 的 owning
 dynamic object 由 DataBind 创建，并用对应 DataBind release API 释放；existing/generated
 typed struct 的 storage 始终由调用方拥有。原生 staging 必须为空且不含存活资源；
 解码成功并关闭 reader 后才能发布，失败时保留原对象。释放由同一 CMeta 生命周期负责；
@@ -318,9 +318,12 @@ builtin 元素必须与 IDL 描述具有相同 CMeta 语义身份，包括整数
 overlay 位不属于 CMeta 值图；调用方发布带状态位的 staging 时也须转移这些位。
 string/bytes 元素所需的独立 owned-buffer 契约尚未纳入 list 准入。
 
-字符串格式参数、格式专用 stream 构造器、`DataBindRecord` facade 和 `as_*`
-便捷读取函数作为源码兼容入口保留。新代码使用 `DataBindFormat`、配置式 stream 和
-带状态的 getter，以获得可区分的错误语义。
+D1a：`DataBindRecord` 的 record-root 构造约束、严格 JSON 选项和 typed getter 暂时保留；
+它不拥有独立的释放、类型名或序列化 API。统一使用 `data_bind_object_free()`、
+`data_bind_object_type_name()` 和 `data_bind_object_serialize_*()`；不提供旧符号转发。
+删除八个重复导出使 C ABI 由 10 更新至 11。调用方必须迁移并重新编译，不能混用旧二进制。
+本次不修改 schema、wire、fingerprint、字段访问或根类型约束。后续构造与类型名收敛由 #762 跟踪。
+字符串格式参数、格式专用 stream 构造器和 `as_*` 便捷读取函数暂未在 D1a 改动。
 
 ### 路径查询与 `Salts::QueryVM`
 
@@ -732,7 +735,7 @@ if (data_bind_abi_version() != DATA_BIND_ABI_VERSION) {
 }
 ```
 
-DataBind 3.0 的 C ABI 版本为 10。历史 typed runtime 和动态 kind 到 CMeta kind
+DataBind 当前 C ABI 版本为 11。历史 typed runtime 和动态 kind 到 CMeta kind
 的迁移接口已删除，旧调用方必须迁移到 canonical native/schema API 后重新编译。
 Binary 计划要求 ABI 2 和完整的当前记录；旧 provider 必须重新生成，不提供 adapter。
 详细所有权与生成库边界见
