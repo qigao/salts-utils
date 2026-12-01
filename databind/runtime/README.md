@@ -323,9 +323,15 @@ D1b：动态对象只有 `DataBindObject` owner；使用 `data_bind_object_from(
 未知字段拒绝、CSV 行号。NULL 使用 schema 已准入的任意根和默认转换；不合法的格式/选项组合
 立即失败，未发布结果为 NULL。普通和严格 JSON 共用动态 CMeta identity graph 发布路径。
 typed getter 与借用 view 仍保留；统一使用 object release、type name 与 serializer。
-D1b 删除旧构造入口及 Record alias，不提供转发；D1c 删除十二个格式专用 stream 构造入口，C ABI 更新至 13。调用方需直接迁移并重新编译，
+D1b 删除旧构造入口及 Record alias，不提供转发；D1c 删除十二个格式专用 stream 构造入口。D1d.1 更新 C ABI 至 14。调用方需直接迁移并重新编译，
 不能混用旧二进制。schema、wire、fingerprint、根类型约束及字段访问语义不变。
 stream 创建统一使用 `DataBindStreamConfig` + `data_bind_stream_create()`，显式选择格式与 ROOT/ALL/PATH_FIRST/PATH_ALL；保留已有合法组合、增量/缓冲执行与 callback/容量语义。字符串格式参数和 `as_*` 便捷读取函数暂未在此阶段改动。
+
+D1d.1：文本序列化统一为 `data_bind_object_serialize_text()`，缓冲回调输出统一为
+`data_bind_object_write_text()`，由 DataBindFormat 显式选择 JSON/YAML/XML/CSV。
+沿用原有 schema 名称映射、格式约束、分配/释放契约；回调仅在完整序列化成功后调用一次。
+不提供旧格式专用导出。Binary 的 byte buffer 和 bounded buffer 契约暂不改动；
+不允许文本接口隐式选择 Binary 或其他格式。
 
 ### 路径查询与 `Salts::QueryVM`
 
@@ -614,7 +620,7 @@ size_t output_len = 0;
 if (data_bind_create("order.schema", &codec, &error) != DATA_BIND_OK) return 1;
 if (data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, input, input_len,
                              NULL, &order, &error) != DATA_BIND_OK) return 1;
-if (data_bind_object_serialize_json(codec, order, &output,
+if (data_bind_object_serialize_text(codec, order, DATA_BIND_FORMAT_JSON, &output,
                                     &output_len, &error) != DATA_BIND_OK) return 1;
 
 data_bind_serialized_free(output);
@@ -737,7 +743,7 @@ if (data_bind_abi_version() != DATA_BIND_ABI_VERSION) {
 }
 ```
 
-DataBind 当前 C ABI 版本为 13。历史 typed runtime 和动态 kind 到 CMeta kind
+DataBind 当前 C ABI 版本为 14。历史 typed runtime 和动态 kind 到 CMeta kind
 的迁移接口已删除，旧调用方必须迁移到 canonical native/schema API 后重新编译。
 Binary 计划要求 ABI 2 和完整的当前记录；旧 provider 必须重新生成，不提供 adapter。
 详细所有权与生成库边界见

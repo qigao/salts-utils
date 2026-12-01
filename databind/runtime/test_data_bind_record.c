@@ -33,7 +33,7 @@ spec("data_bind record API") {
       return;
     }
 
-    check_equal(data_bind_object_serialize_xml(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_XML, &text, &text_len, &error),
                 DATA_BIND_OK);
     check_contains(text, "<values>3</values><values>1</values><values>3</values>");
     check_contains(text, "<tags>z</tags><tags>a</tags>");
@@ -41,7 +41,7 @@ spec("data_bind record API") {
     data_bind_serialized_free(text);
     text = NULL;
 
-    check_equal(data_bind_object_serialize_csv(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_CSV, &text, &text_len, &error),
                 DATA_BIND_OK);
     check_equal(text,
                 "values[0],values[1],values[2],tags[0],tags[1],attrs.z,attrs.a\r\n"
@@ -49,7 +49,7 @@ spec("data_bind record API") {
     data_bind_serialized_free(text);
     text = NULL;
 
-    check_equal(data_bind_object_serialize_yaml(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_YAML, &text, &text_len, &error),
                 DATA_BIND_OK);
     if (text != NULL) {
       check_equal(data_bind_object_from(codec, "Collections", DATA_BIND_FORMAT_YAML, text, text_len,
@@ -58,13 +58,13 @@ spec("data_bind record API") {
     data_bind_serialized_free(text);
     text = NULL;
     check_not_null(decoded);
-    check_equal(data_bind_object_serialize_json(codec, decoded, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, decoded, DATA_BIND_FORMAT_JSON, &text, &text_len, &error),
                 DATA_BIND_OK);
     check_equal(text, expected);
     data_bind_serialized_free(text);
     text = NULL;
 
-    check_equal(data_bind_object_serialize_json(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_JSON, &text, &text_len, &error),
                 DATA_BIND_OK);
     check_equal(text, expected);
     data_bind_serialized_free(text);
@@ -113,22 +113,22 @@ spec("data_bind record API") {
     check_equal(data_bind_record_field_get_u32(&id_field, &id, &error), DATA_BIND_OK);
     check_equal(id, 7);
 
-    check_equal(data_bind_object_serialize_json(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_JSON, &text, &text_len, &error),
                  DATA_BIND_OK);
     check_contains(text, "\"id\":7");
     data_bind_serialized_free(text);
     text = NULL;
-    check_equal(data_bind_object_serialize_yaml(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_YAML, &text, &text_len, &error),
                  DATA_BIND_OK);
     check_contains(text, "\"id\": 7");
     data_bind_serialized_free(text);
     text = NULL;
-    check_equal(data_bind_object_serialize_xml(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_XML, &text, &text_len, &error),
                  DATA_BIND_OK);
     check_contains(text, "<id>7</id>");
     data_bind_serialized_free(text);
     text = NULL;
-    check_equal(data_bind_object_serialize_csv(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_CSV, &text, &text_len, &error),
                  DATA_BIND_OK);
     check_contains(text, "id,symbol");
     check_contains(text, "7,JSON");
@@ -298,7 +298,7 @@ spec("data_bind record API") {
     check_equal(data_bind_record_view_find_field(&fill, "price", &field, &error), DATA_BIND_OK);
     check_equal(data_bind_record_field_get_i32(&field, &i32, &error), DATA_BIND_OK);
     check_equal(i32, 101);
-    check_equal(data_bind_object_serialize_json(codec, decoded, &roundtrip_json,
+    check_equal(data_bind_object_serialize_text(codec, decoded, DATA_BIND_FORMAT_JSON, &roundtrip_json,
                                                  &roundtrip_json_len, &error),
                  DATA_BIND_OK);
     check_contains(roundtrip_json, "\"header\":{\"seq\":3}");

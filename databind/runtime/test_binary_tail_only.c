@@ -78,10 +78,10 @@ static int binary_array_check_generic(
       check_equal_warn(wire, expected, size);
     }
     if (object != NULL) {
-      DataBindStatus source_status = data_bind_object_serialize_json(
-          codec, object, &source_json, &source_json_size, &error);
-      DataBindStatus decoded_status = data_bind_object_serialize_json(
-          codec, decoded, &decoded_json, &decoded_json_size, &error);
+      DataBindStatus source_status = data_bind_object_serialize_text(
+          codec, object, DATA_BIND_FORMAT_JSON, &source_json, &source_json_size, &error);
+      DataBindStatus decoded_status = data_bind_object_serialize_text(
+          codec, decoded, DATA_BIND_FORMAT_JSON, &decoded_json, &decoded_json_size, &error);
       check_equal_warn(source_status, DATA_BIND_OK);
       check_equal_warn(decoded_status, DATA_BIND_OK);
       matches &= source_status == DATA_BIND_OK && decoded_status == DATA_BIND_OK &&
