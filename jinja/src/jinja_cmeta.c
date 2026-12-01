@@ -634,6 +634,16 @@ static int jinja_arithmetic_kind(JINJA_EXPRESSION_ARITHMETIC_KIND source,
   return 0;
 }
 
+JINJA_CMETA_EXPRESSION_KIND jinja_builtin_global_kind(vstr name) {
+  if (!vstr_is_valid(name)) return 0;
+  if (jinja_view_equal(name, "range")) return JINJA_CMETA_EXPRESSION_RANGE;
+  if (jinja_view_equal(name, "dict")) return JINJA_CMETA_EXPRESSION_DICT_CALL;
+  if (jinja_view_equal(name, "namespace")) return JINJA_CMETA_EXPRESSION_NAMESPACE;
+  if (jinja_view_equal(name, "cycler")) return JINJA_CMETA_EXPRESSION_CYCLER;
+  if (jinja_view_equal(name, "joiner")) return JINJA_CMETA_EXPRESSION_JOINER;
+  return 0;
+}
+
 int jinja_builtin_filter_kind(vstr filter, JINJA_CMETA_EXPRESSION_KIND *kind) {
   if (kind == NULL || !vstr_is_valid(filter)) return 0;
   if (jinja_view_equal(filter, "length") || jinja_view_equal(filter, "count"))
