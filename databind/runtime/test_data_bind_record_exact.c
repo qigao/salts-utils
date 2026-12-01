@@ -33,7 +33,7 @@ spec("DataBind exact JSON record binding") {
                     sizeof(number_as_string) - 1u, &record, &error),
                 DATA_BIND_OK);
     check_not_null(record);
-    data_bind_record_free(record);
+    data_bind_object_free(record);
     record = NULL;
 
     check_equal(data_bind_record_from_json_ex(
@@ -41,7 +41,7 @@ spec("DataBind exact JSON record binding") {
                     &record, &error),
                 DATA_BIND_OK);
     check_not_null(record);
-    data_bind_record_free(record);
+    data_bind_object_free(record);
     record = NULL;
 
     check_equal(data_bind_record_from_json_ex(
