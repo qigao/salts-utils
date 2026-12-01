@@ -19,7 +19,10 @@ static bool collect_value_ref(void *user, const cmeta_type_desc *type, const voi
       ref->value == NULL || state->count >= 2u) {
     return false;
   }
-  state->values[state->count++] = data_bind_value_as_int(ref->value);
+  int32_t actual;
+  if (data_bind_value_get_int32(ref->value, &actual) != DATA_BIND_OK)
+    return false;
+  state->values[state->count++] = actual;
   return true;
 }
 
