@@ -603,10 +603,10 @@ suite("real generated and runtime CMeta acceptance") {
     check_equal(data_bind_object_from(left, "Value", DATA_BIND_FORMAT_JSON, "{}", 2u,
                              NULL, &object, &error), DATA_BIND_OK);
     if (object) {
-      check_equal(data_bind_object_serialize_json(left, object, &json, &length, &error), DATA_BIND_OK);
+      check_equal(data_bind_object_serialize_text(left, object, DATA_BIND_FORMAT_JSON, &json, &length, &error), DATA_BIND_OK);
       check_equal(json, "{\"wire_a\":9}");
       data_bind_serialized_free(json); json = NULL;
-      check_equal(data_bind_object_serialize_json(right, object, &json, &length, &error), DATA_BIND_ERR_SCHEMA);
+      check_equal(data_bind_object_serialize_text(right, object, DATA_BIND_FORMAT_JSON, &json, &length, &error), DATA_BIND_ERR_SCHEMA);
       check_null(json);
       check_equal(length, 0u);
       check_equal(error.path, "Value");
