@@ -384,9 +384,7 @@ static int jinja_value_is_collection(JINJA_CMETA_VALUE_KIND kind) {
 }
 
 static int jinja_value_is_safe(const JINJA_CMETA_VALUE *value) {
-  return (value->kind == JINJA_CMETA_VALUE_STRING && value->string_safe) ||
-      (value->kind == JINJA_CMETA_VALUE_NODE &&
-       value->node.expression_kind == JINJA_CMETA_EXPRESSION_STRING && value->node.string_safe);
+  return value->kind == JINJA_CMETA_VALUE_STRING && value->string_safe;
 }
 
 static int jinja_expression_is_collection(JINJA_CMETA_EXPRESSION_KIND kind) {
@@ -412,8 +410,8 @@ typedef struct JINJA_CMETA_NUMBER {
   double floating;
 } JINJA_CMETA_NUMBER;
 
-static int jinja_truthy(JINJA_CMETA_PROVIDER *provider, const JINJA_CMETA_NODE *node);
-static JINJA_CMETA_STATUS jinja_read_float(const JINJA_CMETA_NODE *node, double *out);
+static int jinja_borrowed_truthy(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_BORROWED_VIEW node);
+static JINJA_CMETA_STATUS jinja_read_float(JINJA_CMETA_BORROWED_VIEW node, double *out);
 static JINJA_CMETA_STATUS jinja_expression_value(JINJA_CMETA_PROVIDER *provider,
                                                  JINJA_CMETA_NODE *context, size_t index,
                                                  size_t depth, JINJA_CMETA_VALUE *value);
@@ -424,7 +422,7 @@ static JINJA_CMETA_NODE *jinja_iteration_child_at(JINJA_CMETA_NODE *node, unsign
                                                  JINJA_CMETA_PROVIDER *provider);
 static JINJA_CMETA_STATUS jinja_iterator_cache_until(JINJA_CMETA_PROVIDER *provider,
                                                     JINJA_CMETA_NODE *node, size_t index);
-static void jinja_normalize_call_argument(JINJA_CMETA_VALUE *value);
+static JINJA_CMETA_VALUE jinja_value_from_node(const JINJA_CMETA_NODE *node);
 static JINJA_CMETA_STATUS jinja_value_identify(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_VALUE *value);
 static int jinja_value_is_string(const JINJA_CMETA_VALUE *value);
 static JINJA_CMETA_STATUS jinja_resolve_value_path(JINJA_CMETA_PROVIDER *provider,
@@ -469,6 +467,10 @@ static const cmeta_data_desc jinja_cmeta_vstr_desc = {sizeof(cmeta_data_desc),
                                                       NULL,
                                                       NULL};
 
+static JINJA_CMETA_BORROWED_VIEW jinja_node_view(const JINJA_CMETA_NODE *node) {
+  return (JINJA_CMETA_BORROWED_VIEW){.object = node->object, .desc = node->desc};
+}
+
 static int jinja_is_collection_desc(const cmeta_data_desc *desc) {
   return cmeta_data_desc_valid(desc) &&
          (desc->kind == CMETA_DATA_SEQUENCE || desc->kind == CMETA_DATA_SET) &&
@@ -493,17 +495,17 @@ static JINJA_CMETA_STATUS jinja_borrow_status(cmeta_status status) {
 }
 
 static JINJA_CMETA_STATUS jinja_collection_borrow_begin(
-    const JINJA_CMETA_NODE *node, cmeta_data_collection_borrow_cursor *cursor) {
+    JINJA_CMETA_BORROWED_VIEW node, cmeta_data_collection_borrow_cursor *cursor) {
   cmeta_status status;
-  if (node == NULL || node->object == NULL || cursor == NULL ||
-      !jinja_is_collection_desc(node->desc))
+  if (node.object == NULL || cursor == NULL ||
+      !jinja_is_collection_desc(node.desc))
     return JINJA_CMETA_ERR_METADATA;
-  status = cmeta_data_collection_borrow_begin(node->desc, node->object, cursor);
+  status = cmeta_data_collection_borrow_begin(node.desc, node.object, cursor);
   return jinja_borrow_status(status);
 }
 
 static JINJA_CMETA_STATUS jinja_collection_length(
-    const JINJA_CMETA_NODE *node, size_t *count) {
+    JINJA_CMETA_BORROWED_VIEW node, size_t *count) {
   cmeta_data_collection_borrow_cursor cursor = {0};
   cmeta_status status;
   JINJA_CMETA_STATUS mapped;
@@ -515,7 +517,7 @@ static JINJA_CMETA_STATUS jinja_collection_length(
 }
 
 static JINJA_CMETA_STATUS jinja_collection_element_at(
-    const JINJA_CMETA_NODE *node, size_t index, const void **element,
+    JINJA_CMETA_BORROWED_VIEW node, size_t index, const void **element,
     const cmeta_data_desc **element_data, size_t *length) {
   cmeta_data_collection_borrow_cursor cursor = {0};
   const void *item = NULL;
@@ -554,17 +556,17 @@ static int jinja_is_map_desc(const cmeta_data_desc *desc) {
 }
 
 static JINJA_CMETA_STATUS jinja_map_borrow_begin(
-    const JINJA_CMETA_NODE *node, cmeta_data_map_borrow_cursor *cursor) {
+    JINJA_CMETA_BORROWED_VIEW node, cmeta_data_map_borrow_cursor *cursor) {
   cmeta_status status;
-  if (node == NULL || node->object == NULL || cursor == NULL ||
-      !jinja_is_map_desc(node->desc))
+  if (node.object == NULL || cursor == NULL ||
+      !jinja_is_map_desc(node.desc))
     return JINJA_CMETA_ERR_METADATA;
-  status = cmeta_data_map_borrow_begin(node->desc, node->object, cursor);
+  status = cmeta_data_map_borrow_begin(node.desc, node.object, cursor);
   return jinja_borrow_status(status);
 }
 
 static JINJA_CMETA_STATUS jinja_map_raw_length(
-    const JINJA_CMETA_NODE *node, size_t *count) {
+    JINJA_CMETA_BORROWED_VIEW node, size_t *count) {
   cmeta_data_map_borrow_cursor cursor = {0};
   JINJA_CMETA_STATUS status;
   if (count == NULL) return JINJA_CMETA_ERR_INVALID_ARGUMENT;
@@ -574,7 +576,7 @@ static JINJA_CMETA_STATUS jinja_map_raw_length(
 }
 
 static JINJA_CMETA_STATUS jinja_map_entry_at(
-    const JINJA_CMETA_NODE *node, size_t index,
+    JINJA_CMETA_BORROWED_VIEW node, size_t index,
     const void **key, const cmeta_data_desc **key_data,
     const void **value, const cmeta_data_desc **value_data,
     size_t *length) {
@@ -984,7 +986,7 @@ static JINJA_CMETA_STATUS jinja_loop_attribute(JINJA_CMETA_PROVIDER *provider,
   if (vstr_eq(name, vstr_from_cstr("previtem")) || vstr_eq(name, vstr_from_cstr("nextitem"))) {
     JINJA_CMETA_NODE *neighbor = jinja_loop_neighbor_node(provider, loop,
         vstr_eq(name, vstr_from_cstr("previtem")));
-    if (neighbor != NULL) *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_NODE, .node = *neighbor};
+    if (neighbor != NULL) *result = jinja_value_from_node(neighbor);
     return provider->shared.status;
   }
   JINJA_CMETA_NODE property;
@@ -1051,19 +1053,19 @@ static JINJA_CMETA_STATUS jinja_object_field_read(JINJA_CMETA_PROVIDER *provider
 }
 
 static JINJA_CMETA_STATUS jinja_struct_field_read(JINJA_CMETA_PROVIDER *provider,
-    const JINJA_CMETA_NODE *parent, vstr name, const cmeta_data_desc **out_desc,
+    JINJA_CMETA_BORROWED_VIEW parent, vstr name, const cmeta_data_desc **out_desc,
     const void **out_value, int *found) {
   cmeta_object_ref object = CMETA_OBJECT_REF_INIT;
   cmeta_cleanup cleanup = CMETA_CLEANUP_INIT;
   JINJA_CMETA_STATUS result;
   cmeta_status status;
 
-  if (provider == NULL || parent == NULL || out_desc == NULL || out_value == NULL ||
-      found == NULL || !vstr_is_valid(name) || parent->object == NULL ||
-      !cmeta_data_desc_valid(parent->desc) || parent->desc->kind != CMETA_DATA_STRUCT)
+  if (provider == NULL || out_desc == NULL || out_value == NULL ||
+      found == NULL || !vstr_is_valid(name) || parent.object == NULL ||
+      !cmeta_data_desc_valid(parent.desc) || parent.desc->kind != CMETA_DATA_STRUCT)
     return JINJA_CMETA_ERR_METADATA;
 
-  status = cmeta_object_borrow(&object, (void *)parent->object, parent->desc, NULL);
+  status = cmeta_object_borrow(&object, (void *)parent.object, parent.desc, NULL);
   if (status != CMETA_OK) return JINJA_CMETA_ERR_METADATA;
   status = cmeta_cleanup_object(&cleanup, &object);
   if (status != CMETA_OK) {
@@ -1078,63 +1080,63 @@ static JINJA_CMETA_STATUS jinja_struct_field_read(JINJA_CMETA_PROVIDER *provider
 
 
 
-static JINJA_CMETA_STATUS jinja_read_signed(const JINJA_CMETA_NODE *node, int64_t *out) {
-  const cmeta_data_integer_shape *shape = (const cmeta_data_integer_shape *)node->desc->shape;
-  if (shape == NULL || node->desc->storage_type == NULL ||
-      shape->bits != node->desc->storage_type->size * CHAR_BIT)
+static JINJA_CMETA_STATUS jinja_read_signed(JINJA_CMETA_BORROWED_VIEW node, int64_t *out) {
+  const cmeta_data_integer_shape *shape = (const cmeta_data_integer_shape *)node.desc->shape;
+  if (shape == NULL || node.desc->storage_type == NULL ||
+      shape->bits != node.desc->storage_type->size * CHAR_BIT)
     return JINJA_CMETA_ERR_METADATA;
   switch (shape->bits) {
   case 8u: {
     int8_t value;
-    memcpy(&value, node->object, sizeof(value));
+    memcpy(&value, node.object, sizeof(value));
     *out = value;
     return JINJA_CMETA_OK;
   }
   case 16u: {
     int16_t value;
-    memcpy(&value, node->object, sizeof(value));
+    memcpy(&value, node.object, sizeof(value));
     *out = value;
     return JINJA_CMETA_OK;
   }
   case 32u: {
     int32_t value;
-    memcpy(&value, node->object, sizeof(value));
+    memcpy(&value, node.object, sizeof(value));
     *out = value;
     return JINJA_CMETA_OK;
   }
   case 64u:
-    memcpy(out, node->object, sizeof(*out));
+    memcpy(out, node.object, sizeof(*out));
     return JINJA_CMETA_OK;
   }
   return JINJA_CMETA_ERR_METADATA;
 }
 
-static JINJA_CMETA_STATUS jinja_read_unsigned(const JINJA_CMETA_NODE *node, uint64_t *out) {
-  const cmeta_data_integer_shape *shape = (const cmeta_data_integer_shape *)node->desc->shape;
-  if (shape == NULL || node->desc->storage_type == NULL ||
-      shape->bits != node->desc->storage_type->size * CHAR_BIT)
+static JINJA_CMETA_STATUS jinja_read_unsigned(JINJA_CMETA_BORROWED_VIEW node, uint64_t *out) {
+  const cmeta_data_integer_shape *shape = (const cmeta_data_integer_shape *)node.desc->shape;
+  if (shape == NULL || node.desc->storage_type == NULL ||
+      shape->bits != node.desc->storage_type->size * CHAR_BIT)
     return JINJA_CMETA_ERR_METADATA;
   switch (shape->bits) {
   case 8u: {
     uint8_t value;
-    memcpy(&value, node->object, sizeof(value));
+    memcpy(&value, node.object, sizeof(value));
     *out = value;
     return JINJA_CMETA_OK;
   }
   case 16u: {
     uint16_t value;
-    memcpy(&value, node->object, sizeof(value));
+    memcpy(&value, node.object, sizeof(value));
     *out = value;
     return JINJA_CMETA_OK;
   }
   case 32u: {
     uint32_t value;
-    memcpy(&value, node->object, sizeof(value));
+    memcpy(&value, node.object, sizeof(value));
     *out = value;
     return JINJA_CMETA_OK;
   }
   case 64u:
-    memcpy(out, node->object, sizeof(*out));
+    memcpy(out, node.object, sizeof(*out));
     return JINJA_CMETA_OK;
   }
   return JINJA_CMETA_ERR_METADATA;
@@ -1237,7 +1239,7 @@ static JINJA_CMETA_STATUS jinja_resolve_path(JINJA_CMETA_PROVIDER *provider,
         if (!cmeta_data_desc_valid(candidate->desc) || candidate->object == NULL)
           return JINJA_CMETA_ERR_METADATA;
         if (candidate->desc->kind != CMETA_DATA_STRUCT) continue;
-        status = jinja_struct_field_read(provider, candidate,
+        status = jinja_struct_field_read(provider, jinja_node_view(candidate),
             vstr_from_buf(path.data + segment_start, segment_end - segment_start),
             &child_desc, &child, &child_found);
         if (status != JINJA_CMETA_OK) return status;
@@ -1268,7 +1270,7 @@ static JINJA_CMETA_STATUS jinja_resolve_path(JINJA_CMETA_PROVIDER *provider,
         if (current.desc->kind != CMETA_DATA_STRUCT)
           return segment_end == path.len ? JINJA_CMETA_OK : JINJA_CMETA_ERR_RENDER;
         {
-          JINJA_CMETA_STATUS status = jinja_struct_field_read(provider, &current,
+          JINJA_CMETA_STATUS status = jinja_struct_field_read(provider, jinja_node_view(&current),
               vstr_from_buf(path.data + segment_start, segment_end - segment_start),
               &child_desc, &child, &child_found);
           if (status != JINJA_CMETA_OK) return status;
@@ -1291,17 +1293,17 @@ static JINJA_CMETA_STATUS jinja_resolve_path(JINJA_CMETA_PROVIDER *provider,
   return JINJA_CMETA_ERR_RENDER;
 }
 
-static JINJA_CMETA_STATUS jinja_scalar_from_node(JINJA_CMETA_PROVIDER *provider,
-                                                 const JINJA_CMETA_NODE *node,
+static JINJA_CMETA_STATUS jinja_scalar_from_borrowed(JINJA_CMETA_PROVIDER *provider,
+                                                 JINJA_CMETA_BORROWED_VIEW node,
                                                  JINJA_CMETA_SCALAR *scalar) {
-  if (provider == NULL || node == NULL || scalar == NULL || node->object == NULL ||
-      !cmeta_data_desc_valid(node->desc))
+  if (provider == NULL || scalar == NULL || node.object == NULL ||
+      !cmeta_data_desc_valid(node.desc))
     return JINJA_CMETA_ERR_METADATA;
   *scalar = (JINJA_CMETA_SCALAR){0};
-  switch (node->desc->kind) {
+  switch (node.desc->kind) {
   case CMETA_DATA_BOOL:
     scalar->kind = JINJA_CMETA_SCALAR_BOOL;
-    memcpy(&scalar->boolean, node->object, sizeof(scalar->boolean));
+    memcpy(&scalar->boolean, node.object, sizeof(scalar->boolean));
     return JINJA_CMETA_OK;
   case CMETA_DATA_SINT:
     scalar->kind = JINJA_CMETA_SCALAR_SINT;
@@ -1314,7 +1316,7 @@ static JINJA_CMETA_STATUS jinja_scalar_from_node(JINJA_CMETA_PROVIDER *provider,
     return jinja_read_float(node, &scalar->floating);
   case CMETA_DATA_STRING: {
     cmeta_status status = cmeta_data_buffer_read(
-        node->desc, node->object, provider->shared.max_string_bytes, &scalar->data, &scalar->size);
+        node.desc, node.object, provider->shared.max_string_bytes, &scalar->data, &scalar->size);
     if (status == CMETA_CAPACITY_EXCEEDED) return JINJA_CMETA_ERR_CAPACITY;
     if (status != CMETA_OK) return JINJA_CMETA_ERR_METADATA;
     scalar->kind = JINJA_CMETA_SCALAR_STRING;
@@ -1385,8 +1387,8 @@ static JINJA_CMETA_STATUS jinja_scalar_from_value(JINJA_CMETA_PROVIDER *provider
     scalar->data = (const unsigned char *)value->string.data;
     scalar->size = value->string.len;
     return JINJA_CMETA_OK;
-  case JINJA_CMETA_VALUE_NODE:
-    return jinja_scalar_from_node(provider, &value->node, scalar);
+  case JINJA_CMETA_VALUE_BORROWED:
+    return jinja_scalar_from_borrowed(provider, value->borrowed, scalar);
   case JINJA_CMETA_VALUE_LIST:
   case JINJA_CMETA_VALUE_TUPLE:
   case JINJA_CMETA_VALUE_DICT:
@@ -1904,9 +1906,9 @@ static JINJA_CMETA_STATUS jinja_container_equal(JINJA_CMETA_PROVIDER *provider,
   if (status != JINJA_CMETA_OK) return status;
   /* A borrowed scalar's address is not proof that its metadata or byte view is valid. */
   JINJA_CMETA_SCALAR ignored;
-  if (left->kind == JINJA_CMETA_VALUE_NODE)
+  if (left->kind == JINJA_CMETA_VALUE_BORROWED)
     status = jinja_scalar_from_value(provider, left, &ignored);
-  if (status == JINJA_CMETA_OK && right->kind == JINJA_CMETA_VALUE_NODE)
+  if (status == JINJA_CMETA_OK && right->kind == JINJA_CMETA_VALUE_BORROWED)
     status = jinja_scalar_from_value(provider, right, &ignored);
   if (status == JINJA_CMETA_OK) *result = 1;
   --provider->shared.value_depth;
@@ -1918,7 +1920,7 @@ static JINJA_CMETA_STATUS jinja_dict_key_equal(
     const JINJA_CMETA_VALUE *right, size_t depth, int *equal);
 
 static JINJA_CMETA_STATUS jinja_map_entry_value(
-    const JINJA_CMETA_NODE *node, size_t position,
+    JINJA_CMETA_BORROWED_VIEW node, size_t position,
     JINJA_CMETA_VALUE *key, JINJA_CMETA_VALUE *value, size_t *raw_count) {
   const void *key_object = NULL;
   const void *value_object = NULL;
@@ -1926,7 +1928,7 @@ static JINJA_CMETA_STATUS jinja_map_entry_value(
   const cmeta_data_desc *value_data = NULL;
   JINJA_CMETA_STATUS status;
 
-  if (node == NULL || key == NULL || value == NULL)
+  if (key == NULL || value == NULL)
     return JINJA_CMETA_ERR_RENDER;
   status = jinja_map_entry_at(
       node, position, &key_object, &key_data, &value_object, &value_data,
@@ -1936,23 +1938,23 @@ static JINJA_CMETA_STATUS jinja_map_entry_value(
       key_data == NULL || value_data == NULL)
     return JINJA_CMETA_ERR_METADATA;
   *key = (JINJA_CMETA_VALUE){
-      .kind = JINJA_CMETA_VALUE_NODE,
-      .node = {.object = key_object, .desc = key_data, .parent = node->parent}};
+      .kind = JINJA_CMETA_VALUE_BORROWED,
+      .borrowed = {.object = key_object, .desc = key_data}};
   *value = (JINJA_CMETA_VALUE){
-      .kind = JINJA_CMETA_VALUE_NODE,
-      .node = {.object = value_object, .desc = value_data, .parent = node->parent}};
+      .kind = JINJA_CMETA_VALUE_BORROWED,
+      .borrowed = {.object = value_object, .desc = value_data}};
   return JINJA_CMETA_OK;
 }
 
 static JINJA_CMETA_STATUS jinja_map_entry_is_first(
-    JINJA_CMETA_PROVIDER *provider, const JINJA_CMETA_NODE *node,
+    JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_BORROWED_VIEW node,
     size_t position, size_t depth, int *first) {
   JINJA_CMETA_VALUE key;
   JINJA_CMETA_VALUE ignored;
   size_t i;
   JINJA_CMETA_STATUS status;
 
-  if (provider == NULL || node == NULL || first == NULL)
+  if (provider == NULL || first == NULL)
     return JINJA_CMETA_ERR_RENDER;
   status = jinja_map_entry_value(node, position, &key, &ignored, NULL);
   if (status != JINJA_CMETA_OK) return status;
@@ -1974,7 +1976,7 @@ static JINJA_CMETA_STATUS jinja_map_entry_is_first(
 }
 
 static JINJA_CMETA_STATUS jinja_map_unique_count(
-    JINJA_CMETA_PROVIDER *provider, const JINJA_CMETA_NODE *node,
+    JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_BORROWED_VIEW node,
     size_t depth, size_t *count) {
   const cmeta_data_map_ops *ops;
   size_t raw_count = 0u;
@@ -1982,14 +1984,14 @@ static JINJA_CMETA_STATUS jinja_map_unique_count(
   size_t position;
   JINJA_CMETA_STATUS status;
 
-  if (provider == NULL || node == NULL || count == NULL ||
-      !jinja_is_map_desc(node->desc))
+  if (provider == NULL || count == NULL ||
+      !jinja_is_map_desc(node.desc))
     return JINJA_CMETA_ERR_RENDER;
   status = jinja_map_raw_length(node, &raw_count);
   if (status != JINJA_CMETA_OK) return status;
   if (raw_count > provider->shared.node_capacity)
     return JINJA_CMETA_ERR_CAPACITY;
-  ops = cmeta_data_map_ops_of(node->desc);
+  ops = cmeta_data_map_ops_of(node.desc);
   if (ops == NULL) return JINJA_CMETA_ERR_METADATA;
   if ((ops->flags & CMETA_DATA_MAP_UNIQUE_KEYS) != 0u) {
     *count = raw_count;
@@ -2007,7 +2009,7 @@ static JINJA_CMETA_STATUS jinja_map_unique_count(
 }
 
 static JINJA_CMETA_STATUS jinja_map_key_by_unique_index(
-    JINJA_CMETA_PROVIDER *provider, const JINJA_CMETA_NODE *node,
+    JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_BORROWED_VIEW node,
     size_t unique_index, size_t depth, JINJA_CMETA_VALUE *key) {
   const cmeta_data_map_ops *ops;
   size_t raw_count = 0u;
@@ -2015,14 +2017,14 @@ static JINJA_CMETA_STATUS jinja_map_key_by_unique_index(
   size_t position;
   JINJA_CMETA_STATUS status;
 
-  if (provider == NULL || node == NULL || key == NULL ||
-      !jinja_is_map_desc(node->desc))
+  if (provider == NULL || key == NULL ||
+      !jinja_is_map_desc(node.desc))
     return JINJA_CMETA_ERR_RENDER;
   status = jinja_map_raw_length(node, &raw_count);
   if (status != JINJA_CMETA_OK) return status;
   if (raw_count > provider->shared.node_capacity)
     return JINJA_CMETA_ERR_CAPACITY;
-  ops = cmeta_data_map_ops_of(node->desc);
+  ops = cmeta_data_map_ops_of(node.desc);
   if (ops == NULL) return JINJA_CMETA_ERR_METADATA;
   for (position = 0u; position < raw_count; ++position) {
     JINJA_CMETA_VALUE candidate;
@@ -2045,15 +2047,15 @@ static JINJA_CMETA_STATUS jinja_map_key_by_unique_index(
 }
 
 static JINJA_CMETA_STATUS jinja_map_lookup(
-    JINJA_CMETA_PROVIDER *provider, const JINJA_CMETA_NODE *node,
+    JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_BORROWED_VIEW node,
     const JINJA_CMETA_VALUE *key, size_t depth,
     JINJA_CMETA_VALUE *value) {
   size_t raw_count = 0u;
   size_t position;
   JINJA_CMETA_STATUS status;
 
-  if (provider == NULL || node == NULL || key == NULL || value == NULL ||
-      !jinja_is_map_desc(node->desc))
+  if (provider == NULL || key == NULL || value == NULL ||
+      !jinja_is_map_desc(node.desc))
     return JINJA_CMETA_ERR_RENDER;
   *value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_UNDEFINED};
   status = jinja_map_raw_length(node, &raw_count);
@@ -2076,14 +2078,14 @@ static JINJA_CMETA_STATUS jinja_map_lookup(
 }
 
 static JINJA_CMETA_STATUS jinja_map_contains_key(
-    JINJA_CMETA_PROVIDER *provider, const JINJA_CMETA_NODE *node,
+    JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_BORROWED_VIEW node,
     const JINJA_CMETA_VALUE *key, size_t depth, int *found) {
   size_t raw_count = 0u;
   size_t position;
   JINJA_CMETA_STATUS status;
 
-  if (provider == NULL || node == NULL || key == NULL || found == NULL ||
-      !jinja_is_map_desc(node->desc))
+  if (provider == NULL || key == NULL || found == NULL ||
+      !jinja_is_map_desc(node.desc))
     return JINJA_CMETA_ERR_RENDER;
   *found = 0;
   status = jinja_map_raw_length(node, &raw_count);
@@ -2174,9 +2176,9 @@ static JINJA_CMETA_STATUS jinja_dict_key_hashable_impl(JINJA_CMETA_PROVIDER *pro
     *hashable = 1;
     return JINJA_CMETA_OK;
   }
-  if (key->kind == JINJA_CMETA_VALUE_NODE) {
-    const cmeta_data_desc *desc = key->node.desc;
-    if (key->node.object == NULL || !cmeta_data_desc_valid(desc)) return JINJA_CMETA_ERR_METADATA;
+  if (key->kind == JINJA_CMETA_VALUE_BORROWED) {
+    const cmeta_data_desc *desc = key->borrowed.desc;
+    if (key->borrowed.object == NULL || !cmeta_data_desc_valid(desc)) return JINJA_CMETA_ERR_METADATA;
     *hashable = desc->kind == CMETA_DATA_BOOL || desc->kind == CMETA_DATA_SINT ||
                 desc->kind == CMETA_DATA_UINT || desc->kind == CMETA_DATA_FLOAT ||
                 desc->kind == CMETA_DATA_STRING || desc->kind == CMETA_DATA_BYTES;
@@ -2472,9 +2474,9 @@ static JINJA_CMETA_STATUS jinja_range_find(JINJA_CMETA_PROVIDER *provider,
   if (range->count == 0u || jinja_value_is_container(needle->kind) ||
       needle->kind == JINJA_CMETA_VALUE_RANGE || needle->kind == JINJA_CMETA_VALUE_ITERATOR)
     return JINJA_CMETA_OK;
-  if (needle->kind == JINJA_CMETA_VALUE_NODE) {
-    const cmeta_data_desc *desc = needle->node.desc;
-    if (!cmeta_data_desc_valid(desc) || needle->node.object == NULL)
+  if (needle->kind == JINJA_CMETA_VALUE_BORROWED) {
+    const cmeta_data_desc *desc = needle->borrowed.desc;
+    if (!cmeta_data_desc_valid(desc) || needle->borrowed.object == NULL)
       return JINJA_CMETA_ERR_METADATA;
     if (desc->kind != CMETA_DATA_BOOL && desc->kind != CMETA_DATA_SINT &&
         desc->kind != CMETA_DATA_UINT && desc->kind != CMETA_DATA_FLOAT &&
@@ -2573,10 +2575,10 @@ static JINJA_CMETA_STATUS jinja_membership_result(JINJA_CMETA_PROVIDER *provider
     return JINJA_CMETA_OK;
   }
 
-  if (right_value->kind == JINJA_CMETA_VALUE_NODE &&
-      jinja_is_map_desc(right_value->node.desc))
+  if (right_value->kind == JINJA_CMETA_VALUE_BORROWED &&
+      jinja_is_map_desc(right_value->borrowed.desc))
     return jinja_map_contains_key(
-        provider, &right_value->node, left_value, depth, result);
+        provider, right_value->borrowed, left_value, depth, result);
 
   status = jinja_scalar_from_value(provider, right_value, &right);
   if (status == JINJA_CMETA_OK && right.kind == JINJA_CMETA_SCALAR_STRING) {
@@ -2588,14 +2590,14 @@ static JINJA_CMETA_STATUS jinja_membership_result(JINJA_CMETA_PROVIDER *provider
     return JINJA_CMETA_OK;
   }
 
-  if (right_value->kind == JINJA_CMETA_VALUE_NODE &&
-      jinja_is_collection_desc(right_value->node.desc)) {
+  if (right_value->kind == JINJA_CMETA_VALUE_BORROWED &&
+      jinja_is_collection_desc(right_value->borrowed.desc)) {
     cmeta_data_collection_borrow_cursor cursor = {0};
     const void *element = NULL;
     size_t count = 0u;
     size_t i;
 
-    status = jinja_collection_borrow_begin(&right_value->node, &cursor);
+    status = jinja_collection_borrow_begin(right_value->borrowed, &cursor);
     if (status != JINJA_CMETA_OK) return status;
     status = jinja_borrow_status(
         cmeta_data_collection_borrow_size(&cursor, &count));
@@ -2614,8 +2616,8 @@ static JINJA_CMETA_STATUS jinja_membership_result(JINJA_CMETA_PROVIDER *provider
                    ? JINJA_CMETA_ERR_METADATA
                    : JINJA_CMETA_ERR_METADATA;
       candidate = (JINJA_CMETA_VALUE){
-          .kind = JINJA_CMETA_VALUE_NODE,
-          .node = {.object = element, .desc = cursor.element}};
+          .kind = JINJA_CMETA_VALUE_BORROWED,
+          .borrowed = {.object = element, .desc = cursor.element}};
       status = jinja_container_equal(
           provider, left_value, &candidate, depth + 1u, &equal);
       if (status != JINJA_CMETA_OK) return status;
@@ -2822,8 +2824,8 @@ static JINJA_CMETA_STATUS jinja_value_truthy(JINJA_CMETA_PROVIDER *provider,
   case JINJA_CMETA_VALUE_STRING:
     *result = value->string.len != 0u;
     return JINJA_CMETA_OK;
-  case JINJA_CMETA_VALUE_NODE:
-    *result = jinja_truthy(provider, &value->node);
+  case JINJA_CMETA_VALUE_BORROWED:
+    *result = jinja_borrowed_truthy(provider, value->borrowed);
     return provider->shared.status;
   case JINJA_CMETA_VALUE_LIST:
   case JINJA_CMETA_VALUE_TUPLE:
@@ -2885,9 +2887,9 @@ static JINJA_CMETA_STATUS jinja_value_test(JINJA_CMETA_PROVIDER *provider,
   if (value == NULL || result == NULL || test < JINJA_CMETA_TEST_DEFINED ||
       test > JINJA_CMETA_TEST_EVEN)
     return JINJA_CMETA_ERR_RENDER;
-  if (value->kind == JINJA_CMETA_VALUE_NODE) {
-    desc = value->node.desc;
-    if (value->node.object == NULL || !cmeta_data_desc_valid(desc)) return JINJA_CMETA_ERR_METADATA;
+  if (value->kind == JINJA_CMETA_VALUE_BORROWED) {
+    desc = value->borrowed.desc;
+    if (value->borrowed.object == NULL || !cmeta_data_desc_valid(desc)) return JINJA_CMETA_ERR_METADATA;
     kind = desc->kind;
   }
 
@@ -2962,7 +2964,7 @@ static JINJA_CMETA_STATUS jinja_value_test(JINJA_CMETA_PROVIDER *provider,
     return JINJA_CMETA_OK;
   case JINJA_CMETA_TEST_BOOLEAN:
     *result = value->kind == JINJA_CMETA_VALUE_BOOL ||
-              (value->kind == JINJA_CMETA_VALUE_NODE && kind == CMETA_DATA_BOOL);
+              (value->kind == JINJA_CMETA_VALUE_BORROWED && kind == CMETA_DATA_BOOL);
     return JINJA_CMETA_OK;
   case JINJA_CMETA_TEST_TRUE:
   case JINJA_CMETA_TEST_FALSE: {
@@ -2971,8 +2973,8 @@ static JINJA_CMETA_STATUS jinja_value_test(JINJA_CMETA_PROVIDER *provider,
     if (value->kind == JINJA_CMETA_VALUE_BOOL) {
       boolean = value->boolean;
       is_boolean = 1;
-    } else if (value->kind == JINJA_CMETA_VALUE_NODE && kind == CMETA_DATA_BOOL) {
-      memcpy(&boolean, value->node.object, sizeof(boolean));
+    } else if (value->kind == JINJA_CMETA_VALUE_BORROWED && kind == CMETA_DATA_BOOL) {
+      memcpy(&boolean, value->borrowed.object, sizeof(boolean));
       is_boolean = 1;
     }
     *result = is_boolean && (test == JINJA_CMETA_TEST_TRUE ? boolean != false : boolean == false);
@@ -2980,34 +2982,34 @@ static JINJA_CMETA_STATUS jinja_value_test(JINJA_CMETA_PROVIDER *provider,
   }
   case JINJA_CMETA_TEST_INTEGER:
     *result = value->kind == JINJA_CMETA_VALUE_INTEGER ||
-              (value->kind == JINJA_CMETA_VALUE_NODE &&
+              (value->kind == JINJA_CMETA_VALUE_BORROWED &&
                (kind == CMETA_DATA_SINT || kind == CMETA_DATA_UINT));
     return JINJA_CMETA_OK;
   case JINJA_CMETA_TEST_FLOAT:
     *result = value->kind == JINJA_CMETA_VALUE_FLOAT ||
-              (value->kind == JINJA_CMETA_VALUE_NODE && kind == CMETA_DATA_FLOAT);
+              (value->kind == JINJA_CMETA_VALUE_BORROWED && kind == CMETA_DATA_FLOAT);
     return JINJA_CMETA_OK;
   case JINJA_CMETA_TEST_NUMBER:
     *result = value->kind == JINJA_CMETA_VALUE_BOOL || value->kind == JINJA_CMETA_VALUE_INTEGER ||
               value->kind == JINJA_CMETA_VALUE_FLOAT ||
-              (value->kind == JINJA_CMETA_VALUE_NODE &&
+              (value->kind == JINJA_CMETA_VALUE_BORROWED &&
                (kind == CMETA_DATA_BOOL || kind == CMETA_DATA_SINT || kind == CMETA_DATA_UINT ||
                 kind == CMETA_DATA_FLOAT));
     return JINJA_CMETA_OK;
   case JINJA_CMETA_TEST_STRING:
     *result = value->kind == JINJA_CMETA_VALUE_STRING ||
-              (value->kind == JINJA_CMETA_VALUE_NODE && kind == CMETA_DATA_STRING);
+              (value->kind == JINJA_CMETA_VALUE_BORROWED && kind == CMETA_DATA_STRING);
     return JINJA_CMETA_OK;
   case JINJA_CMETA_TEST_MAPPING:
     *result = value->kind == JINJA_CMETA_VALUE_DICT ||
-              (value->kind == JINJA_CMETA_VALUE_NODE &&
+              (value->kind == JINJA_CMETA_VALUE_BORROWED &&
                (kind == CMETA_DATA_STRUCT || kind == CMETA_DATA_MAP));
     return JINJA_CMETA_OK;
   case JINJA_CMETA_TEST_SEQUENCE:
     *result =
         value->kind == JINJA_CMETA_VALUE_RANGE || value->kind == JINJA_CMETA_VALUE_UNDEFINED ||
         value->kind == JINJA_CMETA_VALUE_STRING || jinja_value_is_container(value->kind) ||
-        (value->kind == JINJA_CMETA_VALUE_NODE &&
+        (value->kind == JINJA_CMETA_VALUE_BORROWED &&
          (kind == CMETA_DATA_STRING || kind == CMETA_DATA_BYTES || kind == CMETA_DATA_STRUCT ||
           kind == CMETA_DATA_SEQUENCE || kind == CMETA_DATA_MAP || jinja_is_sequence_desc(desc)));
     return JINJA_CMETA_OK;
@@ -3016,108 +3018,109 @@ static JINJA_CMETA_STATUS jinja_value_test(JINJA_CMETA_PROVIDER *provider,
               value->kind == JINJA_CMETA_VALUE_ITERATOR || value->kind == JINJA_CMETA_VALUE_RANGE ||
               value->kind == JINJA_CMETA_VALUE_UNDEFINED ||
               value->kind == JINJA_CMETA_VALUE_STRING || jinja_value_is_container(value->kind) ||
-              (value->kind == JINJA_CMETA_VALUE_NODE &&
+              (value->kind == JINJA_CMETA_VALUE_BORROWED &&
                (kind == CMETA_DATA_STRING || kind == CMETA_DATA_BYTES ||
                 kind == CMETA_DATA_STRUCT || kind == CMETA_DATA_SEQUENCE ||
                 kind == CMETA_DATA_SET || kind == CMETA_DATA_MAP || jinja_is_sequence_desc(desc)));
     return JINJA_CMETA_OK;
   case JINJA_CMETA_TEST_CALLABLE:
     *result = value->kind == JINJA_CMETA_VALUE_LOOP || value->kind == JINJA_CMETA_VALUE_JOINER ||
-              value->kind == JINJA_CMETA_VALUE_CALLABLE || value->kind == JINJA_CMETA_VALUE_UNDEFINED ||
-              (value->kind == JINJA_CMETA_VALUE_NODE && value->node.is_loop_object);
+              value->kind == JINJA_CMETA_VALUE_CALLABLE || value->kind == JINJA_CMETA_VALUE_UNDEFINED;
     return JINJA_CMETA_OK;
   }
   return JINJA_CMETA_ERR_RENDER;
 }
 
-static void jinja_normalize_call_argument(JINJA_CMETA_VALUE *value) {
-  JINJA_CMETA_EXPRESSION_KIND kind;
-
-  if (value == NULL || value->kind != JINJA_CMETA_VALUE_NODE) return;
-  value->identity = value->node.value_identity;
-  if (value->node.is_none) {
-    value->kind = JINJA_CMETA_VALUE_NONE;
-    return;
+/* Convert semantic execution nodes once, at the boundary. A retained VALUE
+ * never contains a copy of the execution node or points into its local scalar
+ * storage. Borrowed CMeta data retains only the source address and descriptor. */
+static JINJA_CMETA_VALUE jinja_value_from_node(const JINJA_CMETA_NODE *node) {
+  JINJA_CMETA_VALUE value = {.identity = node->value_identity};
+  if (node->is_none) {
+    value.kind = JINJA_CMETA_VALUE_NONE;
+    return value;
   }
-  if (value->node.is_undefined) {
-    value->kind = JINJA_CMETA_VALUE_UNDEFINED;
-    return;
+  if (node->is_undefined) {
+    value.kind = JINJA_CMETA_VALUE_UNDEFINED;
+    return value;
   }
-  if (value->node.is_missing) {
-    value->kind = JINJA_CMETA_VALUE_MISSING;
-    return;
+  if (node->is_missing) {
+    value.kind = JINJA_CMETA_VALUE_MISSING;
+    return value;
   }
-  if (value->node.is_loop_object) {
-    value->kind = JINJA_CMETA_VALUE_LOOP;
-    value->loop = value->node.loop_receiver;
-    return;
+  if (node->is_loop_object) {
+    value.kind = JINJA_CMETA_VALUE_LOOP;
+    value.loop = node->loop_receiver;
+    return value;
   }
-  kind = value->node.expression_kind;
-  if (kind == JINJA_CMETA_EXPRESSION_SELF || kind == JINJA_CMETA_EXPRESSION_MODULE) {
-    value->kind = kind == JINJA_CMETA_EXPRESSION_MODULE
+  switch (node->expression_kind) {
+  case JINJA_CMETA_EXPRESSION_SELF:
+  case JINJA_CMETA_EXPRESSION_MODULE:
+    value.kind = node->expression_kind == JINJA_CMETA_EXPRESSION_MODULE
         ? JINJA_CMETA_VALUE_MODULE : JINJA_CMETA_VALUE_TEMPLATE;
-    value->template_context = value->node.template_context;
-    value->instance = value->node.instance;
-    return;
+    value.template_context = node->template_context;
+    value.instance = node->instance;
+    break;
+  case JINJA_CMETA_EXPRESSION_CALL:
+    value.kind = JINJA_CMETA_VALUE_CALLABLE;
+    value.callable_kind = node->callable_kind;
+    value.range = node->range;
+    value.closure = node->closure;
+    value.helper = node->helper;
+    value.host_callable = node->host_callable;
+    value.loop = node->loop_receiver;
+    break;
+  case JINJA_CMETA_EXPRESSION_NAMESPACE:
+    value.kind = JINJA_CMETA_VALUE_NAMESPACE;
+    value.namespace_dict = node->namespace_dict;
+    break;
+  case JINJA_CMETA_EXPRESSION_CYCLER:
+  case JINJA_CMETA_EXPRESSION_JOINER:
+    value.kind = node->expression_kind == JINJA_CMETA_EXPRESSION_CYCLER
+        ? JINJA_CMETA_VALUE_CYCLER : JINJA_CMETA_VALUE_JOINER;
+    value.helper = node->helper;
+    break;
+  case JINJA_CMETA_EXPRESSION_ITEMS:
+    value.kind = JINJA_CMETA_VALUE_ITERATOR;
+    value.iterator = node->iterator;
+    break;
+  case JINJA_CMETA_EXPRESSION_RANGE:
+    value.kind = JINJA_CMETA_VALUE_RANGE;
+    value.range = node->range;
+    break;
+  case JINJA_CMETA_EXPRESSION_BOOL:
+    value.kind = JINJA_CMETA_VALUE_BOOL;
+    value.boolean = node->owned_bool;
+    break;
+  case JINJA_CMETA_EXPRESSION_INTEGER:
+    value.kind = JINJA_CMETA_VALUE_INTEGER;
+    value.integer = node->owned_integer;
+    break;
+  case JINJA_CMETA_EXPRESSION_FLOAT:
+    value.kind = JINJA_CMETA_VALUE_FLOAT;
+    value.floating = node->owned_float;
+    break;
+  case JINJA_CMETA_EXPRESSION_STRING:
+    value.kind = JINJA_CMETA_VALUE_STRING;
+    value.string = node->owned_string;
+    value.string_safe = node->string_safe;
+    break;
+  case JINJA_CMETA_EXPRESSION_LIST:
+  case JINJA_CMETA_EXPRESSION_TUPLE:
+  case JINJA_CMETA_EXPRESSION_DICT:
+    value.kind = node->expression_kind == JINJA_CMETA_EXPRESSION_LIST
+        ? JINJA_CMETA_VALUE_LIST : node->expression_kind == JINJA_CMETA_EXPRESSION_TUPLE
+        ? JINJA_CMETA_VALUE_TUPLE : JINJA_CMETA_VALUE_DICT;
+    value.first_collection_item = node->first_collection_item;
+    value.collection_item_count = node->collection_item_count;
+    value.collection_values = node->collection_values;
+    break;
+  default:
+    value.kind = JINJA_CMETA_VALUE_BORROWED;
+    value.borrowed = jinja_node_view(node);
+    break;
   }
-  if (kind == JINJA_CMETA_EXPRESSION_CALL) {
-    value->kind = JINJA_CMETA_VALUE_CALLABLE;
-    value->callable_kind = value->node.callable_kind;
-    value->range = value->node.range;
-    value->closure = value->node.closure;
-    value->helper = value->node.helper;
-    value->host_callable = value->node.host_callable;
-    value->loop = value->node.loop_receiver;
-    return;
-  }
-  if (kind == JINJA_CMETA_EXPRESSION_NAMESPACE) {
-    value->kind = JINJA_CMETA_VALUE_NAMESPACE;
-    value->namespace_dict = value->node.namespace_dict;
-    return;
-  }
-  if (kind == JINJA_CMETA_EXPRESSION_CYCLER || kind == JINJA_CMETA_EXPRESSION_JOINER) {
-    value->kind = kind == JINJA_CMETA_EXPRESSION_CYCLER ? JINJA_CMETA_VALUE_CYCLER : JINJA_CMETA_VALUE_JOINER;
-    value->helper = value->node.helper;
-    return;
-  }
-  if (kind == JINJA_CMETA_EXPRESSION_ITEMS) {
-    value->kind = JINJA_CMETA_VALUE_ITERATOR;
-    value->iterator = value->node.iterator;
-    return;
-  }
-  if (kind == JINJA_CMETA_EXPRESSION_RANGE) {
-    value->kind = JINJA_CMETA_VALUE_RANGE;
-    value->range = value->node.range;
-    return;
-  }
-  if (kind == JINJA_CMETA_EXPRESSION_BOOL) {
-    value->kind = JINJA_CMETA_VALUE_BOOL;
-    value->boolean = value->node.owned_bool;
-    return;
-  }
-  if (kind == JINJA_CMETA_EXPRESSION_INTEGER) {
-    value->kind = JINJA_CMETA_VALUE_INTEGER;
-    value->integer = value->node.owned_integer;
-    return;
-  }
-  if (kind == JINJA_CMETA_EXPRESSION_FLOAT) {
-    value->kind = JINJA_CMETA_VALUE_FLOAT;
-    value->floating = value->node.owned_float;
-    return;
-  }
-  if (kind == JINJA_CMETA_EXPRESSION_STRING) {
-    value->kind = JINJA_CMETA_VALUE_STRING;
-    value->string = value->node.owned_string;
-    value->string_safe = value->node.string_safe;
-    return;
-  }
-  if (!jinja_expression_is_container(kind)) return;
-  value->kind = kind == JINJA_CMETA_EXPRESSION_LIST    ? JINJA_CMETA_VALUE_LIST
-                : kind == JINJA_CMETA_EXPRESSION_TUPLE ? JINJA_CMETA_VALUE_TUPLE
-                                                       : JINJA_CMETA_VALUE_DICT;
-  value->first_collection_item = value->node.first_collection_item;
-  value->collection_item_count = value->node.collection_item_count;
-  value->collection_values = value->node.collection_values;
+  return value;
 }
 
 static JINJA_CMETA_STATUS jinja_ensure_collection_storage(JINJA_CMETA_PROVIDER *provider,
@@ -3209,7 +3212,6 @@ static JINJA_CMETA_STATUS jinja_evaluate_collection(JINJA_CMETA_PROVIDER *provid
     }
     status = jinja_expression_value(provider, context, expression_index, depth + 1u, item);
     if (status != JINJA_CMETA_OK) return status;
-    jinja_normalize_call_argument(item);
   }
   value->kind = dict                                              ? JINJA_CMETA_VALUE_DICT
                 : expression->kind == JINJA_CMETA_EXPRESSION_LIST ? JINJA_CMETA_VALUE_LIST
@@ -3374,13 +3376,13 @@ static JINJA_CMETA_STATUS jinja_lookup_integer_key(JINJA_CMETA_PROVIDER *provide
     *index = key->integer;
     *valid = 1;
     return JINJA_CMETA_OK;
-  case JINJA_CMETA_VALUE_NODE:
-    if (key->node.object == NULL || !cmeta_data_desc_valid(key->node.desc))
+  case JINJA_CMETA_VALUE_BORROWED:
+    if (key->borrowed.object == NULL || !cmeta_data_desc_valid(key->borrowed.desc))
       return JINJA_CMETA_ERR_METADATA;
-    if (key->node.desc->kind != CMETA_DATA_BOOL && key->node.desc->kind != CMETA_DATA_SINT &&
-        key->node.desc->kind != CMETA_DATA_UINT)
+    if (key->borrowed.desc->kind != CMETA_DATA_BOOL && key->borrowed.desc->kind != CMETA_DATA_SINT &&
+        key->borrowed.desc->kind != CMETA_DATA_UINT)
       return JINJA_CMETA_OK;
-    status = jinja_scalar_from_node(provider, &key->node, &scalar);
+    status = jinja_scalar_from_borrowed(provider, key->borrowed, &scalar);
     if (status != JINJA_CMETA_OK) return status;
     if (scalar.kind == JINJA_CMETA_SCALAR_BOOL) {
       *index = scalar.boolean ? INT64_C(1) : INT64_C(0);
@@ -3480,11 +3482,11 @@ static JINJA_CMETA_STATUS jinja_lookup_string_key(JINJA_CMETA_PROVIDER *provider
     *valid = 1;
     return JINJA_CMETA_OK;
   }
-  if (key->kind != JINJA_CMETA_VALUE_NODE) return JINJA_CMETA_OK;
-  if (key->node.object == NULL || !cmeta_data_desc_valid(key->node.desc))
+  if (key->kind != JINJA_CMETA_VALUE_BORROWED) return JINJA_CMETA_OK;
+  if (key->borrowed.object == NULL || !cmeta_data_desc_valid(key->borrowed.desc))
     return JINJA_CMETA_ERR_METADATA;
-  if (key->node.desc->kind != CMETA_DATA_STRING) return JINJA_CMETA_OK;
-  status = jinja_scalar_from_node(provider, &key->node, &scalar);
+  if (key->borrowed.desc->kind != CMETA_DATA_STRING) return JINJA_CMETA_OK;
+  status = jinja_scalar_from_borrowed(provider, key->borrowed, &scalar);
   if (status != JINJA_CMETA_OK) return status;
   if (scalar.kind != JINJA_CMETA_SCALAR_STRING) return JINJA_CMETA_ERR_METADATA;
   *name = vstr_from_buf((const char *)scalar.data, scalar.size);
@@ -3542,7 +3544,7 @@ static JINJA_CMETA_STATUS jinja_utf8_scalar_lookup(vstr input, int64_t index, vs
 
 
 static JINJA_CMETA_STATUS jinja_lookup_struct_item(JINJA_CMETA_PROVIDER *provider,
-    const JINJA_CMETA_NODE *base, vstr name, JINJA_CMETA_VALUE *result) {
+    JINJA_CMETA_BORROWED_VIEW base, vstr name, JINJA_CMETA_VALUE *result) {
   const cmeta_data_desc *child_desc = NULL;
   const void *child = NULL;
   int found = 0;
@@ -3553,9 +3555,9 @@ static JINJA_CMETA_STATUS jinja_lookup_struct_item(JINJA_CMETA_PROVIDER *provide
     result->kind = JINJA_CMETA_VALUE_UNDEFINED;
     return JINJA_CMETA_OK;
   }
-  result->kind = JINJA_CMETA_VALUE_NODE;
-  result->node =
-      (JINJA_CMETA_NODE){.object = child, .desc = child_desc, .parent = base->parent};
+  result->kind = JINJA_CMETA_VALUE_BORROWED;
+  result->borrowed =
+      (JINJA_CMETA_BORROWED_VIEW){.object = child, .desc = child_desc};
   return JINJA_CMETA_OK;
 }
 
@@ -3746,8 +3748,8 @@ static JINJA_CMETA_STATUS jinja_lookup_item(JINJA_CMETA_PROVIDER *provider,
   }
 
   if (base->kind == JINJA_CMETA_VALUE_STRING ||
-      (base->kind == JINJA_CMETA_VALUE_NODE && base->node.desc != NULL &&
-       base->node.desc->kind == CMETA_DATA_STRING)) {
+      (base->kind == JINJA_CMETA_VALUE_BORROWED && base->borrowed.desc != NULL &&
+       base->borrowed.desc->kind == CMETA_DATA_STRING)) {
     JINJA_CMETA_SCALAR scalar;
     vstr input;
     vstr selected;
@@ -3767,37 +3769,37 @@ static JINJA_CMETA_STATUS jinja_lookup_item(JINJA_CMETA_PROVIDER *provider,
     return JINJA_CMETA_OK;
   }
 
-  if (base->kind != JINJA_CMETA_VALUE_NODE) return JINJA_CMETA_OK;
-  if (base->node.object == NULL || !cmeta_data_desc_valid(base->node.desc))
+  if (base->kind != JINJA_CMETA_VALUE_BORROWED) return JINJA_CMETA_OK;
+  if (base->borrowed.object == NULL || !cmeta_data_desc_valid(base->borrowed.desc))
     return JINJA_CMETA_ERR_METADATA;
-  if (jinja_is_map_desc(base->node.desc))
-    return jinja_map_lookup(provider, &base->node, key, depth, result);
-  if (jinja_is_sequence_desc(base->node.desc)) {
+  if (jinja_is_map_desc(base->borrowed.desc))
+    return jinja_map_lookup(provider, base->borrowed, key, depth, result);
+  if (jinja_is_sequence_desc(base->borrowed.desc)) {
     const void *element = NULL;
     const cmeta_data_desc *element_data = NULL;
     size_t count = 0u;
     size_t normalized;
 
-    status = jinja_collection_length(&base->node, &count);
+    status = jinja_collection_length(base->borrowed, &count);
     if (status != JINJA_CMETA_OK) return status;
     status = jinja_lookup_integer_key(provider, key, &index, &valid);
     if (status != JINJA_CMETA_OK || !valid ||
         !jinja_normalize_lookup_index(index, count, &normalized))
       return status;
     status = jinja_collection_element_at(
-        &base->node, normalized, &element, &element_data, NULL);
+        base->borrowed, normalized, &element, &element_data, NULL);
     if (status != JINJA_CMETA_OK) return status;
     if (element == NULL || element_data == NULL) return JINJA_CMETA_ERR_METADATA;
-    result->kind = JINJA_CMETA_VALUE_NODE;
-    result->node = (JINJA_CMETA_NODE){
-        .object = element, .desc = element_data, .parent = base->node.parent};
+    result->kind = JINJA_CMETA_VALUE_BORROWED;
+    result->borrowed = (JINJA_CMETA_BORROWED_VIEW){
+        .object = element, .desc = element_data};
     return JINJA_CMETA_OK;
   }
-  if (base->node.desc->kind == CMETA_DATA_STRUCT) {
+  if (base->borrowed.desc->kind == CMETA_DATA_STRUCT) {
     vstr name;
     status = jinja_lookup_string_key(provider, key, &name, &valid);
     if (status != JINJA_CMETA_OK || !valid) return status;
-    return jinja_lookup_struct_item(provider, &base->node, name, result);
+    return jinja_lookup_struct_item(provider, base->borrowed, name, result);
   }
   return JINJA_CMETA_OK;
 }
@@ -3832,15 +3834,13 @@ static JINJA_CMETA_STATUS jinja_resolve_value_path(JINJA_CMETA_PROVIDER *provide
   if (provider->shared.status != JINJA_CMETA_OK) return provider->shared.status;
   if (binding == NULL) {
     int found;
+    JINJA_CMETA_NODE resolved;
     JINJA_CMETA_EXPRESSION_KIND builtin = jinja_global_kind(vstr_from_buf(path.data, end));
     *value = (JINJA_CMETA_VALUE){0};
     status = jinja_resolve_path(provider, context, builtin == 0 ? path : vstr_from_buf(path.data, end),
-                                &value->node, &found);
+                                &resolved, &found);
     if (status != JINJA_CMETA_OK) return status;
-    if (found) {
-      value->kind = JINJA_CMETA_VALUE_NODE;
-      jinja_normalize_call_argument(value);
-    }
+    if (found) *value = jinja_value_from_node(&resolved);
     if (builtin == 0) {
       const JINJA_CMETA_CALLABLE *host = jinja_cmeta_env_find_function(
           provider->instance->templ->env, vstr_from_buf(path.data, end));
@@ -3862,7 +3862,6 @@ static JINJA_CMETA_STATUS jinja_resolve_value_path(JINJA_CMETA_PROVIDER *provide
     key.string = vstr_from_buf(path.data + start, end - start);
     status = jinja_lookup_item(provider, &base, &key, 0u, value);
     if (status != JINJA_CMETA_OK) return status;
-    jinja_normalize_call_argument(value);
   }
   return JINJA_CMETA_OK;
 }
@@ -3897,12 +3896,12 @@ static JINJA_CMETA_STATUS jinja_global_value(JINJA_CMETA_PROVIDER *provider,
     }
   }
   int found = 0;
+  JINJA_CMETA_NODE resolved;
   *value = (JINJA_CMETA_VALUE){0};
-  JINJA_CMETA_STATUS status = jinja_resolve_path(provider, &provider->shared.nodes[0], name, &value->node, &found);
+  JINJA_CMETA_STATUS status = jinja_resolve_path(provider, &provider->shared.nodes[0], name, &resolved, &found);
   if (status != JINJA_CMETA_OK) return status;
   if (found) {
-    value->kind = JINJA_CMETA_VALUE_NODE;
-    jinja_normalize_call_argument(value);
+    *value = jinja_value_from_node(&resolved);
     return JINJA_CMETA_OK;
   }
   const JINJA_CMETA_ENV_GLOBAL *global = jinja_cmeta_env_find_global(
@@ -4157,8 +4156,8 @@ static JINJA_CMETA_STATUS jinja_concat_values(JINJA_CMETA_PROVIDER *provider,
 
 static int jinja_value_is_string(const JINJA_CMETA_VALUE *value) {
   return value->kind == JINJA_CMETA_VALUE_STRING ||
-         (value->kind == JINJA_CMETA_VALUE_NODE && value->node.desc != NULL &&
-          value->node.desc->kind == CMETA_DATA_STRING);
+         (value->kind == JINJA_CMETA_VALUE_BORROWED && value->borrowed.desc != NULL &&
+          value->borrowed.desc->kind == CMETA_DATA_STRING);
 }
 
 static JINJA_CMETA_STATUS jinja_repeat_string(JINJA_CMETA_PROVIDER *provider,
@@ -4256,8 +4255,8 @@ static JINJA_CMETA_STATUS jinja_absolute_value(JINJA_CMETA_PROVIDER *provider,
   else {
     if (number.integer == INT64_MIN) return JINJA_CMETA_ERR_CAPACITY;
     const int integer_object = operand->kind == JINJA_CMETA_VALUE_INTEGER ||
-        (operand->kind == JINJA_CMETA_VALUE_NODE && operand->node.desc != NULL &&
-         (operand->node.desc->kind == CMETA_DATA_SINT || operand->node.desc->kind == CMETA_DATA_UINT));
+        (operand->kind == JINJA_CMETA_VALUE_BORROWED && operand->borrowed.desc != NULL &&
+         (operand->borrowed.desc->kind == CMETA_DATA_SINT || operand->borrowed.desc->kind == CMETA_DATA_UINT));
     if (integer_object && number.integer >= 0) {
       *result = *operand;
       return JINJA_CMETA_OK;
@@ -4280,7 +4279,6 @@ static JINJA_CMETA_STATUS jinja_create_iterator(JINJA_CMETA_PROVIDER *provider,
     return JINJA_CMETA_ERR_CAPACITY;
   status = jinja_ensure_collection_storage(provider, 1u);
   if (status != JINJA_CMETA_OK) return status;
-  jinja_normalize_call_argument(operand);
   source = jinja_cmeta_values_at(&provider->shared.values, provider->shared.collection_value_count++);
   *source = *operand;
   source->iterator_cursor = 0u;
@@ -4386,8 +4384,7 @@ static JINJA_CMETA_STATUS jinja_loop_iterator_next(JINJA_CMETA_PROVIDER *provide
   status = jinja_ensure_collection_storage(provider, LOOP_PAIR_WIDTH);
   if (status != JINJA_CMETA_OK) return status;
   (*jinja_cmeta_values_at(&provider->shared.values, offset)) =
-      (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_NODE, .node = *child};
-  jinja_normalize_call_argument(jinja_cmeta_values_at(&provider->shared.values, offset));
+      jinja_value_from_node(child);
   (*jinja_cmeta_values_at(&provider->shared.values, offset + 1u)) =
       (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_LOOP, .loop = sequence};
   provider->shared.collection_value_count += LOOP_PAIR_WIDTH;
@@ -4490,17 +4487,13 @@ static int jinja_identity_equal(const JINJA_CMETA_IDENTITY *left,
 }
 
 static JINJA_CMETA_STATUS jinja_value_identify(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_VALUE *value) {
-  if (value->kind == JINJA_CMETA_VALUE_NODE) value->identity = value->node.value_identity;
   if (value->identity.serial != 0u || value->identity.source != NULL) return JINJA_CMETA_OK;
-  if (value->kind == JINJA_CMETA_VALUE_NODE && value->node.expression_kind == 0 &&
-      value->node.object != NULL) {
-    value->identity = (JINJA_CMETA_IDENTITY){.source = value->node.object, .type = value->node.desc};
-    value->node.value_identity = value->identity;
+  if (value->kind == JINJA_CMETA_VALUE_BORROWED && value->borrowed.object != NULL) {
+    value->identity = (JINJA_CMETA_IDENTITY){.source = value->borrowed.object, .type = value->borrowed.desc};
     return JINJA_CMETA_OK;
   }
   if (provider->shared.value_identity == SIZE_MAX) return JINJA_CMETA_ERR_CAPACITY;
   value->identity.serial = ++provider->shared.value_identity;
-  if (value->kind == JINJA_CMETA_VALUE_NODE) value->node.value_identity = value->identity;
   return JINJA_CMETA_OK;
 }
 
@@ -4553,7 +4546,6 @@ static JINJA_CMETA_STATUS jinja_sequence_edge(JINJA_CMETA_PROVIDER *provider,
                                               JINJA_CMETA_VALUE *operand, int last,
                                               JINJA_CMETA_VALUE *result) {
   JINJA_CMETA_VALUE key = {.kind = JINJA_CMETA_VALUE_INTEGER, .integer = last ? -1 : 0};
-  jinja_normalize_call_argument(operand);
   *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_UNDEFINED};
   if (operand->kind == JINJA_CMETA_VALUE_ITERATOR || operand->kind == JINJA_CMETA_VALUE_LOOP) {
     int found;
@@ -4563,35 +4555,34 @@ static JINJA_CMETA_STATUS jinja_sequence_edge(JINJA_CMETA_PROVIDER *provider,
                     result, &found);
   }
   if (operand->kind == JINJA_CMETA_VALUE_UNDEFINED) return JINJA_CMETA_OK;
-  if (operand->kind == JINJA_CMETA_VALUE_NODE &&
-      jinja_is_collection_desc(operand->node.desc)) {
+  if (operand->kind == JINJA_CMETA_VALUE_BORROWED &&
+      jinja_is_collection_desc(operand->borrowed.desc)) {
     const void *element = NULL;
     const cmeta_data_desc *element_data = NULL;
     size_t count = 0u;
     size_t index;
-    JINJA_CMETA_STATUS status = jinja_collection_length(&operand->node, &count);
+    JINJA_CMETA_STATUS status = jinja_collection_length(operand->borrowed, &count);
     if (status != JINJA_CMETA_OK) return status;
     if (count == 0u) return JINJA_CMETA_OK;
     index = last ? count - 1u : 0u;
     status = jinja_collection_element_at(
-        &operand->node, index, &element, &element_data, NULL);
+        operand->borrowed, index, &element, &element_data, NULL);
     if (status != JINJA_CMETA_OK) return status;
     if (element == NULL || element_data == NULL) return JINJA_CMETA_ERR_METADATA;
     *result = (JINJA_CMETA_VALUE){
-        .kind = JINJA_CMETA_VALUE_NODE,
-        .node = {.object = element, .desc = element_data,
-                 .parent = operand->node.parent}};
+        .kind = JINJA_CMETA_VALUE_BORROWED,
+        .borrowed = {.object = element, .desc = element_data}};
     return JINJA_CMETA_OK;
   }
-  if (operand->kind == JINJA_CMETA_VALUE_NODE &&
-      jinja_is_map_desc(operand->node.desc)) {
+  if (operand->kind == JINJA_CMETA_VALUE_BORROWED &&
+      jinja_is_map_desc(operand->borrowed.desc)) {
     size_t count = 0u;
     JINJA_CMETA_STATUS status =
-        jinja_map_unique_count(provider, &operand->node, 0u, &count);
+        jinja_map_unique_count(provider, operand->borrowed, 0u, &count);
     if (status != JINJA_CMETA_OK) return status;
     if (count == 0u) return JINJA_CMETA_OK;
     return jinja_map_key_by_unique_index(
-        provider, &operand->node, last ? count - 1u : 0u, 0u, result);
+        provider, operand->borrowed, last ? count - 1u : 0u, 0u, result);
   }
   if (operand->kind == JINJA_CMETA_VALUE_DICT) {
     size_t i;
@@ -4622,7 +4613,6 @@ static JINJA_CMETA_STATUS jinja_value_length(JINJA_CMETA_PROVIDER *provider,
                                              JINJA_CMETA_VALUE *result) {
   uint64_t count = 0u;
   JINJA_CMETA_STATUS status = JINJA_CMETA_OK;
-  jinja_normalize_call_argument(operand);
   if (operand->kind == JINJA_CMETA_VALUE_LOOP)
     return jinja_loop_attribute(provider, operand->loop, vstr_from_cstr("length"), result);
   if (jinja_value_is_string(operand)) {
@@ -4644,17 +4634,17 @@ static JINJA_CMETA_STATUS jinja_value_length(JINJA_CMETA_PROVIDER *provider,
     status = jinja_dict_unique_count(provider, operand, 0u, &unique);
     if (status != JINJA_CMETA_OK) return status;
     count = unique;
-  } else if (operand->kind == JINJA_CMETA_VALUE_NODE &&
-             jinja_is_collection_desc(operand->node.desc)) {
+  } else if (operand->kind == JINJA_CMETA_VALUE_BORROWED &&
+             jinja_is_collection_desc(operand->borrowed.desc)) {
     size_t borrowed_count = 0u;
-    status = jinja_collection_length(&operand->node, &borrowed_count);
+    status = jinja_collection_length(operand->borrowed, &borrowed_count);
     if (status != JINJA_CMETA_OK) return status;
     count = borrowed_count;
-  } else if (operand->kind == JINJA_CMETA_VALUE_NODE &&
-             jinja_is_map_desc(operand->node.desc)) {
+  } else if (operand->kind == JINJA_CMETA_VALUE_BORROWED &&
+             jinja_is_map_desc(operand->borrowed.desc)) {
     size_t unique_count = 0u;
     status = jinja_map_unique_count(
-        provider, &operand->node, 0u, &unique_count);
+        provider, operand->borrowed, 0u, &unique_count);
     if (status != JINJA_CMETA_OK) return status;
     count = unique_count;
   } else if (operand->kind != JINJA_CMETA_VALUE_UNDEFINED) return JINJA_CMETA_ERR_RENDER;
@@ -4687,9 +4677,9 @@ static JINJA_CMETA_STATUS jinja_batch_width(JINJA_CMETA_PROVIDER *provider,
   *width = SIZE_MAX;
   if (value->kind != JINJA_CMETA_VALUE_BOOL && value->kind != JINJA_CMETA_VALUE_INTEGER &&
       value->kind != JINJA_CMETA_VALUE_FLOAT &&
-      !(value->kind == JINJA_CMETA_VALUE_NODE && value->node.desc != NULL &&
-        (value->node.desc->kind == CMETA_DATA_BOOL || value->node.desc->kind == CMETA_DATA_SINT ||
-         value->node.desc->kind == CMETA_DATA_UINT || value->node.desc->kind == CMETA_DATA_FLOAT)))
+      !(value->kind == JINJA_CMETA_VALUE_BORROWED && value->borrowed.desc != NULL &&
+        (value->borrowed.desc->kind == CMETA_DATA_BOOL || value->borrowed.desc->kind == CMETA_DATA_SINT ||
+         value->borrowed.desc->kind == CMETA_DATA_UINT || value->borrowed.desc->kind == CMETA_DATA_FLOAT)))
     return JINJA_CMETA_OK;
   JINJA_CMETA_SCALAR scalar;
   JINJA_CMETA_STATUS status = jinja_scalar_from_value(provider, value, &scalar);
@@ -4754,10 +4744,10 @@ static JINJA_CMETA_STATUS jinja_iteration_next(JINJA_CMETA_PROVIDER *provider,
           .string = vstr_from_buf((const char *)string.data + scalar.byte_offset, scalar.byte_length)};
     } else if (input->kind == JINJA_CMETA_VALUE_DICT) {
       status = jinja_dict_key_by_unique_index(provider, input, iteration->position, 0u, item);
-    } else if (input->kind == JINJA_CMETA_VALUE_NODE &&
-               jinja_is_map_desc(input->node.desc)) {
+    } else if (input->kind == JINJA_CMETA_VALUE_BORROWED &&
+               jinja_is_map_desc(input->borrowed.desc)) {
       status = jinja_map_key_by_unique_index(
-          provider, &input->node, iteration->position, 0u, item);
+          provider, input->borrowed, iteration->position, 0u, item);
     } else {
       JINJA_CMETA_VALUE key = {.kind = JINJA_CMETA_VALUE_INTEGER, .integer = (int64_t)iteration->position};
       status = jinja_lookup_item(provider, input, &key, 0u, item);
@@ -4767,7 +4757,6 @@ static JINJA_CMETA_STATUS jinja_iteration_next(JINJA_CMETA_PROVIDER *provider,
   if (status != JINJA_CMETA_OK || !*found) return status;
   if (iteration->position >= iteration->max_items) return JINJA_CMETA_ERR_CAPACITY;
   ++iteration->position;
-  jinja_normalize_call_argument(item);
   return jinja_value_identify(provider, item);
 }
 
@@ -4868,10 +4857,8 @@ static JINJA_CMETA_STATUS jinja_batch_value(JINJA_CMETA_PROVIDER *provider,
   JINJA_CMETA_BATCH *batch = (JINJA_CMETA_BATCH *)jinja_provider_zero(provider, 1u, sizeof(*batch));
   if (batch == NULL) return provider->shared.status;
   batch->source.input = *operand;
-  jinja_normalize_call_argument(&batch->source.input);
   batch->linecount = *width;
   batch->fill = fill != NULL ? *fill : (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_NONE};
-  jinja_normalize_call_argument(&batch->fill);
   batch->row_limit = batch->source.max_items = provider->shared.node_capacity;
   if (width->kind == JINJA_CMETA_VALUE_INTEGER && width->integer > 0 &&
       (uint64_t)width->integer < batch->row_limit) batch->row_limit = (size_t)width->integer;
@@ -4899,7 +4886,6 @@ static JINJA_CMETA_STATUS jinja_materialize_list(JINJA_CMETA_PROVIDER *provider,
   size_t count;
   size_t i;
   JINJA_CMETA_STATUS status;
-  jinja_normalize_call_argument(operand);
   if (operand->kind == JINJA_CMETA_VALUE_ITERATOR || operand->kind == JINJA_CMETA_VALUE_LOOP) {
     JINJA_CMETA_NODE consumer = {
         .iterator = operand->kind == JINJA_CMETA_VALUE_LOOP ? operand : operand->iterator};
@@ -4947,16 +4933,15 @@ static JINJA_CMETA_STATUS jinja_materialize_list(JINJA_CMETA_PROVIDER *provider,
       }
       if (!first) return JINJA_CMETA_ERR_RENDER;
       status = jinja_dict_entry_value(provider, operand, dictionary_position++, 0u, item, &ignored);
-    } else if (operand->kind == JINJA_CMETA_VALUE_NODE &&
-               jinja_is_map_desc(operand->node.desc)) {
+    } else if (operand->kind == JINJA_CMETA_VALUE_BORROWED &&
+               jinja_is_map_desc(operand->borrowed.desc)) {
       status = jinja_map_key_by_unique_index(
-          provider, &operand->node, i, 0u, item);
+          provider, operand->borrowed, i, 0u, item);
     } else {
       JINJA_CMETA_VALUE key = {.kind = JINJA_CMETA_VALUE_INTEGER, .integer = (int64_t)i};
       status = jinja_lookup_item(provider, operand, &key, 0u, item);
     }
     if (status != JINJA_CMETA_OK) return status;
-    jinja_normalize_call_argument(item);
     status = jinja_value_identify(provider, item);
     if (status != JINJA_CMETA_OK) return status;
   }
@@ -5024,10 +5009,8 @@ static JINJA_CMETA_STATUS jinja_slicer_value(JINJA_CMETA_PROVIDER *provider,
   JINJA_CMETA_SLICER *slicer = (JINJA_CMETA_SLICER *)jinja_provider_zero(provider, 1u, sizeof(*slicer));
   if (slicer == NULL) return provider->shared.status;
   slicer->input = *operand;
-  jinja_normalize_call_argument(&slicer->input);
   slicer->columns = *columns;
   slicer->fill = fill != NULL ? *fill : (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_NONE};
-  jinja_normalize_call_argument(&slicer->fill);
   JINJA_CMETA_STATUS status = jinja_create_iterator(provider, operand, JINJA_CMETA_ITERATOR_SLICE, result);
   if (status != JINJA_CMETA_OK) { jinja_cmeta_memory_drop(slicer); return status; }
   result->iterator->slicer = slicer;
@@ -5046,10 +5029,9 @@ static JINJA_CMETA_STATUS jinja_slice_value(JINJA_CMETA_PROVIDER *provider,
   uint64_t length;
   size_t offset;
   size_t i;
-  jinja_normalize_call_argument(base);
   if (base->kind == JINJA_CMETA_VALUE_STRING ||
-      (base->kind == JINJA_CMETA_VALUE_NODE && base->node.desc != NULL &&
-       base->node.desc->kind == CMETA_DATA_STRING)) {
+      (base->kind == JINJA_CMETA_VALUE_BORROWED && base->borrowed.desc != NULL &&
+       base->borrowed.desc->kind == CMETA_DATA_STRING)) {
     JINJA_CMETA_SCALAR scalar;
     status = jinja_scalar_from_value(provider, base, &scalar);
     if (status != JINJA_CMETA_OK) return status;
@@ -5060,9 +5042,9 @@ static JINJA_CMETA_STATUS jinja_slice_value(JINJA_CMETA_PROVIDER *provider,
   }
   if (base->kind == JINJA_CMETA_VALUE_RANGE) length = base->range.count;
   else if (jinja_value_is_collection(base->kind)) length = base->collection_item_count;
-  else if (base->kind == JINJA_CMETA_VALUE_NODE && jinja_is_sequence_desc(base->node.desc)) {
+  else if (base->kind == JINJA_CMETA_VALUE_BORROWED && jinja_is_sequence_desc(base->borrowed.desc)) {
     size_t borrowed_count = 0u;
-    status = jinja_collection_length(&base->node, &borrowed_count);
+    status = jinja_collection_length(base->borrowed, &borrowed_count);
     if (status != JINJA_CMETA_OK) return status;
     length = borrowed_count;
   } else return JINJA_CMETA_ERR_RENDER;
@@ -5105,7 +5087,6 @@ static JINJA_CMETA_STATUS jinja_slice_value(JINJA_CMETA_PROVIDER *provider,
     status = jinja_lookup_item(provider, base, &key, depth + 1u,
                                jinja_cmeta_values_at(&provider->shared.values, offset + i));
     if (status != JINJA_CMETA_OK) return status;
-    jinja_normalize_call_argument(jinja_cmeta_values_at(&provider->shared.values, offset + i));
   }
   *result = (JINJA_CMETA_VALUE){
       .kind =
@@ -5124,7 +5105,6 @@ static JINJA_CMETA_STATUS jinja_reverse_value(JINJA_CMETA_PROVIDER *provider,
       .collection_values = parts, .collection_item_count = sizeof(parts) / sizeof(parts[0])};
   JINJA_CMETA_VALUE list;
   JINJA_CMETA_STATUS status;
-  jinja_normalize_call_argument(operand);
   if (jinja_value_is_string(operand))
     return jinja_slice_value(provider, operand, &bounds, 0u, result);
   status = jinja_materialize_list(provider, operand, &list);
@@ -5140,7 +5120,6 @@ static JINJA_CMETA_STATUS jinja_string_value(JINJA_CMETA_PROVIDER *provider,
   if (provider->strict_undefined && operand != NULL &&
       operand->kind == JINJA_CMETA_VALUE_UNDEFINED)
     return JINJA_CMETA_ERR_RENDER;
-  jinja_normalize_call_argument(operand);
   if (jinja_value_is_string(operand)) {
     JINJA_CMETA_SCALAR scalar;
     JINJA_CMETA_STATUS status = jinja_scalar_from_value(provider, operand, &scalar);
@@ -5607,7 +5586,6 @@ static JINJA_CMETA_STATUS jinja_collect_call_input(JINJA_CMETA_PROVIDER *provide
       if (item->value_node >= index) return JINJA_CMETA_ERR_RENDER;
       JINJA_CMETA_STATUS status = jinja_expression_value(provider, context, item->value_node, depth + 1u, &arguments[i]);
       if (status != JINJA_CMETA_OK) return status;
-      jinja_normalize_call_argument(&arguments[i]);
       status = jinja_expand_call_argument(provider, input, item, &arguments[i]);
       if (status != JINJA_CMETA_OK) return status;
     }
@@ -5717,9 +5695,9 @@ static JINJA_CMETA_STATUS jinja_host_call_argument(JINJA_CMETA_PROVIDER *provide
     JINJA_CMETA_CALL_ARGUMENT *destination) {
   destination->descriptor = NULL;
   destination->object = NULL;
-  if (source->kind == JINJA_CMETA_VALUE_NODE && source->node.desc != NULL) {
-    destination->descriptor = source->node.desc;
-    destination->object = source->node.object;
+  if (source->kind == JINJA_CMETA_VALUE_BORROWED && source->borrowed.desc != NULL) {
+    destination->descriptor = source->borrowed.desc;
+    destination->object = source->borrowed.object;
     if (callable->generic) {
       destination->value = (JINJA_CMETA_CALL_VALUE){.kind = JINJA_CMETA_CALL_VALUE_UNDEFINED};
       return JINJA_CMETA_OK;
@@ -5829,7 +5807,6 @@ static JINJA_CMETA_STATUS jinja_invoke_callable(JINJA_CMETA_PROVIDER *provider,
     return JINJA_CMETA_ERR_RENDER;
   status = jinja_expression_value(provider, context, expression->left_node, depth + 1u, target);
   if (status != JINJA_CMETA_OK) return status;
-  jinja_normalize_call_argument(target);
   status = jinja_collect_call_input(provider, context, expression, index, depth, arguments, &input);
   if (status != JINJA_CMETA_OK) return status;
   if (target->kind == JINJA_CMETA_VALUE_LOOP)
@@ -5957,8 +5934,8 @@ static JINJA_CMETA_STATUS jinja_sum_add(JINJA_CMETA_PROVIDER *provider,
   if (status != JINJA_CMETA_OK) return status;
   if (*phase == JINJA_CMETA_SUM_INITIAL) {
     const int boolean = total->kind == JINJA_CMETA_VALUE_BOOL ||
-        (total->kind == JINJA_CMETA_VALUE_NODE && total->node.desc != NULL &&
-         total->node.desc->kind == CMETA_DATA_BOOL);
+        (total->kind == JINJA_CMETA_VALUE_BORROWED && total->borrowed.desc != NULL &&
+         total->borrowed.desc->kind == CMETA_DATA_BOOL);
     *phase = boolean ? JINJA_CMETA_SUM_GENERIC : left.kind == JINJA_CMETA_NUMBER_FLOAT
         ? JINJA_CMETA_SUM_FLOAT : left.integer >= LONG_MIN && left.integer <= LONG_MAX
         ? JINJA_CMETA_SUM_INTEGER : JINJA_CMETA_SUM_GENERIC;
@@ -5999,7 +5976,6 @@ static JINJA_CMETA_STATUS jinja_project_attribute(JINJA_CMETA_PROVIDER *provider
     JINJA_CMETA_VALUE projected;
     JINJA_CMETA_STATUS status = jinja_lookup_item(provider, item, &parts->collection_values[p], 0u, &projected);
     if (status != JINJA_CMETA_OK) return status;
-    jinja_normalize_call_argument(&projected);
     *item = default_value != NULL && projected.kind == JINJA_CMETA_VALUE_UNDEFINED
         ? *default_value : projected;
   }
@@ -6070,9 +6046,9 @@ static JINJA_CMETA_STATUS jinja_join_value(JINJA_CMETA_PROVIDER *provider,
  * generic starts (including bool and integers outside C long) are returned as-is. */
 static JINJA_CMETA_STATUS jinja_sum_empty(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_VALUE *value) {
   if (value->kind != JINJA_CMETA_VALUE_INTEGER && value->kind != JINJA_CMETA_VALUE_FLOAT &&
-      !(value->kind == JINJA_CMETA_VALUE_NODE && value->node.desc != NULL &&
-        (value->node.desc->kind == CMETA_DATA_SINT || value->node.desc->kind == CMETA_DATA_UINT ||
-         value->node.desc->kind == CMETA_DATA_FLOAT))) return JINJA_CMETA_OK;
+      !(value->kind == JINJA_CMETA_VALUE_BORROWED && value->borrowed.desc != NULL &&
+        (value->borrowed.desc->kind == CMETA_DATA_SINT || value->borrowed.desc->kind == CMETA_DATA_UINT ||
+         value->borrowed.desc->kind == CMETA_DATA_FLOAT))) return JINJA_CMETA_OK;
   JINJA_CMETA_SCALAR scalar;
   JINJA_CMETA_STATUS status = jinja_scalar_from_value(provider, value, &scalar);
   if (status != JINJA_CMETA_OK) return status;
@@ -6314,7 +6290,6 @@ static JINJA_CMETA_STATUS jinja_dictsort_value(JINJA_CMETA_PROVIDER *provider,
   size_t key_position = 0u;
   int case_sensitive = 0, reverse = 0;
   JINJA_CMETA_STATUS status;
-  jinja_normalize_call_argument(operand);
   if (operand->kind != JINJA_CMETA_VALUE_DICT) return JINJA_CMETA_ERR_RENDER;
   if (case_value != NULL) {
     status = jinja_value_truthy(provider, case_value, &case_sensitive);
@@ -6390,7 +6365,6 @@ static JINJA_CMETA_STATUS jinja_unique_value(JINJA_CMETA_PROVIDER *provider,
       sizeof(*transform));
   if (transform == NULL) return provider->shared.status;
   transform->source.input = *operand;
-  jinja_normalize_call_argument(&transform->source.input);
   transform->source.max_items = provider->shared.node_capacity;
   transform->kind = JINJA_CMETA_EXPRESSION_UNIQUE;
   transform->prepared = 1;
@@ -6524,7 +6498,6 @@ static JINJA_CMETA_STATUS jinja_random_value(JINJA_CMETA_PROVIDER *provider,
   uint64_t limit;
   uint64_t sample;
   JINJA_CMETA_STATUS status;
-  jinja_normalize_call_argument(operand);
   if (!jinja_value_is_collection(operand->kind) && operand->kind != JINJA_CMETA_VALUE_RANGE &&
       !jinja_value_is_string(operand))
     return JINJA_CMETA_ERR_RENDER;
@@ -6999,7 +6972,7 @@ cleanup:
 }
 
 static JINJA_CMETA_STATUS jinja_json_struct(JINJA_CMETA_PROVIDER *provider,
-                                            const JINJA_CMETA_NODE *node, size_t depth,
+                                            JINJA_CMETA_BORROWED_VIEW node, size_t depth,
                                             int pretty, size_t indent) {
   cmeta_object_ref object = CMETA_OBJECT_REF_INIT;
   cmeta_cleanup cleanup = CMETA_CLEANUP_INIT;
@@ -7007,11 +6980,11 @@ static JINJA_CMETA_STATUS jinja_json_struct(JINJA_CMETA_PROVIDER *provider,
   JINJA_CMETA_STATUS status;
   cmeta_status object_status;
 
-  if (node == NULL || node->object == NULL || !cmeta_data_desc_valid(node->desc) ||
-      node->desc->kind != CMETA_DATA_STRUCT)
+  if (node.object == NULL || !cmeta_data_desc_valid(node.desc) ||
+      node.desc->kind != CMETA_DATA_STRUCT)
     return JINJA_CMETA_ERR_METADATA;
-  shape = (const cmeta_data_struct_shape *)node->desc->shape;
-  object_status = cmeta_object_borrow(&object, (void *)node->object, node->desc, NULL);
+  shape = (const cmeta_data_struct_shape *)node.desc->shape;
+  object_status = cmeta_object_borrow(&object, (void *)node.object, node.desc, NULL);
   if (object_status != CMETA_OK) return JINJA_CMETA_ERR_METADATA;
   object_status = cmeta_cleanup_object(&cleanup, &object);
   if (object_status != CMETA_OK) {
@@ -7039,8 +7012,8 @@ static JINJA_CMETA_STATUS jinja_json_struct(JINJA_CMETA_PROVIDER *provider,
     if (pretty) status = jinja_json_indent(provider, indent, depth + 1u);
     if (status == JINJA_CMETA_OK) status = jinja_json_string(provider, vstr_from_cstr(field->name));
     if (status == JINJA_CMETA_OK) status = jinja_json_write(provider, ": ", 2u);
-    child_value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_NODE,
-        .node = {.object = child, .desc = child_desc, .parent = node->parent}};
+    child_value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_BORROWED,
+        .borrowed = {.object = child, .desc = child_desc}};
     if (status == JINJA_CMETA_OK)
       status = jinja_json_value(provider, &child_value, depth + 1u, pretty, indent);
     if (status == JINJA_CMETA_OK && i + 1u < shape->field_count)
@@ -7063,11 +7036,11 @@ static JINJA_CMETA_STATUS jinja_json_value_impl(JINJA_CMETA_PROVIDER *provider,
     return jinja_json_range(provider, &value->range, depth, pretty, indent);
   if (value->kind == JINJA_CMETA_VALUE_DICT)
     return jinja_json_dict(provider, value, depth, pretty, indent);
-  if (value->kind == JINJA_CMETA_VALUE_NODE) {
-    const cmeta_data_desc *desc = value->node.desc;
-    if (value->node.object == NULL || !cmeta_data_desc_valid(desc)) return JINJA_CMETA_ERR_METADATA;
+  if (value->kind == JINJA_CMETA_VALUE_BORROWED) {
+    const cmeta_data_desc *desc = value->borrowed.desc;
+    if (value->borrowed.object == NULL || !cmeta_data_desc_valid(desc)) return JINJA_CMETA_ERR_METADATA;
     if (desc->kind == CMETA_DATA_STRUCT)
-      return jinja_json_struct(provider, &value->node, depth, pretty, indent);
+      return jinja_json_struct(provider, value->borrowed, depth, pretty, indent);
     if (desc->kind == CMETA_DATA_SEQUENCE || desc->kind == CMETA_DATA_SET) {
       JINJA_CMETA_VALUE source = *value;
       JINJA_CMETA_VALUE list;
@@ -7440,7 +7413,6 @@ static JINJA_CMETA_STATUS jinja_attr_value(JINJA_CMETA_PROVIDER *provider,
   key = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_STRING,
       .string = vstr_from_buf((const char *)scalar.data, scalar.size)};
   if (vstr_utf8_invalid_offset(key.string) != SIZE_MAX) return JINJA_CMETA_ERR_METADATA;
-  jinja_normalize_call_argument(operand);
   *result = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_UNDEFINED};
   if (operand->kind == JINJA_CMETA_VALUE_UNDEFINED) return JINJA_CMETA_ERR_RENDER;
   if (operand->kind == JINJA_CMETA_VALUE_LOOP ||
@@ -7450,11 +7422,11 @@ static JINJA_CMETA_STATUS jinja_attr_value(JINJA_CMETA_PROVIDER *provider,
       (operand->kind == JINJA_CMETA_VALUE_CALLABLE && (operand->callable_kind == JINJA_CMETA_EXPRESSION_MACRO ||
           operand->callable_kind == JINJA_CMETA_EXPRESSION_BLOCK)))
     return jinja_lookup_item(provider, operand, &key, 0u, result);
-  if (operand->kind == JINJA_CMETA_VALUE_NODE) {
-    if (operand->node.object == NULL || !cmeta_data_desc_valid(operand->node.desc))
+  if (operand->kind == JINJA_CMETA_VALUE_BORROWED) {
+    if (operand->borrowed.object == NULL || !cmeta_data_desc_valid(operand->borrowed.desc))
       return JINJA_CMETA_ERR_METADATA;
-    if (operand->node.desc->kind == CMETA_DATA_STRUCT)
-      return jinja_lookup_struct_item(provider, &operand->node, key.string, result);
+    if (operand->borrowed.desc->kind == CMETA_DATA_STRUCT)
+      return jinja_lookup_struct_item(provider, operand->borrowed, key.string, result);
   }
   return JINJA_CMETA_OK;
 }
@@ -7661,7 +7633,6 @@ static JINJA_CMETA_STATUS jinja_convert_number(JINJA_CMETA_PROVIDER *provider,
   const int integer = kind == JINJA_CMETA_EXPRESSION_TO_INT;
   *result = default_value != NULL ? *default_value : (JINJA_CMETA_VALUE){
       .kind = integer ? JINJA_CMETA_VALUE_INTEGER : JINJA_CMETA_VALUE_FLOAT};
-  jinja_normalize_call_argument(operand);
   JINJA_CMETA_SCALAR scalar;
   JINJA_CMETA_STATUS status = jinja_scalar_from_value(provider, operand, &scalar);
   /* Containers and other nonnumeric objects use the filter's default. */
@@ -7751,7 +7722,6 @@ static JINJA_CMETA_STATUS jinja_round_value(JINJA_CMETA_PROVIDER *provider,
   if (status != JINJA_CMETA_OK) return status;
   JINJA_CMETA_VALUE precision = precision_value != NULL ? *precision_value :
       (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_INTEGER};
-  jinja_normalize_call_argument(&precision);
   const double input = number.kind == JINJA_CMETA_NUMBER_INTEGER ? (double)number.integer : number.floating;
   double rounded;
   if (method == COMMON) {
@@ -7908,7 +7878,6 @@ static JINJA_CMETA_STATUS jinja_transform_value(JINJA_CMETA_PROVIDER *provider,
   JINJA_CMETA_TRANSFORM *transform = (JINJA_CMETA_TRANSFORM *)jinja_provider_zero(provider, 1u, sizeof(*transform));
   if (transform == NULL) return provider->shared.status;
   transform->source.input = *operand;
-  jinja_normalize_call_argument(&transform->source.input);
   transform->source.max_items = provider->shared.node_capacity;
   transform->context = context;
   transform->kind = kind;
@@ -8111,7 +8080,6 @@ static JINJA_CMETA_STATUS jinja_apply_filter(JINJA_CMETA_PROVIDER *provider,
   } else {
     int boolean = 0;
     int truthy = 1;
-    jinja_normalize_call_argument(operand);
     if (slots[JINJA_FILTER_SECOND] != SIZE_MAX) {
       status = jinja_value_truthy(provider, &arguments[slots[JINJA_FILTER_SECOND]], &boolean);
     }
@@ -8152,9 +8120,9 @@ static JINJA_CMETA_STATUS jinja_evaluate_filter(JINJA_CMETA_PROVIDER *provider,
 static JINJA_CMETA_STATUS jinja_same_value(JINJA_CMETA_PROVIDER *provider,
     const JINJA_CMETA_VALUE *left, const JINJA_CMETA_VALUE *right, int *result) {
   const int left_bool = left->kind == JINJA_CMETA_VALUE_BOOL ||
-      (left->kind == JINJA_CMETA_VALUE_NODE && left->node.desc != NULL && left->node.desc->kind == CMETA_DATA_BOOL);
+      (left->kind == JINJA_CMETA_VALUE_BORROWED && left->borrowed.desc != NULL && left->borrowed.desc->kind == CMETA_DATA_BOOL);
   const int right_bool = right->kind == JINJA_CMETA_VALUE_BOOL ||
-      (right->kind == JINJA_CMETA_VALUE_NODE && right->node.desc != NULL && right->node.desc->kind == CMETA_DATA_BOOL);
+      (right->kind == JINJA_CMETA_VALUE_BORROWED && right->borrowed.desc != NULL && right->borrowed.desc->kind == CMETA_DATA_BOOL);
   *result = 0;
   if (jinja_identity_equal(&left->identity, &right->identity)) {
     *result = 1;
@@ -8188,9 +8156,9 @@ static JINJA_CMETA_STATUS jinja_same_value(JINJA_CMETA_PROVIDER *provider,
   case JINJA_CMETA_VALUE_MISSING:
     *result = 1;
     break;
-  case JINJA_CMETA_VALUE_NODE:
-    *result = left->node.object == right->node.object &&
-        cmeta_data_desc_equal(left->node.desc, right->node.desc);
+  case JINJA_CMETA_VALUE_BORROWED:
+    *result = left->borrowed.object == right->borrowed.object &&
+        cmeta_data_desc_equal(left->borrowed.desc, right->borrowed.desc);
     break;
   case JINJA_CMETA_VALUE_RANGE:
     *result = left->range.identity == right->range.identity;
@@ -8248,7 +8216,6 @@ static JINJA_CMETA_STATUS jinja_apply_test(JINJA_CMETA_PROVIDER *provider,
     *value = host_result;
     return JINJA_CMETA_OK;
   }
-  jinja_normalize_call_argument(operand);
   for (size_t i = input->positional; i < input->count; ++i) {
     vstr keyword = input->keywords[i];
     if (!((kind == JINJA_CMETA_TEST_DIVISIBLEBY &&
@@ -8683,8 +8650,8 @@ static JINJA_CMETA_STATUS jinja_expression_value_impl(JINJA_CMETA_PROVIDER *prov
     if (status != JINJA_CMETA_OK) return status;
     if (expression->arithmetic == JINJA_CMETA_ARITHMETIC_POSITIVE &&
         scratch.unary.operand.kind != JINJA_CMETA_VALUE_BOOL &&
-        !(scratch.unary.operand.kind == JINJA_CMETA_VALUE_NODE &&
-          scratch.unary.operand.node.desc->kind == CMETA_DATA_BOOL)) {
+        !(scratch.unary.operand.kind == JINJA_CMETA_VALUE_BORROWED &&
+          scratch.unary.operand.borrowed.desc->kind == CMETA_DATA_BOOL)) {
       *value = scratch.unary.operand;
       break;
     }
@@ -8710,8 +8677,6 @@ static JINJA_CMETA_STATUS jinja_expression_value_impl(JINJA_CMETA_PROVIDER *prov
       status = jinja_expression_value(provider, context, expression->right_node, depth + 1u,
                                       &scratch.binary.right_value);
     if (status != JINJA_CMETA_OK) return status;
-    jinja_normalize_call_argument(&scratch.binary.left_value);
-    jinja_normalize_call_argument(&scratch.binary.right_value);
     if (expression->arithmetic == JINJA_CMETA_ARITHMETIC_MODULO &&
         jinja_value_is_string(&scratch.binary.left_value)) {
       status = jinja_format_value(provider, &scratch.binary.left_value, &scratch.binary.right_value, value);
@@ -8743,11 +8708,11 @@ static JINJA_CMETA_STATUS jinja_expression_value_impl(JINJA_CMETA_PROVIDER *prov
     }
     if (expression->arithmetic == JINJA_CMETA_ARITHMETIC_ADD &&
         (scratch.binary.left_value.kind == JINJA_CMETA_VALUE_STRING ||
-         (scratch.binary.left_value.kind == JINJA_CMETA_VALUE_NODE && scratch.binary.left_value.node.desc != NULL &&
-          scratch.binary.left_value.node.desc->kind == CMETA_DATA_STRING))) {
+         (scratch.binary.left_value.kind == JINJA_CMETA_VALUE_BORROWED && scratch.binary.left_value.borrowed.desc != NULL &&
+          scratch.binary.left_value.borrowed.desc->kind == CMETA_DATA_STRING))) {
       if (scratch.binary.right_value.kind != JINJA_CMETA_VALUE_STRING &&
-          !(scratch.binary.right_value.kind == JINJA_CMETA_VALUE_NODE && scratch.binary.right_value.node.desc != NULL &&
-            scratch.binary.right_value.node.desc->kind == CMETA_DATA_STRING))
+          !(scratch.binary.right_value.kind == JINJA_CMETA_VALUE_BORROWED && scratch.binary.right_value.borrowed.desc != NULL &&
+            scratch.binary.right_value.borrowed.desc->kind == CMETA_DATA_STRING))
         return JINJA_CMETA_ERR_RENDER;
       status = jinja_markup_concat(provider, &scratch.binary.left_value, &scratch.binary.right_value, value);
       if (status != JINJA_CMETA_OK) return status;
@@ -8995,13 +8960,13 @@ static void *jinja_provider_value_node_impl(JINJA_CMETA_PROVIDER *provider,
     if (node != NULL) node->string_safe = value->string_safe;
     return node;
   }
-  case JINJA_CMETA_VALUE_NODE:
-    if (value->node.desc->kind == CMETA_DATA_BOOL) {
+  case JINJA_CMETA_VALUE_BORROWED:
+    if (value->borrowed.desc->kind == CMETA_DATA_BOOL) {
       bool boolean;
-      memcpy(&boolean, value->node.object, sizeof(boolean));
+      memcpy(&boolean, value->borrowed.object, sizeof(boolean));
       return jinja_provider_bool_node(provider, boolean, context);
     }
-    return jinja_provider_node(provider, value->node.object, value->node.desc, context);
+    return jinja_provider_node(provider, value->borrowed.object, value->borrowed.desc, context);
   case JINJA_CMETA_VALUE_LIST:
   case JINJA_CMETA_VALUE_TUPLE:
   case JINJA_CMETA_VALUE_DICT:
@@ -9417,7 +9382,6 @@ static int jinja_string_write(const char *text, size_t size, void *opaque) {
 static JINJA_CMETA_STATUS jinja_concat_operand(JINJA_CMETA_STRING_OUTPUT *output,
                                                JINJA_CMETA_VALUE *value) {
   JINJA_CMETA_PROVIDER *provider = output->provider;
-  jinja_normalize_call_argument(value);
   if (value->kind == JINJA_CMETA_VALUE_UNDEFINED) return JINJA_CMETA_OK;
   if (value->kind == JINJA_CMETA_VALUE_MODULE) {
     if (value->instance == NULL || value->instance->module_state != JINJA_CMETA_MODULE_READY)
@@ -9427,8 +9391,8 @@ static JINJA_CMETA_STATUS jinja_concat_operand(JINJA_CMETA_STRING_OUTPUT *output
         ? JINJA_CMETA_OK : provider->shared.status;
   }
   if (value->kind == JINJA_CMETA_VALUE_STRING ||
-      (value->kind == JINJA_CMETA_VALUE_NODE && value->node.desc != NULL &&
-       value->node.desc->kind == CMETA_DATA_STRING)) {
+      (value->kind == JINJA_CMETA_VALUE_BORROWED && value->borrowed.desc != NULL &&
+       value->borrowed.desc->kind == CMETA_DATA_STRING)) {
     JINJA_CMETA_SCALAR scalar;
     JINJA_CMETA_STATUS status = jinja_scalar_from_value(provider, value, &scalar);
     if (status != JINJA_CMETA_OK) return status;
@@ -9931,7 +9895,6 @@ static JINJA_CMETA_STATUS jinja_urlencode_value(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_VALUE *operand, JINJA_CMETA_VALUE *result) {
   enum { PAIR_SIZE = 2, PAIR_LOOKAHEAD = PAIR_SIZE + 1 };
   JINJA_CMETA_STRING_OUTPUT output = {.provider = provider};
-  jinja_normalize_call_argument(operand);
   int iterable;
   JINJA_CMETA_STATUS status = jinja_value_test(provider, operand, JINJA_CMETA_TEST_ITERABLE, &iterable);
   if (status != JINJA_CMETA_OK) return status;
@@ -9978,7 +9941,6 @@ static JINJA_CMETA_STATUS jinja_xmlattr_string(JINJA_CMETA_STRING_OUTPUT *output
 
 static JINJA_CMETA_STATUS jinja_xmlattr_value(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_VALUE *operand, const JINJA_CMETA_VALUE *autospace, JINJA_CMETA_VALUE *result) {
-  jinja_normalize_call_argument(operand);
   if (operand->kind != JINJA_CMETA_VALUE_DICT) return JINJA_CMETA_ERR_RENDER;
   JINJA_CMETA_STRING_OUTPUT output = {.provider = provider};
   JINJA_CMETA_ITERATION source = {.max_items = provider->shared.node_capacity};
@@ -9992,7 +9954,6 @@ static JINJA_CMETA_STATUS jinja_xmlattr_value(JINJA_CMETA_PROVIDER *provider,
     if (status != JINJA_CMETA_OK || !present) break;
     key = pair.collection_values[0];
     value = pair.collection_values[1];
-    jinja_normalize_call_argument(&value);
     if (value.kind == JINJA_CMETA_VALUE_NONE || value.kind == JINJA_CMETA_VALUE_UNDEFINED) continue;
     if (!jinja_value_is_string(&key)) { status = JINJA_CMETA_ERR_RENDER; break; }
     status = jinja_string_value(provider, &key, &name);
@@ -10162,19 +10123,19 @@ static JINJA_CMETA_STATUS jinja_wordwrap_value(JINJA_CMETA_PROVIDER *provider,
   return status;
 }
 
-static JINJA_CMETA_STATUS jinja_read_float(const JINJA_CMETA_NODE *node, double *out) {
-  const cmeta_data_float_shape *shape = (const cmeta_data_float_shape *)node->desc->shape;
-  if (shape == NULL || node->desc->storage_type == NULL ||
-      shape->bits != node->desc->storage_type->size * CHAR_BIT)
+static JINJA_CMETA_STATUS jinja_read_float(JINJA_CMETA_BORROWED_VIEW node, double *out) {
+  const cmeta_data_float_shape *shape = (const cmeta_data_float_shape *)node.desc->shape;
+  if (shape == NULL || node.desc->storage_type == NULL ||
+      shape->bits != node.desc->storage_type->size * CHAR_BIT)
     return JINJA_CMETA_ERR_METADATA;
   if (shape->bits == 32u) {
     float value;
-    memcpy(&value, node->object, sizeof(value));
+    memcpy(&value, node.object, sizeof(value));
     *out = value;
     return JINJA_CMETA_OK;
   }
   if (shape->bits == 64u) {
-    memcpy(out, node->object, sizeof(*out));
+    memcpy(out, node.object, sizeof(*out));
     return JINJA_CMETA_OK;
   }
   return JINJA_CMETA_ERR_METADATA;
@@ -10257,7 +10218,7 @@ static int jinja_dump(void *opaque_node, int (*out_fn)(const char *, size_t, voi
   }
   case CMETA_DATA_SINT: {
     int64_t value;
-    JINJA_CMETA_STATUS status = jinja_read_signed(node, &value);
+    JINJA_CMETA_STATUS status = jinja_read_signed(jinja_node_view(node), &value);
     if (status != JINJA_CMETA_OK) {
       jinja_provider_fail(provider, status);
       return -1;
@@ -10267,7 +10228,7 @@ static int jinja_dump(void *opaque_node, int (*out_fn)(const char *, size_t, voi
   }
   case CMETA_DATA_UINT: {
     uint64_t value;
-    JINJA_CMETA_STATUS status = jinja_read_unsigned(node, &value);
+    JINJA_CMETA_STATUS status = jinja_read_unsigned(jinja_node_view(node), &value);
     if (status != JINJA_CMETA_OK) {
       jinja_provider_fail(provider, status);
       return -1;
@@ -10278,7 +10239,7 @@ static int jinja_dump(void *opaque_node, int (*out_fn)(const char *, size_t, voi
   case CMETA_DATA_FLOAT: {
     double value;
     size_t size;
-    JINJA_CMETA_STATUS status = jinja_read_float(node, &value);
+    JINJA_CMETA_STATUS status = jinja_read_float(jinja_node_view(node), &value);
     if (status != JINJA_CMETA_OK) {
       jinja_provider_fail(provider, status);
       return -1;
@@ -10338,25 +10299,15 @@ static int jinja_dump(void *opaque_node, int (*out_fn)(const char *, size_t, voi
   return 0;
 }
 
-static int jinja_truthy(JINJA_CMETA_PROVIDER *provider, const JINJA_CMETA_NODE *node) {
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_SELF ||
-      node->expression_kind == JINJA_CMETA_EXPRESSION_MODULE ||
-      node->expression_kind == JINJA_CMETA_EXPRESSION_CYCLER ||
-      node->expression_kind == JINJA_CMETA_EXPRESSION_JOINER) return 1;
-  if (node->is_loop_object) {
-    JINJA_CMETA_VALUE length;
-    JINJA_CMETA_STATUS status = jinja_loop_attribute(provider, node->loop_receiver, vstr_from_cstr("length"), &length);
-    if (status != JINJA_CMETA_OK) jinja_provider_fail(provider, status);
-    return status == JINJA_CMETA_OK && length.integer != 0;
+static int jinja_borrowed_truthy(JINJA_CMETA_PROVIDER *provider, JINJA_CMETA_BORROWED_VIEW node) {
+  if (node.object == NULL || !cmeta_data_desc_valid(node.desc)) {
+    jinja_provider_fail(provider, JINJA_CMETA_ERR_METADATA);
+    return 0;
   }
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_ITEMS) return 1;
-  if (node->expression_kind == JINJA_CMETA_EXPRESSION_RANGE) return node->range.count != 0u;
-  if (jinja_expression_is_collection(node->expression_kind))
-    return node->collection_item_count != 0u;
-  switch (node->desc->kind) {
+  switch (node.desc->kind) {
   case CMETA_DATA_BOOL: {
     bool value;
-    memcpy(&value, node->object, sizeof(value));
+    memcpy(&value, node.object, sizeof(value));
     return value != false;
   }
   case CMETA_DATA_SINT: {
@@ -10382,7 +10333,7 @@ static int jinja_truthy(JINJA_CMETA_PROVIDER *provider, const JINJA_CMETA_NODE *
     const unsigned char *data = NULL;
     size_t size = 0u;
     cmeta_status status =
-        cmeta_data_buffer_read(node->desc, node->object, provider->shared.max_string_bytes, &data, &size);
+        cmeta_data_buffer_read(node.desc, node.object, provider->shared.max_string_bytes, &data, &size);
     if (status != CMETA_OK)
       jinja_provider_fail(provider, status == CMETA_CAPACITY_EXCEEDED ? JINJA_CMETA_ERR_CAPACITY
                                                                       : JINJA_CMETA_ERR_METADATA);
@@ -10390,7 +10341,7 @@ static int jinja_truthy(JINJA_CMETA_PROVIDER *provider, const JINJA_CMETA_NODE *
   }
   case CMETA_DATA_ENUM: {
     int64_t value;
-    cmeta_status status = cmeta_data_enum_read(node->desc, node->object, &value);
+    cmeta_status status = cmeta_data_enum_read(node.desc, node.object, &value);
     if (status != CMETA_OK) jinja_provider_fail(provider, JINJA_CMETA_ERR_METADATA);
     return status == CMETA_OK && value != 0;
   }
@@ -10491,7 +10442,7 @@ static JINJA_CMETA_NODE *jinja_iteration_child_at(JINJA_CMETA_NODE *node, unsign
         return NULL;
       }
       node->collection_cursor = cursor;
-      JINJA_CMETA_STATUS status = jinja_collection_borrow_begin(node, &cursor->borrow);
+      JINJA_CMETA_STATUS status = jinja_collection_borrow_begin(jinja_node_view(node), &cursor->borrow);
       if (status == JINJA_CMETA_OK)
         status = jinja_borrow_status(cmeta_data_collection_borrow_size(&cursor->borrow, &cursor->count));
       if (status != JINJA_CMETA_OK) {
@@ -10529,7 +10480,7 @@ static JINJA_CMETA_NODE *jinja_iteration_child_at(JINJA_CMETA_NODE *node, unsign
     JINJA_CMETA_VALUE key;
     size_t count = 0u;
     JINJA_CMETA_STATUS status =
-        jinja_map_unique_count(provider, node, 0u, &count);
+        jinja_map_unique_count(provider, jinja_node_view(node), 0u, &count);
     if (status != JINJA_CMETA_OK || count > (size_t)UINT_MAX ||
         count > provider->shared.node_capacity) {
       jinja_provider_fail(
@@ -10538,7 +10489,7 @@ static JINJA_CMETA_NODE *jinja_iteration_child_at(JINJA_CMETA_NODE *node, unsign
     }
     if ((size_t)index >= count) return NULL;
     status = jinja_map_key_by_unique_index(
-        provider, node, (size_t)index, 0u, &key);
+        provider, jinja_node_view(node), (size_t)index, 0u, &key);
     if (status != JINJA_CMETA_OK) {
       jinja_provider_fail(provider, status);
       return NULL;
@@ -10622,7 +10573,6 @@ static JINJA_CMETA_STATUS jinja_program_value(JINJA_CMETA_PROVIDER *provider,
   JINJA_CMETA_STATUS status;
   if (instruction->expression != SIZE_MAX) {
     status = jinja_expression_value(provider, context, instruction->expression, 0u, value);
-    if (status == JINJA_CMETA_OK) jinja_normalize_call_argument(value);
     return status;
   }
   {
@@ -10639,7 +10589,6 @@ static JINJA_CMETA_STATUS jinja_unpack_values(JINJA_CMETA_PROVIDER *provider,
                                                JINJA_CMETA_VALUE *items) {
   JINJA_CMETA_STATUS status;
   JINJA_CMETA_VALUE length;
-  jinja_normalize_call_argument(value);
   if (value->kind != JINJA_CMETA_VALUE_ITERATOR && value->kind != JINJA_CMETA_VALUE_LOOP) {
     status = jinja_value_length(provider, value, &length);
     if (status != JINJA_CMETA_OK) return status;
@@ -10663,7 +10612,6 @@ static JINJA_CMETA_STATUS jinja_unpack_values(JINJA_CMETA_PROVIDER *provider,
     if (status != JINJA_CMETA_OK) return status;
     if (found != (i < count)) return JINJA_CMETA_ERR_RENDER;
     if (i < count) {
-      jinja_normalize_call_argument(&item);
       (*jinja_cmeta_values_at(&provider->shared.values, offset + i)) = item;
     }
   }
@@ -10727,7 +10675,6 @@ static JINJA_CMETA_STATUS jinja_collect_assignment(JINJA_CMETA_PROVIDER *provide
   const JINJA_CMETA_INSTRUCTION *target = &templ->instructions[(*pc)++];
   if (target->opcode == JINJA_CMETA_OP_ASSIGN || target->opcode == JINJA_CMETA_OP_ASSIGN_ATTRIBUTE) {
     if (*count == JINJA_CMETA_MAX_COMPILED_EXPRESSIONS) return JINJA_CMETA_ERR_CAPACITY;
-    jinja_normalize_call_argument(value);
     pending[(*count)++] = (JINJA_CMETA_BINDING){
         vstr_from_buf(templ->program_strings + target->offset, target->length), *value,
         target->opcode == JINJA_CMETA_OP_ASSIGN_ATTRIBUTE ? target : NULL};
@@ -10842,9 +10789,9 @@ static JINJA_CMETA_STATUS jinja_filtered_cache_until(JINJA_CMETA_PROVIDER *provi
     } else {
       if (source->object == NULL) return JINJA_CMETA_ERR_RENDER;
       if (jinja_is_collection_desc(source->desc))
-        status = jinja_collection_length(source, &count);
+        status = jinja_collection_length(jinja_node_view(source), &count);
       else if (jinja_is_map_desc(source->desc))
-        status = jinja_map_unique_count(provider, source, 0u, &count);
+        status = jinja_map_unique_count(provider, jinja_node_view(source), 0u, &count);
       else
         return JINJA_CMETA_ERR_RENDER;
       if (status != JINJA_CMETA_OK) return status;
@@ -10870,11 +10817,10 @@ static JINJA_CMETA_STATUS jinja_filtered_cache_until(JINJA_CMETA_PROVIDER *provi
       break;
     }
     ++node->loop_state->cursor;
-    JINJA_CMETA_VALUE item = {.kind = JINJA_CMETA_VALUE_NODE, .node = *child};
+    JINJA_CMETA_VALUE item = jinja_value_from_node(child);
     JINJA_CMETA_VALUE test;
     int truth = 0;
     size_t target = node->loop_state->opener + 1u;
-    jinja_normalize_call_argument(&item);
     status = jinja_scope_enter(provider);
     if (status != JINJA_CMETA_OK) return status;
     /* Lookahead can run inside the body: the predicate sees its lexical parent,
@@ -11336,7 +11282,6 @@ static JINJA_CMETA_STATUS jinja_execute_translation(JINJA_CMETA_PROVIDER *provid
         binding->name_length);
     status = jinja_expression_value(provider, context, binding->expression, 0u, &value);
     if (status != JINJA_CMETA_OK) goto cleanup;
-    jinja_normalize_call_argument(&value);
     if (provider->strict_undefined && value.kind == JINJA_CMETA_VALUE_UNDEFINED) {
       status = JINJA_CMETA_ERR_RENDER;
       goto cleanup;
@@ -11791,9 +11736,9 @@ static JINJA_CMETA_STATUS jinja_execute_range_impl(JINJA_CMETA_PROVIDER *provide
       }
       if (!jinja_value_is_container(value.kind) && value.kind != JINJA_CMETA_VALUE_RANGE &&
           value.kind != JINJA_CMETA_VALUE_ITERATOR &&
-          !(value.kind == JINJA_CMETA_VALUE_NODE &&
-            (jinja_is_collection_desc(value.node.desc) ||
-             jinja_is_map_desc(value.node.desc))))
+          !(value.kind == JINJA_CMETA_VALUE_BORROWED &&
+            (jinja_is_collection_desc(value.borrowed.desc) ||
+             jinja_is_map_desc(value.borrowed.desc))))
         return JINJA_CMETA_ERR_RENDER;
       node = jinja_provider_value_node(provider, &value, context);
       if (node == NULL) return provider->shared.status;
@@ -11836,8 +11781,7 @@ static JINJA_CMETA_STATUS jinja_execute_range_impl(JINJA_CMETA_PROVIDER *provide
       if (status != JINJA_CMETA_OK) return status;
       loops[loop_depth - 1u].activation = provider->activation;
       loops[loop_depth - 1u].lexical_scope = provider->lexical_scope;
-      value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_NODE, .node = *child};
-      jinja_normalize_call_argument(&value);
+      value = jinja_value_from_node(child);
       ++pc;
       status = jinja_unpack_assignment(provider, context, &pc, &value);
       if (status != JINJA_CMETA_OK) return status;
@@ -11862,8 +11806,7 @@ static JINJA_CMETA_STATUS jinja_execute_range_impl(JINJA_CMETA_PROVIDER *provide
           status = jinja_scope_load(provider, frame->lexical_scope, frame->activation);
         if (status == JINJA_CMETA_OK) status = jinja_loop_bind(provider, node);
         if (status != JINJA_CMETA_OK) return status;
-        value = (JINJA_CMETA_VALUE){.kind = JINJA_CMETA_VALUE_NODE, .node = *node};
-        jinja_normalize_call_argument(&value);
+        value = jinja_value_from_node(node);
         pc = frame->opener + 1u;
         status = jinja_unpack_assignment(provider, context, &pc, &value);
         if (status != JINJA_CMETA_OK) return status;
@@ -12071,7 +12014,6 @@ static JINJA_CMETA_STATUS jinja_invoke_loop(JINJA_CMETA_PROVIDER *provider,
   if (state->recursive_depth + 1u >= provider->shared.max_render_depth ||
       provider->shared.call_depth >= provider->shared.max_render_depth - 1u) return JINJA_CMETA_ERR_CAPACITY;
   argument = call->values[0];
-  jinja_normalize_call_argument(&argument);
   size_t scopes = provider->scope_depth;
   size_t bindings = provider->binding_count;
   size_t captures = provider->capture_depth;
