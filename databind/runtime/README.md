@@ -318,12 +318,14 @@ builtin 元素必须与 IDL 描述具有相同 CMeta 语义身份，包括整数
 overlay 位不属于 CMeta 值图；调用方发布带状态位的 staging 时也须转移这些位。
 string/bytes 元素所需的独立 owned-buffer 契约尚未纳入 list 准入。
 
-D1a：`DataBindRecord` 的 record-root 构造约束、严格 JSON 选项和 typed getter 暂时保留；
-它不拥有独立的释放、类型名或序列化 API。统一使用 `data_bind_object_free()`、
-`data_bind_object_type_name()` 和 `data_bind_object_serialize_*()`；不提供旧符号转发。
-删除八个重复导出使 C ABI 由 10 更新至 11。调用方必须迁移并重新编译，不能混用旧二进制。
-本次不修改 schema、wire、fingerprint、字段访问或根类型约束。后续构造与类型名收敛由 #762 跟踪。
-字符串格式参数、格式专用 stream 构造器和 `as_*` 便捷读取函数暂未在 D1a 改动。
+D1b：动态对象只有 `DataBindObject` owner；使用 `data_bind_object_from()` 显式选择
+`DataBindFormat`。可选 `DataBindObjectOptions` 指定 record-root 约束、JSON 精确 token/
+未知字段拒绝、CSV 行号。NULL 使用 schema 已准入的任意根和默认转换；不合法的格式/选项组合
+立即失败，未发布结果为 NULL。普通和严格 JSON 共用动态 CMeta identity graph 发布路径。
+typed getter 与借用 view 仍保留；统一使用 object release、type name 与 serializer。
+C ABI 更新至 12；删除旧构造入口及 Record alias，不提供转发。调用方需直接迁移并重新编译，
+不能混用旧二进制。schema、wire、fingerprint、根类型约束及字段访问语义不变。
+字符串格式参数、格式专用 stream 构造器和 `as_*` 便捷读取函数暂未在此阶段改动。
 
 ### 路径查询与 `Salts::QueryVM`
 
@@ -610,8 +612,8 @@ char *output = NULL;
 size_t output_len = 0;
 
 if (data_bind_create("order.schema", &codec, &error) != DATA_BIND_OK) return 1;
-if (data_bind_object_from_json(codec, "Order", input, input_len,
-                               &order, &error) != DATA_BIND_OK) return 1;
+if (data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, input, input_len,
+                             NULL, &order, &error) != DATA_BIND_OK) return 1;
 if (data_bind_object_serialize_json(codec, order, &output,
                                     &output_len, &error) != DATA_BIND_OK) return 1;
 
@@ -735,7 +737,7 @@ if (data_bind_abi_version() != DATA_BIND_ABI_VERSION) {
 }
 ```
 
-DataBind 当前 C ABI 版本为 11。历史 typed runtime 和动态 kind 到 CMeta kind
+DataBind 当前 C ABI 版本为 12。历史 typed runtime 和动态 kind 到 CMeta kind
 的迁移接口已删除，旧调用方必须迁移到 canonical native/schema API 后重新编译。
 Binary 计划要求 ABI 2 和完整的当前记录；旧 provider 必须重新生成，不提供 adapter。
 详细所有权与生成库边界见
