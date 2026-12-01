@@ -53,6 +53,9 @@ add_library(
   src/jinja_cmeta_value_ops.h
   src/jinja_cmeta_compare.c
   src/jinja_cmeta_compare.h
+  src/jinja_cmeta_executor.h
+  src/jinja_cmeta_iterator.c
+  src/jinja_cmeta_iterator.h
   src/jinja_cmeta_internal.h
   src/jinja_float.c
   src/jinja_float.h
