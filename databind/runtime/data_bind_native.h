@@ -148,7 +148,9 @@ data_bind_native_plan_requirements(const DataBindNativePlan *plan);
  * Initialize storage through an already-admitted native plan.
  *
  * No descriptor admission or schema lookup occurs. Runtime max_depth/max_items
- * are checked against cached plan requirements before mutation.
+ * are checked against cached plan requirements before mutation. No traversal
+ * workspace is needed for lifecycle; any supplied workspace must be disjoint
+ * from destination and control records.
  */
 DATA_BIND_API DataBindStatus data_bind_native_plan_init(
     const DataBindNativePlan *plan, const DataBindNativeOptions *options,

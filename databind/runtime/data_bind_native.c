@@ -1862,10 +1862,17 @@ static DataBindStatus native_plan_destination_preflight(
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
                        "Native plan control records alias destination storage");
-  if (diagnostic != NULL &&
-      native_ranges_overlap(diagnostic, sizeof(*diagnostic),
-                            destination, destination_bytes))
-    return DATA_BIND_ERR_INVALID_ARG;
+  if (!native_range_valid(options->workspace, options->workspace_bytes,
+                          NULL, NULL) ||
+      native_ranges_overlap(options->workspace, options->workspace_bytes,
+                            destination, destination_bytes) ||
+      native_ranges_overlap(plan, sizeof(*plan),
+                            options->workspace, options->workspace_bytes) ||
+      native_ranges_overlap(options, sizeof(*options),
+                            options->workspace, options->workspace_bytes))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
+                       root_path,
+                       "Native plan workspace overlaps control or destination storage");
   if (out_path != NULL) *out_path = root_path;
   return DATA_BIND_OK;
 }
@@ -1892,30 +1899,17 @@ static DataBindStatus native_plan_decode_preflight(
   if (reader == NULL || out_arena == NULL)
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path, "Native plan decode arguments must be non-null");
-  if (options->workspace == NULL || options->workspace_bytes == 0u ||
-      !native_range_valid(options->workspace, options->workspace_bytes,
-                          NULL, NULL))
+  if (options->workspace == NULL || options->workspace_bytes == 0u)
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
                        "Native plan workspace is missing or invalid");
-  if (native_ranges_overlap(options->workspace, options->workspace_bytes,
-                            destination, destination_bytes) ||
-      native_ranges_overlap(reader, sizeof(*reader),
+  if (native_ranges_overlap(reader, sizeof(*reader),
                             options->workspace, options->workspace_bytes) ||
       native_ranges_overlap(reader, sizeof(*reader),
-                            destination, destination_bytes) ||
-      native_ranges_overlap(plan, sizeof(*plan),
-                            options->workspace, options->workspace_bytes) ||
-      native_ranges_overlap(options, sizeof(*options),
-                            options->workspace, options->workspace_bytes))
+                            destination, destination_bytes))
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
                        "Native plan control records alias mutable decode storage");
-  if (diagnostic != NULL &&
-      native_ranges_overlap(diagnostic, sizeof(*diagnostic),
-                            options->workspace, options->workspace_bytes))
-    return DATA_BIND_ERR_INVALID_ARG;
-
   arena.base = (unsigned char *)options->workspace;
   arena.size = options->workspace_bytes;
   arena.offset = 0u;

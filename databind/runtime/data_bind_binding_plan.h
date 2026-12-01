@@ -332,10 +332,12 @@ data_bind_binding_plan_error_at(const DataBindBindingPlan *plan, size_t index);
  * owned MessagePlan. Item and owned-byte limits are cumulative across decoded
  * ingress entries/defaults; transport projections do not charge a synthetic
  * MAP root. State-only ABSENT/NULL entries consume no decode usage.
- * On failure, every request /
+ * Root and parameter initialization reuse the admitted plans without traversal
+ * workspace. On failure, every request /
  * parameter staging location initialized by this call is restored to canonical
  * semantic zero, including DataBind optional-presence bits. Return-value
- * storage is not modified by ingress binding.
+ * storage is not modified by ingress binding. If canonical cleanup fails,
+ * return the cleanup error rather than silently reporting successful rollback.
  */
 DATA_BIND_API DataBindStatus data_bind_binding_plan_bind_inputs(
     const DataBindBindingPlan *plan,

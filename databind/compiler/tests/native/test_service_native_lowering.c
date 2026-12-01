@@ -416,12 +416,11 @@ spec("DataBind canonical Service native lowering") {
     check_equal(data_bind_binding_plan_egress_count(plan), (size_t)1u);
 
     {
-      /* The current call-frame lifecycle still uses raw traversal. Leave
-       * only that exact capacity; a second raw per-field decoder cannot
-       * fit both its staging and traversal. */
+      /* Only one scalar transaction staging slot fits. Call lifecycle
+       * and projected field decode must both reuse compiled admission. */
       union {
         DataBindNativeTestAlignment alignment;
-        unsigned char bytes[8u * sizeof(const cmeta_data_desc *)];
+        unsigned char bytes[sizeof(uint32_t)];
       } workspace;
       AddRequest_t staged = {0};
       AddResponse_t result = {0};
@@ -446,6 +445,23 @@ spec("DataBind canonical Service native lowering") {
       options.max_items = 3u;
       options.max_owned_bytes = 0u;
       outcome.kind = DATA_BIND_BINDING_OUTCOME_SUCCESS;
+
+      /* Supplied workspace must remain disjoint even though initialization
+       * no longer writes traversal scratch. Reject before touching the root. */
+      staged.left = 99u;
+      staged.scale = 100u;
+      options.workspace = &staged;
+      options.workspace_bytes = sizeof(staged);
+      check_equal(data_bind_binding_plan_bind_inputs(
+          plan, &provider, &options, &frame, &diagnostic),
+          DATA_BIND_ERR_INVALID_ARG);
+      check_equal(input.opens, 0u);
+      check_equal(staged.left, 99u);
+      check_equal(staged.scale, 100u);
+      AddRequest_clear(&staged);
+      options.workspace = workspace.bytes;
+      options.workspace_bytes = sizeof(workspace.bytes);
+
       for (size_t attempt = 0u; attempt < 3u; ++attempt) {
         input.opens = 0u;
         input.malformed = attempt == 1u;
@@ -467,6 +483,32 @@ spec("DataBind canonical Service native lowering") {
         }
         AddRequest_clear(&staged);
         AddResponse_clear(&result);
+      }
+
+      /* Complete a real call lifetime and consume it without traversal
+       * scratch. The exact-ABI invocation writes the admitted response. */
+      {
+        DataBindBindingCallLifetime lifetime = DATA_BIND_BINDING_CALL_LIFETIME_INIT;
+        int call_status = -99;
+        void *call_params[] = {&staged, &result};
+        frame.return_value = &call_status;
+        frame.return_bytes = sizeof(call_status);
+        input.malformed = 0;
+        input.opens = 0u;
+        check_equal(data_bind_binding_plan_bind_call(
+            plan, &provider, &options, &frame, &lifetime, &diagnostic),
+            DATA_BIND_OK);
+        check_true(data_bind_binding_call_is_live(&lifetime));
+        check_equal(input.opens, 2u);
+        check_true(execution->invoke(execution->context, &call_status, call_params, 2u));
+        check_equal(call_status, 0);
+        check_equal(result.sum, 21u);
+        check_equal(data_bind_binding_call_restore_zero(&lifetime, &diagnostic),
+                    DATA_BIND_OK);
+        check_false(data_bind_binding_call_is_live(&lifetime));
+        check_equal(staged.left, 0u);
+        check_equal(staged.scale, 0u);
+        check_equal(result.sum, 0u);
       }
     }
 
@@ -671,7 +713,7 @@ spec("DataBind canonical Service native lowering") {
     {
       union {
         DataBindNativeTestAlignment alignment;
-        unsigned char bytes[8u * sizeof(const cmeta_data_desc *)];
+        unsigned char bytes[sizeof(NotFound_t) + 1u];
       } workspace;
       DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
       DataBindBindingProvider input_provider = DATA_BIND_BINDING_PROVIDER_INIT;

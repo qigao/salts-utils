@@ -38,7 +38,11 @@ caller still discards the provider staging object on failure. BindingPlan
 borrows native admission from its owned request/response/error MessagePlans;
 ingress, client result and typed-error VALUE decode share the remaining-budget
 execution path. Projected transport entries have no synthetic MAP root charge.
-Call-frame initialization/rollback admission is a separate follow-up. Allocation
+BindingPlan initialization also uses borrowed root/parameter admission and
+rollback uses admitted restore-zero. No descriptor traversal workspace is
+required by call lifecycle; cleanup errors are propagated. Canonical lifecycle
+already restores overlay bytes, so no separate state-reset traversal is needed.
+Allocation
 failure remains OOM, and callers can complete all preparation before opening a
 native cursor. Descriptor lifetime and immutability remain caller obligations.
 
