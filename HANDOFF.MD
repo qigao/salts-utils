@@ -234,4 +234,11 @@
   The shared `tests-msvc` preset compiled SaltsUtils with `/O2`. The prior
   CMake job used the same MSVC version with `/Od /DNDEBUG` and passed all 188
   tests. The `release-msvc-arm64` preset restores that Release setting and
-  `tests-msvc-arm64` inherits it for CI. [ARM64 job](https://github.com/qigao/salts-utils/actions/runs/46750662725/job/143013113765)
+  `tests-msvc-arm64` inherits it for CI. The follow-up native ARM64 job
+  passed 188 tests with `/Od /DNDEBUG /MD` in the generated compile commands.
+  [ARM64 follow-up](https://github.com/qigao/salts-utils/actions/runs/46753219926/job/143022492272)
+- The Linux Clang x64 SDK from the first Slate run exported 45
+  `databind_private_crypto_*` symbols beyond the original CMake export
+  table. The Monocypher target uses Slate's `symbolVisibility: hidden` option
+  to carry over CMake's private visibility setting. A rebuilt Android ARM64
+  DataBind library removed those 45 exports and retained all other symbols.
