@@ -32,8 +32,8 @@ process environment.
 The twelve shared profiles cover Windows x64 and ARM64 with MSVC and
 LLVM-MinGW, Linux x64 and ARM64 with Clang and GCC, Linux x64 Clang TSan,
 macOS ARM64, and Android ARM64 and x64. Both SDK builds use the matrix's Slate
-platform and compiler. The SaltsUtils build uses its `tests-msvc` preset on
-both MSVC architectures. [SDK build script](../.github/ci/build-utils-sdk.ps1)
+platform and compiler. On MSVC ARM64, the `tests-msvc-arm64` preset keeps the
+Release configuration with optimization disabled. [SDK build script](../.github/ci/build-utils-sdk.ps1)
 
 Android builds use the host re2c and Lemon executables for grammar generation.
 They install Android binaries and check 16 KiB ELF load alignment. Native

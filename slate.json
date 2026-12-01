@@ -67,6 +67,18 @@
       "inherits": "release-msvc",
       "tests": true
     },
+    "release-msvc-arm64": {
+      "inherits": "release-msvc",
+      "targetPlatform": "windows-arm64",
+      "toolchain": "msvc-arm64",
+      "options": {
+        "optimization": "none"
+      }
+    },
+    "tests-msvc-arm64": {
+      "inherits": "release-msvc-arm64",
+      "tests": true
+    },
     "debug-tests": {
       "inherits": "debug",
       "tests": true

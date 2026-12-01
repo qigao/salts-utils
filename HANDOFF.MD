@@ -225,4 +225,13 @@
   DLLs retain the previous 288 and 30 named ordinal exports.
 - Android ARM64 and x64 cross-built with NDK 28.2.13676358 and produced SDK
   archives. Every DataBind and Jinja ELF LOAD segment had 16 KiB alignment.
-  Linux, macOS and Windows ARM64 SaltsUtils qualification remain for CI.
+- The first Slate matrix passed Linux Clang/GCC on both architectures,
+  Linux x64 TSan, Windows LLVM-MinGW on both architectures, Windows MSVC x64
+  and both Android cross-builds. The TSan diagnostics recorded
+  `-fsanitize=thread` for all 106 CMeta and 660 SaltsUtils compile commands.
+  [Slate CI #1100](https://github.com/qigao/salts-utils/actions/runs/46750662725)
+- The Windows MSVC ARM64 job in CI #1100 reported 164 passed and 24 failed.
+  The shared `tests-msvc` preset compiled SaltsUtils with `/O2`. The prior
+  CMake job used the same MSVC version with `/Od /DNDEBUG` and passed all 188
+  tests. The `release-msvc-arm64` preset restores that Release setting and
+  `tests-msvc-arm64` inherits it for CI. [ARM64 job](https://github.com/qigao/salts-utils/actions/runs/46750662725/job/143013113765)
