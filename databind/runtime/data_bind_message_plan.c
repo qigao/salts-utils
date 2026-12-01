@@ -1377,6 +1377,17 @@ DataBindStatus data_bind_message_plan_internal_validate_field(
       plan->validation, field_name, field->data, source, error);
 }
 
+const DataBindNativePlan *data_bind_message_plan_internal_root_plan(
+    const DataBindMessagePlan *plan) {
+  return plan->root_plan;
+}
+
+const DataBindNativePlan *data_bind_message_plan_internal_field_plan(
+    const DataBindMessagePlan *plan, const char *field_name) {
+  const DataBindMessageFieldPlan *field = message_field_const(plan, field_name);
+  return field != NULL ? field->native_plan : NULL;
+}
+
 const cserde_token *data_bind_message_plan_internal_default_token(
     const DataBindMessagePlan *plan,
     const char *field_name) {

@@ -2,6 +2,8 @@
 #include "data_bind_method_plan.h"
 #include "service_native_generated.h"
 #include "tinytest.h"
+#include "../../../tests/native_storage/reader_probe.h"
+#include "../../../tests/native_storage/native_test_alignment.h"
 
 #include <cmeta/function.h>
 #include <cflow/function_projection.h>
@@ -183,6 +185,46 @@ static DataBindBindingProvider outcome_provider(OutcomeProviderState *state) {
   provider.commit_output = outcome_commit;
   provider.abort_output = outcome_abort;
   return provider;
+}
+
+typedef struct ServiceInputProbe {
+  NativeReaderProbe reader;
+  NativeReaderProbeStep steps[4];
+  size_t opens;
+  int malformed;
+} ServiceInputProbe;
+
+static DataBindStatus service_open_value(
+    void *context, const DataBindBindingPlanEntry *entry,
+    cserde_reader *reader, DataBindBindingValueState *state,
+    DataBindError *error) {
+  ServiceInputProbe *input = (ServiceInputProbe *)context;
+  static const unsigned char id[] = "id";
+  size_t count = 1u;
+  (void)error;
+  ++input->opens;
+  input->steps[0] = native_reader_probe_token(CSERDE_UINT);
+  if (strcmp(entry->schema_field, "left") == 0)
+    input->steps[0].token.value.uint = 7u;
+  else if (strcmp(entry->schema_field, "scale") == 0) {
+    input->steps[0].token.value.uint = 3u;
+    if (input->malformed)
+      input->steps[0] = native_reader_probe_token(CSERDE_NULL);
+  } else if (strcmp(entry->schema_field, "sum") == 0)
+    input->steps[0].token.value.uint = 21u;
+  else if (strcmp(entry->schema_field, "NotFound") == 0) {
+    input->steps[0] = native_reader_probe_token(CSERDE_MAP_BEGIN);
+    input->steps[1] = native_reader_probe_slice(
+        CSERDE_STRING, id, sizeof(id) - 1u, CSERDE_VIEW_STABLE);
+    input->steps[2] = native_reader_probe_token(
+        input->malformed ? CSERDE_NULL : CSERDE_UINT);
+    input->steps[2].token.value.uint = 41u;
+    input->steps[3] = native_reader_probe_token(CSERDE_MAP_END);
+    count = 4u;
+  } else return DATA_BIND_ERR_SCHEMA;
+  *state = DATA_BIND_VALUE_STATE_VALUE;
+  return native_reader_probe_open(&input->reader, input->steps, count, reader) ==
+                 CSERDE_OK ? DATA_BIND_OK : DATA_BIND_ERR_RUNTIME;
 }
 
 spec("DataBind canonical Service native lowering") {
@@ -372,6 +414,61 @@ spec("DataBind canonical Service native lowering") {
     check_true(data_bind_binding_plan_function(plan) == function);
     check_equal(data_bind_binding_plan_ingress_count(plan), (size_t)2u);
     check_equal(data_bind_binding_plan_egress_count(plan), (size_t)1u);
+
+    {
+      /* The current call-frame lifecycle still uses raw traversal. Leave
+       * only that exact capacity; a second raw per-field decoder cannot
+       * fit both its staging and traversal. */
+      union {
+        DataBindNativeTestAlignment alignment;
+        unsigned char bytes[8u * sizeof(const cmeta_data_desc *)];
+      } workspace;
+      AddRequest_t staged = {0};
+      AddResponse_t result = {0};
+      void *params[] = {NULL, &result};
+      const size_t param_bytes[] = {0u, sizeof(result)};
+      DataBindBindingCallFrame frame = DATA_BIND_BINDING_CALL_FRAME_INIT;
+      DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
+      DataBindBindingProvider provider = DATA_BIND_BINDING_PROVIDER_INIT;
+      DataBindBindingOutcome outcome = DATA_BIND_BINDING_OUTCOME_INIT;
+      ServiceInputProbe input = {0};
+
+      frame.request = &staged;
+      frame.request_bytes = sizeof(staged);
+      frame.params = params;
+      frame.param_bytes = param_bytes;
+      frame.param_count = 2u;
+      provider.context = &input;
+      provider.open_input = service_open_value;
+      options.workspace = workspace.bytes;
+      options.workspace_bytes = sizeof(workspace.bytes);
+      options.max_depth = 8u;
+      options.max_items = 3u;
+      options.max_owned_bytes = 0u;
+      outcome.kind = DATA_BIND_BINDING_OUTCOME_SUCCESS;
+      for (size_t attempt = 0u; attempt < 3u; ++attempt) {
+        input.opens = 0u;
+        input.malformed = attempt == 1u;
+        check_equal(data_bind_binding_plan_bind_inputs(
+            plan, &provider, &options, &frame, &diagnostic),
+            input.malformed ? DATA_BIND_ERR_TYPE_MISMATCH : DATA_BIND_OK);
+        check_equal(input.opens, 2u);
+        if (input.malformed) {
+          check_equal(staged.left, 0u);
+          check_equal(staged.scale, 0u);
+          check_equal(diagnostic.schema_field, "scale");
+        } else {
+          check_equal(staged.left, 7u);
+          check_equal(staged.scale, 3u);
+          check_equal(data_bind_binding_plan_bind_outcome(
+              plan, &provider, &options, &frame, &outcome, &diagnostic),
+              DATA_BIND_OK);
+          check_equal(result.sum, 21u);
+        }
+        AddRequest_clear(&staged);
+        AddResponse_clear(&result);
+      }
+    }
 
     data_bind_binding_plan_free(plan);
     data_bind_free(codec);
@@ -570,6 +667,46 @@ spec("DataBind canonical Service native lowering") {
     check_equal(state.write_calls, (size_t)1u);
     check_equal(state.commit_calls, (size_t)0u);
     check_equal(state.abort_calls, (size_t)1u);
+
+    {
+      union {
+        DataBindNativeTestAlignment alignment;
+        unsigned char bytes[8u * sizeof(const cmeta_data_desc *)];
+      } workspace;
+      DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
+      DataBindBindingProvider input_provider = DATA_BIND_BINDING_PROVIDER_INIT;
+      ServiceInputProbe input = {0};
+      options.workspace = workspace.bytes;
+      options.workspace_bytes = sizeof(workspace.bytes);
+      options.max_depth = 8u;
+      options.max_items = 2u;
+      options.max_owned_bytes = 0u;
+      input_provider.context = &input;
+      input_provider.open_input = service_open_value;
+      outcome = (DataBindBindingOutcome)DATA_BIND_BINDING_OUTCOME_INIT;
+      outcome.kind = DATA_BIND_BINDING_OUTCOME_TYPED_ERROR;
+      outcome.typed_error_index = 0u;
+      outcome.typed_error = "NotFound";
+      for (size_t attempt = 0u; attempt < 3u; ++attempt) {
+        typed_error =
+            (databind_13_ServiceNative_4_Calc_4_Find__error)
+                databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+        input.malformed = attempt == 1u;
+        input.opens = 0u;
+        check_equal(data_bind_binding_plan_bind_outcome(
+            plan, &input_provider, &options, &frame, &outcome, &diagnostic),
+            input.malformed ? DATA_BIND_ERR_TYPE_MISMATCH : DATA_BIND_OK);
+        check_equal(input.opens, 1u);
+        if (input.malformed) {
+          check_equal(typed_error.kind, 0u);
+          check_equal(typed_error.payload.error_1.id, 0u);
+        } else {
+          check_equal(typed_error.kind,
+              databind_13_ServiceNative_4_Calc_4_Find__ERROR_1);
+          check_equal(typed_error.payload.error_1.id, 41u);
+        }
+      }
+    }
 
     data_bind_binding_plan_free(plan);
     data_bind_free(codec);

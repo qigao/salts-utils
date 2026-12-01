@@ -12,6 +12,7 @@
 
 typedef struct DataBindBindingPlanEntryOwned {
   DataBindBindingPlanEntry view;
+  const DataBindNativePlan *native_plan; /* borrowed from owning MessagePlan */
   char *space;
   char *name;
   char *schema_field;
@@ -686,6 +687,11 @@ static DataBindStatus plan_compile_ingress(
     entry->address = address;
     entry->function_param_index = param_index;
     entry->data = native_field->value;
+    owned->native_plan = data_bind_message_plan_internal_field_plan(
+        plan->request_message, field.name);
+    if (owned->native_plan == NULL)
+      return plan_diag_fail(diagnostic, DATA_BIND_ERR_SCHEMA, field.name, NULL,
+                            "Compiled MessagePlan field admission is unavailable");
     entry->native_offset =
         root_param != SIZE_MAX ? native_field->offset : 0u;
     entry->parameter_indirect = indirect;
@@ -901,6 +907,11 @@ static DataBindStatus plan_compile_egress(
     entry->address = address;
     entry->function_param_index = param_index;
     entry->data = native_field->value;
+    owned->native_plan = data_bind_message_plan_internal_field_plan(
+        plan->response_message, field.name);
+    if (owned->native_plan == NULL)
+      return plan_diag_fail(diagnostic, DATA_BIND_ERR_SCHEMA, field.name, NULL,
+                            "Compiled MessagePlan field admission is unavailable");
     entry->native_offset =
         (root_param != SIZE_MAX || use_return) ? native_field->offset : 0u;
     entry->parameter_indirect = indirect;
@@ -1074,6 +1085,8 @@ static DataBindStatus plan_compile_errors(
     entry->address.ordinal = i;
     entry->function_param_index = native->error_param_index;
     entry->data = data;
+    owned->native_plan = data_bind_message_plan_internal_root_plan(
+        plan->error_messages[i]);
     entry->native_offset = binding->payload_offset;
     entry->parameter_indirect = 1;
     entry->required = 1;
@@ -1708,6 +1721,65 @@ int data_bind_binding_call_is_live(
          lifetime->plan != NULL && lifetime->frame != NULL;
 }
 
+static DataBindStatus plan_decode_value(
+    const DataBindNativeOptions *native_options,
+    DataBindNativeDecodeUsage *usage,
+    const DataBindBindingPlanEntryOwned *owned,
+    cserde_reader *reader,
+    void *destination,
+    size_t destination_bytes,
+    DataBindBindingPlanDiagnostic *diagnostic) {
+  const DataBindBindingPlanEntry *entry = owned != NULL ? &owned->view : NULL;
+  DataBindNativeOptions field_options;
+  DataBindNativeDecodeUsage field_usage = {0u, 0u};
+  DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
+  DataBindStatus status;
+
+  if (native_options == NULL || usage == NULL || entry == NULL ||
+      reader == NULL || destination == NULL)
+    return plan_diag_fail(
+        diagnostic, DATA_BIND_ERR_INVALID_ARG,
+        entry != NULL ? entry->schema_field : NULL,
+        entry != NULL ? entry->function_param : NULL,
+        "Invalid BindingPlan decode arguments");
+  if (usage->items > native_options->max_items ||
+      usage->owned_bytes > native_options->max_owned_bytes)
+    return plan_diag_fail(
+        diagnostic, DATA_BIND_ERR_LIMIT,
+        entry->schema_field, entry->function_param,
+        "BindingPlan native budget accounting is inconsistent");
+
+  field_options = *native_options;
+  field_options.max_items = native_options->max_items - usage->items;
+  field_options.max_owned_bytes =
+      native_options->max_owned_bytes - usage->owned_bytes;
+  if (field_options.max_items == 0u)
+    return plan_diag_fail(
+        diagnostic, DATA_BIND_ERR_LIMIT,
+        entry->schema_field, entry->function_param,
+        "BindingPlan native item budget is exhausted");
+
+  status = data_bind_native_plan_decode_usage(
+      owned->native_plan, &field_options, reader, destination, destination_bytes,
+      &field_usage, &native);
+  if (status != DATA_BIND_OK)
+    return plan_diag_fail(
+        diagnostic, status, entry->schema_field, entry->function_param,
+        "%s", native.error.message[0] != '\0'
+                  ? native.error.message
+                  : "BindingPlan native decode failed");
+
+  if (field_usage.items > field_options.max_items ||
+      field_usage.owned_bytes > field_options.max_owned_bytes)
+    return plan_diag_fail(
+        diagnostic, DATA_BIND_ERR_RUNTIME,
+        entry->schema_field, entry->function_param,
+        "BindingPlan native usage exceeded admitted aggregate budget");
+  usage->items += field_usage.items;
+  usage->owned_bytes += field_usage.owned_bytes;
+  return DATA_BIND_OK;
+}
+
 DataBindStatus data_bind_binding_plan_bind_inputs(
     const DataBindBindingPlan *plan,
     const DataBindBindingProvider *provider,
@@ -1718,6 +1790,7 @@ DataBindStatus data_bind_binding_plan_bind_inputs(
   size_t initialized_params = 0u;
   int request_initialized = 0;
   DataBindStatus status;
+  DataBindNativeDecodeUsage usage = {0u, 0u};
 
   if (!plan_diag_header_valid(diagnostic)) return DATA_BIND_ERR_INVALID_ARG;
   plan_diag_clear(diagnostic);
@@ -1759,13 +1832,11 @@ DataBindStatus data_bind_binding_plan_bind_inputs(
   }
 
   for (i = 0u; i < plan->ingress_count; ++i) {
-    DataBindBindingPlanEntryOwned *owned =
-        (DataBindBindingPlanEntryOwned *)&plan->ingress[i];
+    const DataBindBindingPlanEntryOwned *owned = &plan->ingress[i];
     const DataBindBindingPlanEntry *entry = &owned->view;
     cserde_reader reader = {0};
     PlanDefaultReaderContext default_context = {0};
     DataBindError error = DATA_BIND_ERROR_INIT;
-    DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
     void *destination;
     size_t destination_bytes = 0u;
     DataBindBindingValueState input_state = DATA_BIND_VALUE_STATE_ABSENT;
@@ -1844,18 +1915,10 @@ DataBindStatus data_bind_binding_plan_bind_inputs(
       continue;
     }
 
-    status = data_bind_native_decode(
-        native_options, entry->data, &reader, destination,
-        destination_bytes, &native);
-    if (status != DATA_BIND_OK) {
-      status = plan_diag_fail(
-          diagnostic, status, entry->schema_field,
-          entry->function_param, "%s",
-          native.error.message[0] != '\0'
-              ? native.error.message
-              : "Native input decode failed");
-      goto fail;
-    }
+    status = plan_decode_value(
+        native_options, &usage, owned, &reader, destination,
+        destination_bytes, diagnostic);
+    if (status != DATA_BIND_OK) goto fail;
 
     status = plan_validate_ingress_value(
         plan, owned, destination, diagnostic);
@@ -2323,64 +2386,6 @@ static DataBindStatus plan_write_response_outputs(
   return DATA_BIND_OK;
 }
 
-static DataBindStatus plan_client_decode_value(
-    const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
-    const DataBindBindingPlanEntry *entry,
-    cserde_reader *reader,
-    void *destination,
-    size_t destination_bytes,
-    DataBindBindingPlanDiagnostic *diagnostic) {
-  DataBindNativeOptions field_options;
-  DataBindNativeDecodeUsage field_usage = {0u, 0u};
-  DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
-  DataBindStatus status;
-
-  if (native_options == NULL || usage == NULL || entry == NULL ||
-      reader == NULL || destination == NULL)
-    return plan_diag_fail(
-        diagnostic, DATA_BIND_ERR_INVALID_ARG,
-        entry != NULL ? entry->schema_field : NULL,
-        entry != NULL ? entry->function_param : NULL,
-        "Invalid client result decode arguments");
-  if (usage->items > native_options->max_items ||
-      usage->owned_bytes > native_options->max_owned_bytes)
-    return plan_diag_fail(
-        diagnostic, DATA_BIND_ERR_LIMIT,
-        entry->schema_field, entry->function_param,
-        "Client result native budget accounting is inconsistent");
-
-  field_options = *native_options;
-  field_options.max_items = native_options->max_items - usage->items;
-  field_options.max_owned_bytes =
-      native_options->max_owned_bytes - usage->owned_bytes;
-  if (field_options.max_items == 0u)
-    return plan_diag_fail(
-        diagnostic, DATA_BIND_ERR_LIMIT,
-        entry->schema_field, entry->function_param,
-        "Client result native item budget is exhausted");
-
-  status = data_bind_native_decode_usage(
-      &field_options, entry->data, reader, destination, destination_bytes,
-      &field_usage, &native);
-  if (status != DATA_BIND_OK)
-    return plan_diag_fail(
-        diagnostic, status, entry->schema_field, entry->function_param,
-        "%s", native.error.message[0] != '\0'
-                  ? native.error.message
-                  : "Client result native decode failed");
-
-  if (field_usage.items > field_options.max_items ||
-      field_usage.owned_bytes > field_options.max_owned_bytes)
-    return plan_diag_fail(
-        diagnostic, DATA_BIND_ERR_RUNTIME,
-        entry->schema_field, entry->function_param,
-        "Client result native usage exceeded admitted aggregate budget");
-  usage->items += field_usage.items;
-  usage->owned_bytes += field_usage.owned_bytes;
-  return DATA_BIND_OK;
-}
-
 static DataBindStatus plan_client_response_preflight(
     const DataBindBindingPlan *plan,
     const DataBindBindingCallFrame *frame,
@@ -2623,8 +2628,8 @@ static DataBindStatus plan_client_bind_success(
       continue;
     }
 
-    status = plan_client_decode_value(
-        native_options, &usage, entry, &reader,
+    status = plan_decode_value(
+        native_options, &usage, owned, &reader,
         destination, destination_bytes, diagnostic);
     if (status != DATA_BIND_OK) goto fail;
     status = plan_validate_egress_value(plan, owned, destination, diagnostic);
@@ -3037,8 +3042,8 @@ DataBindStatus data_bind_binding_plan_bind_outcome(
       goto typed_error_fail;
     }
 
-    status = plan_client_decode_value(
-        native_options, &usage, entry, &reader,
+    status = plan_decode_value(
+        native_options, &usage, &plan->errors[outcome->typed_error_index], &reader,
         payload, payload_bytes, diagnostic);
     if (status != DATA_BIND_OK) goto typed_error_fail;
 

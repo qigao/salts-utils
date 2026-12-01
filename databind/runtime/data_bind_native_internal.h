@@ -46,18 +46,6 @@ DataBindStatus data_bind_native_plan_decode_usage(
     cserde_reader *reader, void *destination, size_t destination_bytes,
     DataBindNativeDecodeUsage *usage, DataBindNativeDiagnostic *diagnostic);
 
-/*
- * Decode one canonical native value and publish exact runtime budget usage.
- *
- * This is an internal composition seam for MessagePlan. Public native decode
- * ABI remains unchanged. usage is written only on success.
- */
-DataBindStatus data_bind_native_decode_usage(
-    const DataBindNativeOptions *options, const cmeta_data_desc *shape,
-    cserde_reader *reader, void *destination, size_t destination_bytes,
-    DataBindNativeDecodeUsage *usage,
-    DataBindNativeDiagnostic *diagnostic);
-
 #ifdef __cplusplus
 }
 #endif

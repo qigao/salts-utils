@@ -2285,7 +2285,7 @@ DataBindStatus data_bind_native_clear(
 static DataBindStatus native_decode_bounded(
     const DataBindNativeOptions *options, const cmeta_data_desc *shape,
     cserde_reader *reader, void *destination, size_t destination_bytes,
-    size_t max_buffer_bytes, DataBindNativeDecodeUsage *usage,
+    size_t max_buffer_bytes,
     DataBindNativeDiagnostic *diagnostic) {
   NativeArena arena;
   NativePlan plan;
@@ -2381,7 +2381,7 @@ static DataBindStatus native_decode_bounded(
                        "Workspace cannot hold recursive native container scratch");
   return native_decode_admitted(
       options, shape, reader, destination, temporary, arena,
-      root_path, max_buffer_bytes, usage, diagnostic);
+      root_path, max_buffer_bytes, NULL, diagnostic);
 }
 
 /* Both entry points use the same validator, decoder and rollback path. The
@@ -2391,7 +2391,7 @@ DataBindStatus data_bind_native_decode(
     cserde_reader *reader, void *destination, size_t destination_bytes,
     DataBindNativeDiagnostic *diagnostic) {
   return native_decode_bounded(options, shape, reader, destination,
-                               destination_bytes, SIZE_MAX, NULL, diagnostic);
+                               destination_bytes, SIZE_MAX, diagnostic);
 }
 
 DataBindStatus data_bind_native_decode_bounded(
@@ -2399,24 +2399,8 @@ DataBindStatus data_bind_native_decode_bounded(
     cserde_reader *reader, void *destination, size_t destination_bytes,
     size_t max_buffer_bytes, DataBindNativeDiagnostic *diagnostic) {
   return native_decode_bounded(options, shape, reader, destination,
-                               destination_bytes, max_buffer_bytes, NULL,
-                               diagnostic);
+                               destination_bytes, max_buffer_bytes, diagnostic);
 }
-
-DataBindStatus data_bind_native_decode_usage(
-    const DataBindNativeOptions *options, const cmeta_data_desc *shape,
-    cserde_reader *reader, void *destination, size_t destination_bytes,
-    DataBindNativeDecodeUsage *usage,
-    DataBindNativeDiagnostic *diagnostic) {
-  if (usage == NULL)
-    return native_fail(
-        diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK, NULL,
-        "Native decode usage output is required");
-  return native_decode_bounded(
-      options, shape, reader, destination, destination_bytes,
-      SIZE_MAX, usage, diagnostic);
-}
-
 
 typedef struct NativeEncode {
   const DataBindNativeOptions *options;
