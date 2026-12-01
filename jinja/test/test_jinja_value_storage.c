@@ -106,13 +106,14 @@ spec("Jinja retained VALUE spans") {
     enum { SLOT_LIMIT = 64 };
     static const char text[] = "Ada";
     static const int64_t native_integer = 73;
+    JINJA_CMETA_VALUE dictionary = {.kind = JINJA_CMETA_VALUE_DICT};
     store.limit = SLOT_LIMIT;
     JINJA_CMETA_VALUE *addresses[SLOT_LIMIT] = {0};
     for (size_t i = 0u; i < SLOT_LIMIT; ++i) {
       check_equal(jinja_cmeta_values_prepare(&store, i, 1u), JINJA_CMETA_OK);
       addresses[i] = jinja_cmeta_values_at(&store, i);
       check_not_null(addresses[i]);
-      switch (i % 5u) {
+      switch (i % 6u) {
       case 0u:
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_INTEGER, .integer = (int64_t)i};
@@ -129,12 +130,16 @@ spec("Jinja retained VALUE spans") {
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_STRING,
             .string = vstr_from_buf(text, sizeof(text) - 1u),
-            .string_safe = (i % 2u) != 0u};
+            .string_safe = (i / 6u % 2u) != 0u};
         break;
-      default:
+      case 4u:
         *addresses[i] = (JINJA_CMETA_VALUE){
             .kind = JINJA_CMETA_VALUE_BORROWED,
             .borrowed = {.object = &native_integer, .desc = &cmeta_data_int64}};
+        break;
+      default:
+        *addresses[i] = (JINJA_CMETA_VALUE){
+            .kind = JINJA_CMETA_VALUE_NAMESPACE, .namespace_dict = &dictionary};
         break;
       }
       addresses[i]->identity.serial = i + 1u;
@@ -143,7 +148,7 @@ spec("Jinja retained VALUE spans") {
       const JINJA_CMETA_VALUE *saved = jinja_cmeta_values_at(&store, i);
       check_true(saved == addresses[i]);
       check_equal(saved->identity.serial, i + 1u);
-      switch (i % 5u) {
+      switch (i % 6u) {
       case 0u:
         check_equal(saved->kind, JINJA_CMETA_VALUE_INTEGER);
         check_equal(saved->integer, (int64_t)i);
@@ -159,13 +164,18 @@ spec("Jinja retained VALUE spans") {
       case 3u:
         check_equal(saved->kind, JINJA_CMETA_VALUE_STRING);
         check_true(vstr_eq(saved->string, vstr_from_cstr(text)));
-        check_equal(saved->string_safe, (i % 2u) != 0u);
+        check_equal(saved->string_safe, (i / 6u % 2u) != 0u);
         break;
-      default:
+      case 4u:
         check_equal(saved->kind, JINJA_CMETA_VALUE_BORROWED);
         check_true(saved->borrowed.object == &native_integer);
         check_true(saved->borrowed.desc == &cmeta_data_int64);
         check_equal(*(const int64_t *)saved->borrowed.object, native_integer);
+        break;
+      default:
+        check_equal(saved->kind, JINJA_CMETA_VALUE_NAMESPACE);
+        check_true(saved->namespace_dict == &dictionary);
+        check_equal(saved->namespace_dict->kind, JINJA_CMETA_VALUE_DICT);
         break;
       }
     }
