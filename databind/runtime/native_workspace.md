@@ -34,7 +34,11 @@ overlay bytes even after a field fails. Provider-backed object MessagePlan
 uses the same compiled field decode and cumulative item/owned-byte accounting.
 It admits logical root depth/node counts at compile time without requiring
 native offsets for the root. Each temporary is cleaned on every exit; the
-caller still discards the provider staging object on failure. Allocation
+caller still discards the provider staging object on failure. BindingPlan
+borrows native admission from its owned request/response/error MessagePlans;
+ingress, client result and typed-error VALUE decode share the remaining-budget
+execution path. Projected transport entries have no synthetic MAP root charge.
+Call-frame initialization/rollback admission is a separate follow-up. Allocation
 failure remains OOM, and callers can complete all preparation before opening a
 native cursor. Descriptor lifetime and immutability remain caller obligations.
 
