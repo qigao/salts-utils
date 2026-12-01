@@ -1861,7 +1861,7 @@ static DataBindStatus native_plan_storage_preflight(
                             storage_bytes))
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
-                       "Native plan control records alias storage storage");
+                       "Native plan control records alias value storage");
   if (!native_range_valid(options->workspace, options->workspace_bytes,
                           NULL, NULL) ||
       native_ranges_overlap(options->workspace, options->workspace_bytes,
@@ -1872,7 +1872,7 @@ static DataBindStatus native_plan_storage_preflight(
                             options->workspace, options->workspace_bytes))
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
-                       "Native plan workspace overlaps control or storage storage");
+                       "Native plan workspace overlaps control or value storage");
   if (out_path != NULL) *out_path = root_path;
   return DATA_BIND_OK;
 }
