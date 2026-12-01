@@ -10676,63 +10676,49 @@ static DataBindStatus data_bind_object_serialize_csv_canonical(
 typedef DataBindStatus (*data_bind_mapped_serialize_fn)(const DataBindObject *, char **, size_t *,
                                                         DataBindError *);
 
-static DataBindStatus data_bind_object_serialize_with_schema_names(
-    DataBind *codec, const DataBindObject *object, char **out, size_t *out_len,
-    DataBindError *error, data_bind_mapped_serialize_fn serialize) {
+DataBindStatus data_bind_object_serialize_text(
+    DataBind *codec, const DataBindObject *object, DataBindFormat format,
+    char **out_text, size_t *out_len, DataBindError *error) {
   DataBindObject mapped = {0};
   DataBindStatus status;
-  if (out != NULL) *out = NULL;
+  data_bind_mapped_serialize_fn serialize;
+  if (out_text != NULL) *out_text = NULL;
   if (out_len != NULL) *out_len = 0;
-  if (serialize == NULL)
+  if (out_text == NULL)
     return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid schema-aware serializer");
+                        "Invalid text serialization output");
+  switch (format) {
+  case DATA_BIND_FORMAT_JSON:
+    serialize = data_bind_object_serialize_json_canonical;
+    break;
+  case DATA_BIND_FORMAT_YAML:
+    serialize = data_bind_object_serialize_yaml_canonical;
+    break;
+  case DATA_BIND_FORMAT_XML:
+    serialize = data_bind_object_serialize_xml_canonical;
+    break;
+  case DATA_BIND_FORMAT_CSV:
+    serialize = data_bind_object_serialize_csv_canonical;
+    break;
+  default:
+    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
+                        "Invalid text serialization format");
+  }
   status = create_mapped_object(codec, object, &mapped, error);
-  if (status == DATA_BIND_OK) status = serialize(&mapped, out, out_len, error);
+  if (status == DATA_BIND_OK) status = serialize(&mapped, out_text, out_len, error);
   data_bind_value_free(mapped.value);
   return status;
 }
 
-DataBindStatus data_bind_object_serialize_json(DataBind *codec, const DataBindObject *object,
-                                               char **out_json, size_t *out_len,
-                                               DataBindError *error) {
-  return data_bind_object_serialize_with_schema_names(
-      codec, object, out_json, out_len, error, data_bind_object_serialize_json_canonical);
-}
-
-DataBindStatus data_bind_object_serialize_yaml(DataBind *codec, const DataBindObject *object,
-                                               char **out_yaml, size_t *out_len,
-                                               DataBindError *error) {
-  return data_bind_object_serialize_with_schema_names(
-      codec, object, out_yaml, out_len, error, data_bind_object_serialize_yaml_canonical);
-}
-
-DataBindStatus data_bind_object_serialize_xml(DataBind *codec, const DataBindObject *object,
-                                              char **out_xml, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_with_schema_names(
-      codec, object, out_xml, out_len, error, data_bind_object_serialize_xml_canonical);
-}
-
-DataBindStatus data_bind_object_serialize_csv(DataBind *codec, const DataBindObject *object,
-                                              char **out_csv, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_with_schema_names(
-      codec, object, out_csv, out_len, error, data_bind_object_serialize_csv_canonical);
-}
-
-typedef DataBindStatus (*data_bind_object_serialize_fn)(DataBind *, const DataBindObject *, char **,
-                                                        size_t *, DataBindError *);
-
-static DataBindStatus data_bind_object_write(DataBind *codec, const DataBindObject *object,
-                                             DataBindWriteFn write, void *user,
-                                             DataBindError *error,
-                                             data_bind_object_serialize_fn serialize) {
+DataBindStatus data_bind_object_write_text(
+    DataBind *codec, const DataBindObject *object, DataBindFormat format,
+    DataBindWriteFn write, void *user, DataBindError *error) {
   char *text = NULL;
   size_t len = 0;
   DataBindStatus status;
   if (!write)
     return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1, "Invalid serialize writer");
-  status = serialize(codec, object, &text, &len, error);
+  status = data_bind_object_serialize_text(codec, object, format, &text, &len, error);
   if (status != DATA_BIND_OK) return status;
   if (write(text, len, user) != 0) {
     data_bind_serialized_free(text);
@@ -10741,34 +10727,6 @@ static DataBindStatus data_bind_object_write(DataBind *codec, const DataBindObje
   data_bind_serialized_free(text);
   db_error_clear(error);
   return DATA_BIND_OK;
-}
-
-DataBindStatus data_bind_object_write_json(DataBind *codec, const DataBindObject *object,
-                                           DataBindWriteFn write, void *user,
-                                           DataBindError *error) {
-  return data_bind_object_write(codec, object, write, user, error,
-                                data_bind_object_serialize_json);
-}
-
-DataBindStatus data_bind_object_write_yaml(DataBind *codec, const DataBindObject *object,
-                                           DataBindWriteFn write, void *user,
-                                           DataBindError *error) {
-  return data_bind_object_write(codec, object, write, user, error,
-                                data_bind_object_serialize_yaml);
-}
-
-DataBindStatus data_bind_object_write_xml(DataBind *codec, const DataBindObject *object,
-                                          DataBindWriteFn write, void *user,
-                                          DataBindError *error) {
-  return data_bind_object_write(codec, object, write, user, error,
-                                data_bind_object_serialize_xml);
-}
-
-DataBindStatus data_bind_object_write_csv(DataBind *codec, const DataBindObject *object,
-                                          DataBindWriteFn write, void *user,
-                                          DataBindError *error) {
-  return data_bind_object_write(codec, object, write, user, error,
-                                data_bind_object_serialize_csv);
 }
 
 void data_bind_serialized_free(char *data) { json_serialize_free(data); }
