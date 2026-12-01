@@ -69,6 +69,19 @@ typedef struct JINJA_CMETA_COLLECTION_CURSOR {
 
 /* One single-threaded owner for the complete render, including every include.
  * Fixed-address payloads and cumulative budgets survive instance switches. */
+typedef struct JINJA_CMETA_OUTPUT_OWNER {
+  const JINJA_CMETA_RENDERER *renderer;
+  void *renderer_data;
+  JINJA_CMETA_TEXT *capture_buffers;
+  size_t capture_count;
+  size_t capture_bytes;
+  char *slice_bytes;
+  size_t slice_byte_count;
+  size_t pending_string_bytes;
+  const JINJA_CMETA_REPR_FRAME *repr_frame;
+} JINJA_CMETA_OUTPUT_OWNER;
+
+/* Single render owns its sink, retained string arena and capture buffers. */
 typedef struct JINJA_CMETA_RENDER_STATE {
   JINJA_CMETA_CONTEXT *contexts;
   size_t context_count;
@@ -83,12 +96,11 @@ typedef struct JINJA_CMETA_RENDER_STATE {
   vec_alloc_t *collection_cursors;
   unsigned max_render_depth;
   JINJA_CMETA_VALUE_SEMANTICS semantics;
+  JINJA_CMETA_OUTPUT_OWNER output;
   size_t active_expression_depth;
   JINJA_CMETA_VALUE *call_arguments;
   size_t call_argument_count;
   size_t *error_offset;
-  const JINJA_CMETA_RENDERER *renderer;
-  void *renderer_data;
   JINJA_CMETA_NODE *nodes;
   JINJA_CMETA_VALUE *changed_values;
   JINJA_CMETA_VALUE_STORE values;
@@ -96,17 +108,11 @@ typedef struct JINJA_CMETA_RENDER_STATE {
   size_t namespace_count;
   JINJA_CMETA_HELPER *helpers;
   size_t helper_count;
-  JINJA_CMETA_TEXT *capture_buffers;
   /* CMeta field lookup accepts canonical C names. Reuse one render-local
    * terminated adapter for Jinja's length-delimited identifiers and keys. */
   JINJA_CMETA_TEXT field_name;
-  size_t capture_count;
-  size_t capture_bytes;
   size_t collection_value_count;
   JINJA_CMETA_ITERATOR_OWNER iterator_owner;
-  char *slice_bytes;
-  size_t slice_byte_count;
-  size_t pending_string_bytes;
   size_t node_count;
   size_t changed_value_count;
   size_t changed_value_capacity;
@@ -136,7 +142,6 @@ typedef struct JINJA_CMETA_PROVIDER {
   JINJA_CMETA_CLOSURE *caller;
   size_t caller_expression;
   size_t binding_count;
-  const JINJA_CMETA_REPR_FRAME *repr_frame;
   uint64_t random_state;
   JINJA_CMETA_SCOPE scopes[JINJA_CMETA_MAX_BLOCK_DEPTH];
   size_t scope_depth;
@@ -183,15 +188,10 @@ JINJA_CMETA_STATUS jinja_lookup_item(JINJA_CMETA_PROVIDER *provider,
                                             const JINJA_CMETA_VALUE *key, size_t depth,
                                             JINJA_CMETA_VALUE *result);
 
-int jinja_string_bytes_fit(const JINJA_CMETA_PROVIDER *provider, size_t size);
-
 JINJA_CMETA_STATUS jinja_value_truthy(JINJA_CMETA_PROVIDER *provider,
                                              const JINJA_CMETA_VALUE *value, int *result);
 
 /* Shared render services used by builtin execution. */
-JINJA_CMETA_STATUS jinja_dump_value_repr(JINJA_CMETA_PROVIDER *provider,
-    const JINJA_CMETA_VALUE *value, size_t depth,
-    int (*out_fn)(const char *, size_t, void *), void *renderer_data);
 
 JINJA_CMETA_STATUS jinja_lookup_struct_item(JINJA_CMETA_PROVIDER *provider,
     JINJA_CMETA_BORROWED_VIEW base, vstr name, JINJA_CMETA_VALUE *result);
