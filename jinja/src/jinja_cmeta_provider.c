@@ -8575,7 +8575,7 @@ static void jinja_provider_destroy(void *storage) {
     provider->shared.contexts = context->next;
     jinja_cmeta_memory_drop(context);
   }
-  jinja_iterator_owner_destroy(provider);
+  jinja_iterator_owner_destroy(&provider->shared.iterator_owner);
   jinja_cmeta_memory_drop(provider->shared.capture_buffers);
   jinja_cmeta_memory_drop(provider->shared.slice_bytes);
   while (provider->shared.loop_states != NULL) {
