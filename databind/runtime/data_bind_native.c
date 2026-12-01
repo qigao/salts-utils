@@ -1994,6 +1994,21 @@ data_bind_native_plan_requirements(const DataBindNativePlan *plan) {
   return plan != NULL ? &plan->requirements : NULL;
 }
 
+/* Lifecycle after descriptor and storage admission; no graph preflight. */
+static DataBindStatus native_init_admitted(
+    const cmeta_data_desc *shape, void *destination, const char *root_path,
+    DataBindNativeDiagnostic *diagnostic) {
+  DataBindStatus status = native_init_value(diagnostic, shape, destination, root_path);
+  if (status != DATA_BIND_OK) return status;
+  if (!native_value_is_zero(shape, destination)) {
+    (void)native_restore_value(shape, destination);
+    return native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
+                       "Native initialization did not establish semantic zero");
+  }
+  native_reset_diagnostic(diagnostic);
+  return DATA_BIND_OK;
+}
+
 DataBindStatus data_bind_native_plan_init(
     const DataBindNativePlan *plan, const DataBindNativeOptions *options,
     void *destination, size_t destination_bytes,
@@ -2003,16 +2018,24 @@ DataBindStatus data_bind_native_plan_init(
       plan, options, destination, destination_bytes, diagnostic, &root_path);
   if (status != DATA_BIND_OK) return status;
 
-  status = native_init_value(diagnostic, plan->shape, destination, root_path);
+  return native_init_admitted(plan->shape, destination, root_path, diagnostic);
+}
+
+/* Initialize the admitted root of a composed decode. Check its full mutable
+ * workspace and the caller's reader before either can be modified. Unlike
+ * a single native decode, this root uses the caller's field bitmap and the
+ * separately admitted field plans rather than allocating another root. */
+DataBindStatus data_bind_native_plan_init_decode(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    cserde_reader *reader, void *destination, size_t destination_bytes,
+    DataBindNativeDiagnostic *diagnostic) {
+  NativeArena arena;
+  const char *root_path = NULL;
+  DataBindStatus status = native_plan_decode_preflight(
+      plan, options, reader, destination, destination_bytes,
+      diagnostic, &arena, &root_path);
   if (status != DATA_BIND_OK) return status;
-  if (!native_value_is_zero(plan->shape, destination)) {
-    (void)native_restore_value(plan->shape, destination);
-    return native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK,
-                       root_path,
-                       "Native plan initialization did not establish semantic zero");
-  }
-  native_reset_diagnostic(diagnostic);
-  return DATA_BIND_OK;
+  return native_init_admitted(plan->shape, destination, root_path, diagnostic);
 }
 
 DataBindStatus data_bind_native_plan_clear(
@@ -2231,15 +2254,7 @@ DataBindStatus data_bind_native_init(
       options, shape, destination, destination_bytes, diagnostic, &root_path);
   if (status != DATA_BIND_OK) return status;
 
-  status = native_init_value(diagnostic, shape, destination, root_path);
-  if (status != DATA_BIND_OK) return status;
-  if (!native_value_is_zero(shape, destination)) {
-    (void)native_restore_value(shape, destination);
-    return native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-                       "Native initialization did not establish semantic zero");
-  }
-  native_reset_diagnostic(diagnostic);
-  return DATA_BIND_OK;
+  return native_init_admitted(shape, destination, root_path, diagnostic);
 }
 
 DataBindStatus data_bind_native_restore_zero_admitted(

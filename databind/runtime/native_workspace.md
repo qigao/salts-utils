@@ -23,10 +23,15 @@ checks runtime budgets without repeating descriptor admission. Compiled plans
 retain execution requirements only: traversal/lifecycle workspace bytes are
 zero, and the decode requirement is aligned root staging plus peak recursive
 scratch. Unaligned bases are admitted by the actual checked arena layout.
-MessagePlan compiles each native field with its existing logical depth and
-field-capacity policy, then executes those plans with the caller's remaining
-whole-message item and owned-byte budgets. Root lifecycle and provider-backed
-object execution remain separate follow-up work. Allocation
+MessagePlan compiles native root and field admission with its existing logical
+depth and field-capacity policy, then executes those plans with the caller's
+runtime budgets. Root initialization and rollback need no traversal workspace;
+the caller provides a field-seen bitmap followed by checked field staging and
+recursive scratch. The admitted root checks full destination/workspace/reader
+ranges and descriptor depth/item bounds before lifecycle or reader dispatch.
+Rollback uses the already-admitted root to restore reflected owners and state
+overlay bytes even after a field fails. Provider-backed object execution remains
+follow-up work. Allocation
 failure remains OOM, and callers can complete all preparation before opening a
 native cursor. Descriptor lifetime and immutability remain caller obligations.
 
