@@ -12298,7 +12298,7 @@ static JINJA_CMETA_STATUS jinja_render_owned(JINJA_CMETA_PROVIDER *provider,
   return provider->shared.status;
 }
 
-static JINJA_CMETA_STATUS jinja_render(const JINJA_CMETA_TEMPLATE *templ,
+JINJA_CMETA_STATUS jinja_cmeta_render_internal(const JINJA_CMETA_TEMPLATE *templ,
     const cmeta_data_desc *root_desc, const void *root,
     const JINJA_CMETA_RENDER_OPTIONS *options,
     const JINJA_CMETA_RENDERER *renderer, void *renderer_data,
@@ -12316,7 +12316,7 @@ JINJA_CMETA_STATUS jinja_cmeta_render(const JINJA_CMETA_TEMPLATE *templ,
     const cmeta_data_desc *root_desc, const void *root,
     const JINJA_CMETA_RENDER_OPTIONS *options, const JINJA_CMETA_RENDERER *renderer,
     void *renderer_data, JINJA_CMETA_ERROR *error) {
-  JINJA_CMETA_STATUS status = jinja_render(templ, root_desc, root, options,
+  JINJA_CMETA_STATUS status = jinja_cmeta_render_internal(templ, root_desc, root, options,
       renderer, renderer_data, NULL, NULL, error);
   return status;
 }
@@ -12325,7 +12325,7 @@ JINJA_CMETA_STATUS jinja_cmeta_render_ex(const JINJA_CMETA_TEMPLATE *templ,
     const cmeta_data_desc *root_desc, const void *root,
     const JINJA_CMETA_RENDER_OPTIONS *options, const JINJA_CMETA_RUNTIME_CONFIG *config,
     const JINJA_CMETA_RENDERER *renderer, void *renderer_data, JINJA_CMETA_ERROR *error) {
-  return jinja_render(templ, root_desc, root, options, renderer, renderer_data, config, NULL, error);
+  return jinja_cmeta_render_internal(templ, root_desc, root, options, renderer, renderer_data, config, NULL, error);
 }
 
 typedef struct JINJA_STRING_OUTPUT {
@@ -12373,7 +12373,7 @@ JINJA_CMETA_STATUS jinja_cmeta_render_string_ex(const JINJA_CMETA_TEMPLATE *temp
     jinja_cmeta_error_set(error, status, 0u, "unable to initialize the string renderer");
     return status;
   }
-  status = jinja_render(templ, root_desc, root, options, &renderer, &output, config, &memory, error);
+  status = jinja_cmeta_render_internal(templ, root_desc, root, options, &renderer, &output, config, &memory, error);
   if (output.status != JINJA_CMETA_OK) {
     status = output.status;
     jinja_cmeta_error_set(error, status, error == NULL ? 0u : error->offset,
