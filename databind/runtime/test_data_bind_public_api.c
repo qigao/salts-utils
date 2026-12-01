@@ -952,7 +952,7 @@ spec("data_bind public API") {
       check_equal(
           data_bind_value_as_int64(data_bind_value_get(data_bind_object_value(object), "id")),
           INT64_C(9007199254740993));
-      check_equal(data_bind_object_serialize_json(codec, object, &serialized, &serialized_len,
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_JSON, &serialized, &serialized_len,
                                                    &err),
                    DATA_BIND_OK);
       check_not_null(serialized);
@@ -962,7 +962,7 @@ spec("data_bind public API") {
       check(serialized_len == strlen(serialized));
       data_bind_serialized_free(serialized);
 
-      check_equal(data_bind_object_serialize_yaml(codec, object, &yaml, NULL, &err), DATA_BIND_OK);
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_YAML, &yaml, NULL, &err), DATA_BIND_OK);
       check_contains(yaml, "9007199254740993");
       check_null(strstr(yaml, "\"9007199254740993\""));
       check_equal(data_bind_object_from(codec, "Payload", DATA_BIND_FORMAT_YAML, yaml, strlen(yaml),
@@ -977,13 +977,32 @@ spec("data_bind public API") {
       data_bind_object_free(yaml_roundtrip);
       data_bind_serialized_free(yaml);
 
-      check_equal(data_bind_object_serialize_xml(codec, object, &xml, NULL, &err), DATA_BIND_OK);
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_XML, &xml, NULL, &err), DATA_BIND_OK);
       check_contains(xml, "<id>9007199254740993</id>");
       data_bind_serialized_free(xml);
 
-      check_equal(data_bind_object_write_json(codec, object, collect_serialized, &output, &err),
+      check_equal(data_bind_object_write_text(codec, object, DATA_BIND_FORMAT_JSON, collect_serialized, &output, &err),
                    DATA_BIND_OK);
       check_contains(output.data, "9007199254740993");
+      {
+        char *rejected = NULL;
+        size_t rejected_len = 1u;
+        size_t written = output.len;
+        check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_BINARY,
+                                                    &rejected, &rejected_len, &err),
+                    DATA_BIND_ERR_INVALID_ARG);
+        check_null(rejected);
+        check_equal(rejected_len, 0u);
+        check_equal(data_bind_object_write_text(codec, object, DATA_BIND_FORMAT_BINARY,
+                                                collect_serialized, &output, &err),
+                    DATA_BIND_ERR_INVALID_ARG);
+        check_equal(output.len, written);
+        output.len = sizeof(output.data) - 1u;
+        check_equal(data_bind_object_write_text(codec, object, DATA_BIND_FORMAT_JSON,
+                                                collect_serialized, &output, &err),
+                    DATA_BIND_ERR_IO);
+        check_equal(output.len, sizeof(output.data) - 1u);
+      }
       data_bind_object_free(object);
     }
     data_bind_free(codec);
@@ -1030,7 +1049,7 @@ spec("data_bind public API") {
       DataBindMapEntry entry;
       char text[128];
       size_t bytes_len = 0;
-      check_equal(data_bind_object_serialize_csv(codec, object, &csv, &csv_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_CSV, &csv, &csv_len, &err),
                    DATA_BIND_OK);
       check_not_null(csv);
       check_equal(csv_len, strlen(csv));
@@ -1098,11 +1117,11 @@ spec("data_bind public API") {
       check_equal(data_bind_value_get_int64(entry.value, &signed_value), DATA_BIND_OK);
       check(signed_value == INT64_MIN);
 
-      check_equal(data_bind_object_write_csv(codec, object, collect_serialized, &output, &err),
+      check_equal(data_bind_object_write_text(codec, object, DATA_BIND_FORMAT_CSV, collect_serialized, &output, &err),
                    DATA_BIND_OK);
       check_equal(output.len, csv_len);
       check_equal(output.data, csv);
-      check_equal(data_bind_object_serialize_csv(codec, object, NULL, NULL, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_CSV, NULL, NULL, &err),
                    DATA_BIND_ERR_INVALID_ARG);
     }
     data_bind_serialized_free(csv);
@@ -1126,7 +1145,7 @@ spec("data_bind public API") {
                    DATA_BIND_OK);
     }
     if (object) {
-      check_equal(data_bind_object_serialize_csv(codec, object, &csv, NULL, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_CSV, &csv, NULL, &err),
                    DATA_BIND_ERR_TYPE_MISMATCH);
       check_null(csv);
       check_contains(err.message, "losslessly");
@@ -1153,11 +1172,11 @@ spec("data_bind public API") {
     }
     if (object) {
       /* The first cell is complete; the second owns its path when text fails. */
-      check_equal(data_bind_object_serialize_csv(codec, object, &csv, &csv_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_CSV, &csv, &csv_len, &err),
                   DATA_BIND_ERR_TYPE_MISMATCH);
       check_null(csv);
       check_equal(csv_len, 0u);
-      check_equal(data_bind_object_serialize_csv(codec, object, &csv, &csv_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_CSV, &csv, &csv_len, &err),
                   DATA_BIND_ERR_TYPE_MISMATCH);
       check_null(csv);
       check_equal(csv_len, 0u);
@@ -1169,7 +1188,7 @@ spec("data_bind public API") {
                              NULL, &object, &err), DATA_BIND_OK);
     }
     if (object) {
-      check_equal(data_bind_object_serialize_csv(codec, object, &csv, &csv_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_CSV, &csv, &csv_len, &err),
                   DATA_BIND_OK);
       if (csv) {
         check_equal(csv, "id,name\r\n8,ready\r\n");
@@ -1199,7 +1218,7 @@ spec("data_bind public API") {
       check_equal(
           data_bind_value_as_string(data_bind_value_get(data_bind_object_value(object), "name")),
           "yaml");
-      check_equal(data_bind_object_serialize_yaml(codec, object, &serialized, NULL, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_YAML, &serialized, NULL, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_YAML, serialized, strlen(serialized),
                              NULL, &roundtrip, &err),
@@ -1219,7 +1238,7 @@ spec("data_bind public API") {
       check_equal(
           data_bind_value_as_string(data_bind_value_get(data_bind_object_value(object), "name")),
           "xml");
-      check_equal(data_bind_object_serialize_xml(codec, object, &serialized, NULL, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_XML, &serialized, NULL, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_from(codec, "Item", DATA_BIND_FORMAT_XML, serialized, strlen(serialized),
                              NULL, &roundtrip, &err),
@@ -1280,7 +1299,7 @@ spec("data_bind public API") {
         check_equal(time.hour, 9);
         check_equal(time.minute, 30);
         check_equal(time.second, 5);
-        check_equal(data_bind_object_serialize_xml(codec, object, &serialized, NULL, &err),
+        check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_XML, &serialized, NULL, &err),
                      DATA_BIND_OK);
         check_contains(serialized, huge);
         data_bind_serialized_free(serialized);
@@ -1398,7 +1417,7 @@ spec("data_bind public API") {
         check_equal(data_bind_value_get_string(copy, &text, &text_len), DATA_BIND_OK);
         check_equal(text_len, 3u);
         if (text != NULL && text_len == 3u) check_equal(text, "A\0B", 3u);
-        check_equal(data_bind_object_serialize_json(codec, object, &serialized_json,
+        check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_JSON, &serialized_json,
                                                      &serialized_json_len, &err),
                      DATA_BIND_OK);
         check_equal(data_bind_object_from(codec, "Text", DATA_BIND_FORMAT_JSON, serialized_json, serialized_json_len,
@@ -1822,14 +1841,14 @@ spec("data_bind public API") {
                              NULL, &object, &err),
                    DATA_BIND_OK);
       check_equal(data_bind_object_clone(object, &copy), DATA_BIND_OK);
-      check_equal(data_bind_object_serialize_json(equivalent, copy, &output, &output_len, &err),
+      check_equal(data_bind_object_serialize_text(equivalent, copy, DATA_BIND_FORMAT_JSON, &output, &output_len, &err),
                    DATA_BIND_OK);
       check_equal(output, json);
       data_bind_serialized_free(output);
       output = NULL;
       output_len = 0;
 
-      check_equal(data_bind_object_serialize_json(mismatched, object, &output, &output_len, &err),
+      check_equal(data_bind_object_serialize_text(mismatched, object, DATA_BIND_FORMAT_JSON, &output, &output_len, &err),
                    DATA_BIND_ERR_SCHEMA);
       check_null(output);
       check_equal(output_len, 0u);
@@ -2720,21 +2739,21 @@ spec("data_bind public API") {
       check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, json, strlen(json),
                              NULL, &object, &err),
                    DATA_BIND_OK);
-      check_equal(data_bind_object_serialize_json(codec, object, &json_output, &output_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_JSON, &json_output, &output_len, &err),
                    DATA_BIND_OK);
       check_contains(json_output, "\"orderId\":12");
       check_contains(json_output, "\"shipping\"");
       check_contains(json_output, "\"postalCode\":90210");
       check_null(strstr(json_output, "\"id\""));
-      check_equal(data_bind_object_serialize_yaml(codec, object, &yaml_output, &output_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_YAML, &yaml_output, &output_len, &err),
                    DATA_BIND_OK);
       check_contains(yaml_output, "orderId");
       check_contains(yaml_output, "postalCode");
-      check_equal(data_bind_object_serialize_xml(codec, object, &xml_output, &output_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_XML, &xml_output, &output_len, &err),
                    DATA_BIND_OK);
       check_contains(xml_output, "<orderId>12</orderId>");
       check_contains(xml_output, "<postalCode>90210</postalCode>");
-      check_equal(data_bind_object_serialize_csv(codec, object, &csv_output, &output_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_CSV, &csv_output, &output_len, &err),
                    DATA_BIND_OK);
       check_contains(csv_output, "orderId");
       check_contains(csv_output, "shipping.postalCode");
@@ -2826,13 +2845,13 @@ spec("data_bind public API") {
           data_bind_object_from(codec, "Envelope", DATA_BIND_FORMAT_JSON, json, strlen(json),
                              NULL, &object, &err),
           DATA_BIND_OK);
-      check_equal(data_bind_object_serialize_json(codec, object, &mapped_json, &output_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_JSON, &mapped_json, &output_len, &err),
                    DATA_BIND_OK);
       check_contains(mapped_json, "\"payload\":{\"buyOrder\":25}");
-      check_equal(data_bind_object_serialize_xml(codec, object, &mapped_xml, &output_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_XML, &mapped_xml, &output_len, &err),
                    DATA_BIND_OK);
       check_contains(mapped_xml, "<buyOrder>25</buyOrder>");
-      check_equal(data_bind_object_serialize_csv(codec, object, &mapped_csv, &output_len, &err),
+      check_equal(data_bind_object_serialize_text(codec, object, DATA_BIND_FORMAT_CSV, &mapped_csv, &output_len, &err),
                    DATA_BIND_OK);
       check_contains(mapped_csv, "payload.buyOrder");
 
