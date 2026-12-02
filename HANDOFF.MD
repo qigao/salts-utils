@@ -225,6 +225,12 @@
   DLLs retain the previous 288 and 30 named ordinal exports.
 - Android ARM64 and x64 cross-built with NDK 28.2.13676358 and produced SDK
   archives. Every DataBind and Jinja ELF LOAD segment had 16 KiB alignment.
+- The published Android x64 SDK for 0.1.11 shipped a DataBind library with
+  4 KiB ELF LOAD alignment. The Slate packaging script checks every staged
+  shared library before archiving, including Base and libc++. The Android x64
+  packaging entry point passed with NDK 28.2.13676358. Its alignment check
+  rejected that published 4 KiB library from a nested staging directory.
+  [SaltsUtils 0.1.11](https://github.com/qigao/salts-utils/releases/tag/v0.1.11)
 - The first Slate matrix passed Linux Clang/GCC on both architectures,
   Linux x64 TSan, Windows LLVM-MinGW on both architectures, Windows MSVC x64
   and both Android cross-builds. The TSan diagnostics recorded

@@ -20,13 +20,16 @@ slate install @selectors --components runtime,dev --prefix $stage
 
 if ($env:SLATE_PLATFORM.StartsWith('android-')) {
   $readelf = Join-Path $env:ANDROID_NDK_TOOLCHAIN_DIR 'bin/llvm-readelf'
-  foreach ($library in @('libdata_bind.so', 'libjinja_cmeta.so')) {
-    $headers = & $readelf --program-headers --wide "$stage/lib/$library"
+  Get-Item -LiteralPath "$stage/lib/libdata_bind.so", "$stage/lib/libjinja_cmeta.so" | Out-Null
+  $libraries = Get-ChildItem -LiteralPath $stage -Filter '*.so' -File -Recurse -Force
+  foreach ($library in $libraries) {
+    $path = $library.FullName
+    $headers = & $readelf --program-headers --wide $path
     $loads = $headers | Select-String '^\s*LOAD\s+.+\s0x([0-9a-fA-F]+)\s*$'
-    if (!$loads) { throw "No ELF LOAD segments in $library" }
+    if (!$loads) { throw "No ELF LOAD segments in $path" }
     foreach ($load in $loads) {
-      if ([Convert]::ToInt32($load.Matches[0].Groups[1].Value, 16) -lt 16384) {
-        throw "$library has an ELF LOAD segment with less than 16 KiB alignment"
+      if ([Convert]::ToInt64($load.Matches[0].Groups[1].Value, 16) -lt 16KB) {
+        throw "$path has an ELF LOAD segment with less than 16 KiB alignment"
       }
     }
   }

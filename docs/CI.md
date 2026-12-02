@@ -36,8 +36,9 @@ platform and compiler. On MSVC ARM64, the `tests-msvc-arm64` preset keeps the
 Release configuration with optimization disabled. [SDK build script](../.github/ci/build-utils-sdk.ps1)
 
 Android builds use the host re2c and Lemon executables for grammar generation.
-They install Android binaries and check 16 KiB ELF load alignment. Native
-lanes run the build-produced `salts-idlc` to generate and exercise test fixtures.
+They install the Android SDK and check 16 KiB ELF LOAD alignment for every
+staged shared library, including those supplied by upstream SDKs. Native lanes
+run the build-produced `salts-idlc` to generate and exercise test fixtures.
 
 ## Artifacts and release boundary
 
