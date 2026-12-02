@@ -155,15 +155,36 @@ spec("data_bind CMeta adapter") {
     check(range.element_type == data_bind_cmeta_value_ref_type());
     check_equal(cmeta_range_size(&range), 2u);
     check_equal(cmeta_range_next(&range, &cursor, &value_ref), CMETA_GEN_VALUE);
-    check_equal(data_bind_value_as_int(value_ref.value), 3);
+    {
+      int32_t actual = 0;
+      DataBindStatus read_status = data_bind_value_get_int32(value_ref.value, &actual);
+      check_equal(read_status, DATA_BIND_OK);
+      if (read_status == DATA_BIND_OK) {
+        check_equal(actual, 3);
+      }
+    }
     check_equal(cmeta_range_next(&range, &cursor, &value_ref), CMETA_GEN_VALUE_AND_DONE);
-    check_equal(data_bind_value_as_int(value_ref.value), 4);
+    {
+      int32_t actual = 0;
+      DataBindStatus read_status = data_bind_value_get_int32(value_ref.value, &actual);
+      check_equal(read_status, DATA_BIND_OK);
+      if (read_status == DATA_BIND_OK) {
+        check_equal(actual, 4);
+      }
+    }
 
     cursor = (cmeta_range_cursor){0};
     check_equal(data_bind_cmeta_range_init(tags, DATA_BIND_CMETA_RANGE_VALUES, &range),
                 DATA_BIND_OK);
     check_equal(cmeta_range_next(&range, &cursor, &value_ref), CMETA_GEN_VALUE);
-    check(strcmp(data_bind_value_as_string(value_ref.value), "alpha") == 0);
+    {
+      const char *actual = NULL;
+      DataBindStatus read_status = data_bind_value_get_string(value_ref.value, &actual, NULL);
+      check_equal(read_status, DATA_BIND_OK);
+      if (read_status == DATA_BIND_OK) {
+        check(strcmp(actual, "alpha") == 0);
+      }
+    }
 
     cursor = (cmeta_range_cursor){0};
     check_equal(data_bind_cmeta_range_init(attrs, DATA_BIND_CMETA_RANGE_MAP_ENTRIES, &range),
@@ -171,10 +192,24 @@ spec("data_bind CMeta adapter") {
     check(range.element_type == data_bind_cmeta_map_entry_ref_type());
     check_equal(cmeta_range_next(&range, &cursor, &entry_ref), CMETA_GEN_VALUE);
     check(strcmp(entry_ref.key, "x") == 0);
-    check_equal(data_bind_value_as_int(entry_ref.value), 30);
+    {
+      int32_t actual = 0;
+      DataBindStatus read_status = data_bind_value_get_int32(entry_ref.value, &actual);
+      check_equal(read_status, DATA_BIND_OK);
+      if (read_status == DATA_BIND_OK) {
+        check_equal(actual, 30);
+      }
+    }
     check_equal(cmeta_range_next(&range, &cursor, &entry_ref), CMETA_GEN_VALUE_AND_DONE);
     check(strcmp(entry_ref.key, "y") == 0);
-    check_equal(data_bind_value_as_int(entry_ref.value), 40);
+    {
+      int32_t actual = 0;
+      DataBindStatus read_status = data_bind_value_get_int32(entry_ref.value, &actual);
+      check_equal(read_status, DATA_BIND_OK);
+      if (read_status == DATA_BIND_OK) {
+        check_equal(actual, 40);
+      }
+    }
 
     data_bind_value_free(root);
     data_bind_free(codec);

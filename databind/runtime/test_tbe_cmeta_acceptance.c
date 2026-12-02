@@ -600,21 +600,30 @@ suite("real generated and runtime CMeta acceptance") {
     check(data_bind_schema_field_at(left, "Value", 0, &field));
     check_equal(field.name, "count");
     check_equal(field.default_value, "9");
-    check_equal(data_bind_object_from_json(left, "Value", "{}", 2u, &object, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(left, "Value", DATA_BIND_FORMAT_JSON, "{}", 2u,
+                             NULL, &object, &error), DATA_BIND_OK);
     if (object) {
-      check_equal(data_bind_object_serialize_json(left, object, &json, &length, &error), DATA_BIND_OK);
+      check_equal(data_bind_object_serialize_text(left, object, DATA_BIND_FORMAT_JSON, &json, &length, &error), DATA_BIND_OK);
       check_equal(json, "{\"wire_a\":9}");
       data_bind_serialized_free(json); json = NULL;
-      check_equal(data_bind_object_serialize_json(right, object, &json, &length, &error), DATA_BIND_ERR_SCHEMA);
+      check_equal(data_bind_object_serialize_text(right, object, DATA_BIND_FORMAT_JSON, &json, &length, &error), DATA_BIND_ERR_SCHEMA);
       check_null(json);
       check_equal(length, 0u);
       check_equal(error.path, "Value");
       check_not_null(strstr(error.message, "fingerprint"));
       data_bind_object_free(object); object = NULL;
     }
-    check_equal(data_bind_object_from_json(left, "Value", alias_json, sizeof(alias_json) - 1u, &object, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(left, "Value", DATA_BIND_FORMAT_JSON, alias_json, sizeof(alias_json) - 1u,
+                             NULL, &object, &error), DATA_BIND_OK);
     if (object) {
-      check_equal(data_bind_value_as_int(data_bind_value_get(data_bind_object_value(object), "count")), 7);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(data_bind_object_value(object), "count"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 7);
+        }
+      }
       data_bind_object_free(object);
     }
     {

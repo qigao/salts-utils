@@ -1,6 +1,9 @@
 #include "data_bind.h"
 #include "tinytest.h"
 
+static const DataBindObjectOptions record_options = {
+    sizeof(DataBindObjectOptions), DATA_BIND_OBJECT_REQUIRE_RECORD, 0u};
+
 #include <string.h>
 
 spec("data_bind record API") {
@@ -14,8 +17,8 @@ spec("data_bind record API") {
     static const char expected[] =
         "{\"values\":[3,1,3],\"tags\":[\"z\",\"a\"],\"attrs\":{\"z\":9,\"a\":2}}";
     DataBind *codec = NULL;
-    DataBindRecord *record = NULL;
-    DataBindRecord *decoded = NULL;
+    DataBindObject *record = NULL;
+    DataBindObject *decoded = NULL;
     DataBindError error = DATA_BIND_ERROR_INIT;
     char *text = NULL;
     size_t text_len = 0;
@@ -23,14 +26,14 @@ spec("data_bind record API") {
     check_equal(data_bind_create_from_text(schema, sizeof(schema) - 1, &codec, &error),
                 DATA_BIND_OK);
     if (codec == NULL) return;
-    check_equal(data_bind_record_from_json(codec, "Collections", input, sizeof(input) - 1,
-                                          &record, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(codec, "Collections", DATA_BIND_FORMAT_JSON, input, sizeof(input) - 1,
+                             &record_options, &record, &error), DATA_BIND_OK);
     if (record == NULL) {
       data_bind_free(codec);
       return;
     }
 
-    check_equal(data_bind_record_serialize_xml(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_XML, &text, &text_len, &error),
                 DATA_BIND_OK);
     check_contains(text, "<values>3</values><values>1</values><values>3</values>");
     check_contains(text, "<tags>z</tags><tags>a</tags>");
@@ -38,7 +41,7 @@ spec("data_bind record API") {
     data_bind_serialized_free(text);
     text = NULL;
 
-    check_equal(data_bind_record_serialize_csv(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_CSV, &text, &text_len, &error),
                 DATA_BIND_OK);
     check_equal(text,
                 "values[0],values[1],values[2],tags[0],tags[1],attrs.z,attrs.a\r\n"
@@ -46,27 +49,27 @@ spec("data_bind record API") {
     data_bind_serialized_free(text);
     text = NULL;
 
-    check_equal(data_bind_record_serialize_yaml(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_YAML, &text, &text_len, &error),
                 DATA_BIND_OK);
     if (text != NULL) {
-      check_equal(data_bind_record_from_yaml(codec, "Collections", text, text_len,
-                                            &decoded, &error), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, "Collections", DATA_BIND_FORMAT_YAML, text, text_len,
+                             &record_options, &decoded, &error), DATA_BIND_OK);
     }
     data_bind_serialized_free(text);
     text = NULL;
     check_not_null(decoded);
-    check_equal(data_bind_record_serialize_json(codec, decoded, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, decoded, DATA_BIND_FORMAT_JSON, &text, &text_len, &error),
                 DATA_BIND_OK);
     check_equal(text, expected);
     data_bind_serialized_free(text);
     text = NULL;
 
-    check_equal(data_bind_record_serialize_json(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_JSON, &text, &text_len, &error),
                 DATA_BIND_OK);
     check_equal(text, expected);
     data_bind_serialized_free(text);
-    data_bind_record_free(decoded);
-    data_bind_record_free(record);
+    data_bind_object_free(decoded);
+    data_bind_object_free(record);
     data_bind_free(codec);
   }
 
@@ -77,8 +80,8 @@ spec("data_bind record API") {
     static const char xml[] = "<order><id>9</id><symbol>XML</symbol></order>";
     static const char csv[] = "id,symbol\n10,CSV\n";
     DataBind *codec = NULL;
-    DataBindRecord *record = NULL;
-    DataBindRecord *decoded = NULL;
+    DataBindObject *record = NULL;
+    DataBindObject *decoded = NULL;
     DataBindRecordField id_field = DATA_BIND_RECORD_FIELD_INIT;
     DataBindStringView symbol = DATA_BIND_STRING_VIEW_INIT;
     DataBindError error = DATA_BIND_ERROR_INIT;
@@ -94,10 +97,11 @@ spec("data_bind record API") {
     if (codec == NULL) return;
 
     check_equal(
-        data_bind_record_from_json(codec, "Order", json, sizeof(json) - 1, &record, &error),
+        data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1,
+                             &record_options, &record, &error),
         DATA_BIND_OK);
     check_not_null(record);
-    check_equal(data_bind_record_type_name(record), "Order");
+    check_equal(data_bind_object_type_name(record), "Order");
     check_equal(data_bind_record_get_u32(record, "id", &id, &error), DATA_BIND_OK);
     check_equal(id, 7);
     check_equal(data_bind_record_get_string(record, "symbol", &symbol, &error), DATA_BIND_OK);
@@ -109,66 +113,70 @@ spec("data_bind record API") {
     check_equal(data_bind_record_field_get_u32(&id_field, &id, &error), DATA_BIND_OK);
     check_equal(id, 7);
 
-    check_equal(data_bind_record_serialize_json(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_JSON, &text, &text_len, &error),
                  DATA_BIND_OK);
     check_contains(text, "\"id\":7");
     data_bind_serialized_free(text);
     text = NULL;
-    check_equal(data_bind_record_serialize_yaml(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_YAML, &text, &text_len, &error),
                  DATA_BIND_OK);
     check_contains(text, "\"id\": 7");
     data_bind_serialized_free(text);
     text = NULL;
-    check_equal(data_bind_record_serialize_xml(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_XML, &text, &text_len, &error),
                  DATA_BIND_OK);
     check_contains(text, "<id>7</id>");
     data_bind_serialized_free(text);
     text = NULL;
-    check_equal(data_bind_record_serialize_csv(codec, record, &text, &text_len, &error),
+    check_equal(data_bind_object_serialize_text(codec, record, DATA_BIND_FORMAT_CSV, &text, &text_len, &error),
                  DATA_BIND_OK);
     check_contains(text, "id,symbol");
     check_contains(text, "7,JSON");
     data_bind_serialized_free(text);
     text = NULL;
 
-    check_equal(data_bind_record_serialize_bin(codec, record, &wire, &wire_len, &error),
+    check_equal(data_bind_object_serialize_bin(codec, record, &wire, &wire_len, &error),
                  DATA_BIND_OK);
     check_not_null(wire);
     check_greater(wire_len, 0);
     if (wire != NULL) {
-      check_equal(data_bind_record_from_bin(codec, "Order", wire, wire_len, &decoded, &error),
+      check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             &record_options, &decoded, &error),
                    DATA_BIND_OK);
       check_equal(data_bind_record_get_u32(decoded, "id", &id, &error), DATA_BIND_OK);
       check_equal(id, 7);
     }
-    data_bind_record_free(decoded);
+    data_bind_object_free(decoded);
     decoded = NULL;
     data_bind_binary_free(wire);
     wire = NULL;
-    data_bind_record_free(record);
+    data_bind_object_free(record);
     record = NULL;
 
     check_equal(
-        data_bind_record_from_yaml(codec, "Order", yaml, sizeof(yaml) - 1, &record, &error),
+        data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_YAML, yaml, sizeof(yaml) - 1,
+                             &record_options, &record, &error),
         DATA_BIND_OK);
     check_equal(data_bind_record_get_u32(record, "id", &id, &error), DATA_BIND_OK);
     check_equal(id, 8);
-    data_bind_record_free(record);
+    data_bind_object_free(record);
     record = NULL;
 
-    check_equal(data_bind_record_from_xml(codec, "Order", xml, sizeof(xml) - 1, &record, &error),
+    check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_XML, xml, sizeof(xml) - 1,
+                             &record_options, &record, &error),
                  DATA_BIND_OK);
     check_equal(data_bind_record_get_u32(record, "id", &id, &error), DATA_BIND_OK);
     check_equal(id, 9);
-    data_bind_record_free(record);
+    data_bind_object_free(record);
     record = NULL;
 
     check_equal(
-        data_bind_record_from_csv(codec, "Order", csv, sizeof(csv) - 1, 0, &record, &error),
+        data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_CSV, csv, sizeof(csv) - 1,
+                             &(DataBindObjectOptions){sizeof(DataBindObjectOptions), DATA_BIND_OBJECT_REQUIRE_RECORD, 0}, &record, &error),
         DATA_BIND_OK);
     check_equal(data_bind_record_get_u32(record, "id", &id, &error), DATA_BIND_OK);
     check_equal(id, 10);
-    data_bind_record_free(record);
+    data_bind_object_free(record);
     data_bind_free(codec);
   }
 
@@ -181,7 +189,7 @@ spec("data_bind record API") {
     static const char json[] = "{\"header\":{\"seq\":3},\"fills\":[{\"price\":100,\"qty\":2}],"
                                "\"attrs\":{\"desk\":7},\"payload\":\"raw\"}";
     DataBind *codec = NULL;
-    DataBindRecord *record = NULL;
+    DataBindObject *record = NULL;
     DataBindRecordView header = DATA_BIND_RECORD_VIEW_INIT;
     DataBindRecordView fill = DATA_BIND_RECORD_VIEW_INIT;
     DataBindListView fills = DATA_BIND_LIST_VIEW_INIT;
@@ -199,7 +207,8 @@ spec("data_bind record API") {
     check_not_null(codec);
     if (codec == NULL) return;
     check_equal(
-        data_bind_record_from_json(codec, "Order", json, sizeof(json) - 1, &record, &error),
+        data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1,
+                             &record_options, &record, &error),
         DATA_BIND_OK);
     check_not_null(record);
     if (record == NULL) {
@@ -234,7 +243,7 @@ spec("data_bind record API") {
     check_equal(payload.length, 3);
     check_equal(payload.data, "raw", 3);
 
-    data_bind_record_free(record);
+    data_bind_object_free(record);
     data_bind_free(codec);
   }
 
@@ -247,9 +256,9 @@ spec("data_bind record API") {
         "{\"header\":{\"seq\":3},\"fills\":[{\"price\":100,\"qty\":2},"
         "{\"price\":101,\"qty\":4}],\"symbol\":\"XYZ\"}";
     DataBind *codec = NULL;
-    DataBindRecord *source = NULL;
-    DataBindRecord *decoded = NULL;
-    DataBindRecord *failed = NULL;
+    DataBindObject *source = NULL;
+    DataBindObject *decoded = NULL;
+    DataBindObject *failed = NULL;
     DataBindValue *dynamic = NULL;
     DataBindRecordView header = DATA_BIND_RECORD_VIEW_INIT;
     DataBindRecordView fill = DATA_BIND_RECORD_VIEW_INIT;
@@ -267,13 +276,15 @@ spec("data_bind record API") {
     check_equal(data_bind_create_from_text(schema, sizeof(schema) - 1, &codec, &error),
                  DATA_BIND_OK);
     check_equal(
-        data_bind_record_from_json(codec, "Order", json, sizeof(json) - 1, &source, &error),
+        data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1,
+                             &record_options, &source, &error),
         DATA_BIND_OK);
-    check_equal(data_bind_record_serialize_bin(codec, source, &wire, &wire_len, &error),
+    check_equal(data_bind_object_serialize_bin(codec, source, &wire, &wire_len, &error),
                  DATA_BIND_OK);
     check_greater(wire_len, 1);
 
-    check_equal(data_bind_record_from_bin(codec, "Order", wire, wire_len, &decoded, &error),
+    check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             &record_options, &decoded, &error),
                  DATA_BIND_OK);
     check_equal(data_bind_record_get_object(decoded, "header", &header, &error), DATA_BIND_OK);
     check_equal(data_bind_record_view_find_field(&header, "seq", &field, &error), DATA_BIND_OK);
@@ -287,7 +298,7 @@ spec("data_bind record API") {
     check_equal(data_bind_record_view_find_field(&fill, "price", &field, &error), DATA_BIND_OK);
     check_equal(data_bind_record_field_get_i32(&field, &i32, &error), DATA_BIND_OK);
     check_equal(i32, 101);
-    check_equal(data_bind_record_serialize_json(codec, decoded, &roundtrip_json,
+    check_equal(data_bind_object_serialize_text(codec, decoded, DATA_BIND_FORMAT_JSON, &roundtrip_json,
                                                  &roundtrip_json_len, &error),
                  DATA_BIND_OK);
     check_contains(roundtrip_json, "\"header\":{\"seq\":3}");
@@ -296,7 +307,8 @@ spec("data_bind record API") {
     check_equal(data_bind_parse(codec, "Order", wire, wire_len, &dynamic, &error), DATA_BIND_OK);
     check_not_null(data_bind_value_get(data_bind_value_get(dynamic, "header"), "seq"));
 
-    check_equal(data_bind_record_from_bin(codec, "Order", wire, wire_len - 1, &failed, &error),
+    check_equal(data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_BINARY, wire, wire_len - 1,
+                             &record_options, &failed, &error),
                  DATA_BIND_ERR_PARSE);
     check_null(failed);
 
@@ -311,16 +323,16 @@ spec("data_bind record API") {
 
     data_bind_value_free(dynamic);
     data_bind_serialized_free(roundtrip_json);
-    data_bind_record_free(decoded);
+    data_bind_object_free(decoded);
     data_bind_binary_free(wire);
-    data_bind_record_free(source);
+    data_bind_object_free(source);
   }
 
   it("fails strictly for missing fields type mismatches and invalid handles") {
     static const char schema[] = "message Order { uint32 id; string symbol; }";
     static const char json[] = "{\"id\":7,\"symbol\":\"ABC\"}";
     DataBind *codec = NULL;
-    DataBindRecord *record = NULL;
+    DataBindObject *record = NULL;
     DataBindRecordField field = DATA_BIND_RECORD_FIELD_INIT;
     DataBindError error = DATA_BIND_ERROR_INIT;
     uint32_t id = 99;
@@ -328,7 +340,8 @@ spec("data_bind record API") {
     check_equal(data_bind_create_from_text(schema, sizeof(schema) - 1, &codec, &error),
                  DATA_BIND_OK);
     check_equal(
-        data_bind_record_from_json(codec, "Order", json, sizeof(json) - 1, &record, &error),
+        data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1,
+                             &record_options, &record, &error),
         DATA_BIND_OK);
 
     check_equal(data_bind_record_get_u32(record, "missing", &id, &error),
@@ -345,7 +358,7 @@ spec("data_bind record API") {
     check_equal(data_bind_record_find_field(record, "id", &field, &error),
                  DATA_BIND_ERR_INVALID_ARG);
 
-    data_bind_record_free(record);
+    data_bind_object_free(record);
     data_bind_free(codec);
   }
 
@@ -354,16 +367,18 @@ spec("data_bind record API") {
     static const char json[] = "\"Buy\"";
     DataBind *codec = NULL;
     DataBindObject *object = NULL;
-    DataBindRecord *record = NULL;
+    DataBindObject *record = NULL;
     DataBindError error = DATA_BIND_ERROR_INIT;
 
     check_equal(data_bind_create_from_text(schema, sizeof(schema) - 1, &codec, &error),
                  DATA_BIND_OK);
-    check_equal(data_bind_object_from_json(codec, "Side", json, sizeof(json) - 1, &object, &error),
+    check_equal(data_bind_object_from(codec, "Side", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1,
+                             NULL, &object, &error),
                  DATA_BIND_OK);
     check_equal(data_bind_value_kind(data_bind_object_value(object)), DATA_BIND_VALUE_INT);
 
-    check_equal(data_bind_record_from_json(codec, "Side", json, sizeof(json) - 1, &record, &error),
+    check_equal(data_bind_object_from(codec, "Side", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1,
+                             &record_options, &record, &error),
                  DATA_BIND_ERR_TYPE_MISMATCH);
     check_null(record);
     check_equal(error.path, "Side");

@@ -4,6 +4,7 @@
  */
 
 #include "data_bind.h"
+#include "data_bind_temporal_adapter.h"
 #include "data_bind_binary_wire.h"
 #include "tinytest.h"
 #include <core/uuid.h>
@@ -238,20 +239,56 @@ suite("Data Bind") {
             check_not_null(from_json);
             at = require_field(from_json, "at");
             check(data_bind_value_kind(at) == DATA_BIND_VALUE_DATETIME);
-            check(data_bind_value_as_datetime(at, &dt));
+            check_equal(data_bind_value_get_datetime(at, &dt), DATA_BIND_OK);
             check_equal(dt.year, 2006);
-            check_within(data_bind_value_as_datetime_timestamp(at), 1141478874.0, 0.001);
-            check_not_null(data_bind_value_as_datetime_string(at, text, sizeof(text)));
+            {
+              DataBindDateTime datetime;
+              int64_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_datetime(at, &datetime);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                read_status = data_bind_temporal_to_unix_seconds(&datetime, &actual);
+                check_equal(read_status, DATA_BIND_OK);
+              }
+              if (read_status == DATA_BIND_OK) {
+                check(actual == INT64_C(1141478874));
+              }
+            }
+            check_not_null(data_bind_value_format_datetime(at, text, sizeof(text)));
 
             check_not_null(from_csv);
             at = require_field(from_csv, "at");
             check(data_bind_value_kind(at) == DATA_BIND_VALUE_DATETIME);
-            check_within(data_bind_value_as_datetime_timestamp(at), 1141478874.0, 0.001);
+            {
+              DataBindDateTime datetime;
+              int64_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_datetime(at, &datetime);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                read_status = data_bind_temporal_to_unix_seconds(&datetime, &actual);
+                check_equal(read_status, DATA_BIND_OK);
+              }
+              if (read_status == DATA_BIND_OK) {
+                check(actual == INT64_C(1141478874));
+              }
+            }
 
             check_not_null(from_xml);
             at = require_field(from_xml, "at");
             check(data_bind_value_kind(at) == DATA_BIND_VALUE_DATETIME);
-            check_within(data_bind_value_as_datetime_timestamp(at), 1141478874.0, 0.001);
+            {
+              DataBindDateTime datetime;
+              int64_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_datetime(at, &datetime);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                read_status = data_bind_temporal_to_unix_seconds(&datetime, &actual);
+                check_equal(read_status, DATA_BIND_OK);
+              }
+              if (read_status == DATA_BIND_OK) {
+                check(actual == INT64_C(1141478874));
+              }
+            }
           }
 
           (void)dt_text;
@@ -309,9 +346,9 @@ suite("Data Bind") {
             check_equal(time.millisecond, 123);
             check(data_bind_value_get_duration_milliseconds(span, &duration_ms) == DATA_BIND_OK);
             check_equal((int)duration_ms, 5405250);
-            check_equal(data_bind_value_as_date_string(d, text, sizeof(text)), "2026-06-28");
-            check_equal(data_bind_value_as_time_string(t, text, sizeof(text)), "09:30:05.123");
-            check_equal(data_bind_value_as_duration_string(span, text, sizeof(text)),
+            check_equal(data_bind_value_format_date(d, text, sizeof(text)), "2026-06-28");
+            check_equal(data_bind_value_format_time(t, text, sizeof(text)), "09:30:05.123");
+            check_equal(data_bind_value_format_duration(span, text, sizeof(text)),
                          "1:30:05.250");
 
             check_not_null(from_csv);
@@ -320,7 +357,14 @@ suite("Data Bind") {
             span = require_field(from_csv, "span");
             check(data_bind_value_kind(d) == DATA_BIND_VALUE_DATE);
             check(data_bind_value_kind(t) == DATA_BIND_VALUE_TIME);
-            check(data_bind_value_as_duration_milliseconds(span) == 5405250LL);
+            {
+              int64_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_duration_milliseconds(span, &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check(actual == 5405250LL);
+              }
+            }
 
             check_not_null(from_xml);
             d = require_field(from_xml, "d");
@@ -328,7 +372,14 @@ suite("Data Bind") {
             span = require_field(from_xml, "span");
             check(data_bind_value_kind(d) == DATA_BIND_VALUE_DATE);
             check(data_bind_value_kind(t) == DATA_BIND_VALUE_TIME);
-            check(data_bind_value_as_duration_milliseconds(span) == 5405250LL);
+            {
+              int64_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_duration_milliseconds(span, &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check(actual == 5405250LL);
+              }
+            }
           }
 
           data_bind_value_free(from_json);
@@ -374,10 +425,10 @@ suite("Data Bind") {
             check_not_null(from_json);
             price = require_field(from_json, "price");
             check(data_bind_value_kind(price) == DATA_BIND_VALUE_DECIMAL);
-            check(data_bind_value_as_decimal(price, &decimal));
+            check_equal(data_bind_value_get_decimal(price, &decimal), DATA_BIND_OK);
             check_equal((int)decimal.mantissa, 12345);
             check_equal(decimal.scale, 2);
-            check_equal(data_bind_value_as_decimal_string(price, text, sizeof(text)),
+            check_equal(data_bind_value_format_decimal(price, text, sizeof(text)),
                          "123.45");
 
             check_not_null(from_csv);
@@ -390,7 +441,7 @@ suite("Data Bind") {
             check_not_null(from_xml);
             price = require_field(from_xml, "price");
             check(data_bind_value_kind(price) == DATA_BIND_VALUE_DECIMAL);
-            check_equal(data_bind_value_as_decimal_string(price, text, sizeof(text)), "42");
+            check_equal(data_bind_value_format_decimal(price, text, sizeof(text)), "42");
           }
 
           data_bind_value_free(from_json);
@@ -448,16 +499,22 @@ suite("Data Bind") {
             check_equal(data_bind_value_get_bigint(id, &bigint, &bigint_len), DATA_BIND_OK);
             check_equal(bigint, "123456789012345678901234567890");
             check_equal(bigint_len, strlen("123456789012345678901234567890"));
-            check(data_bind_value_as_money(total, &money));
+            check_equal(data_bind_value_get_money(total, &money), DATA_BIND_OK);
             check_equal((int)money.amount.mantissa, 12345);
             check_equal(money.amount.scale, 2);
             check_equal(money.currency, "USD");
-            check_equal(data_bind_value_as_money_string(total, text, sizeof(text)),
+            check_equal(data_bind_value_format_money(total, text, sizeof(text)),
                          "USD 123.45");
 
             check_not_null(from_csv);
-            check_equal(data_bind_value_as_bigint_string(require_field(from_csv, "id")),
-                         "-42");
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_bigint(require_field(from_csv, "id"), &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "-42");
+              }
+            }
             check_equal(data_bind_value_get_money(require_field(from_csv, "total"), &money),
                          DATA_BIND_OK);
             check_equal(money.currency, "EUR");
@@ -465,8 +522,15 @@ suite("Data Bind") {
             check_equal(money.amount.scale, 2);
 
             check_not_null(from_xml);
-            check_equal(data_bind_value_as_bigint_string(require_field(from_xml, "id")), "7");
-            check_equal(data_bind_value_as_money_string(require_field(from_xml, "total"),
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_bigint(require_field(from_xml, "id"), &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "7");
+              }
+            }
+            check_equal(data_bind_value_format_money(require_field(from_xml, "total"),
                                                         text, sizeof(text)),
                          "JPY 12.34");
           }
@@ -514,21 +578,21 @@ suite("Data Bind") {
             check_not_null(from_json);
             raw = require_field(from_json, "raw");
             check(data_bind_value_kind(raw) == DATA_BIND_VALUE_BYTES);
-            bytes = data_bind_value_as_bytes(raw, &len);
+            check_equal(data_bind_value_get_bytes(raw, &bytes, &len), DATA_BIND_OK);
             check_equal(len, 2);
             check_equal(bytes, "Az", 2);
 
             check_not_null(from_csv);
             raw = require_field(from_csv, "raw");
             check(data_bind_value_kind(raw) == DATA_BIND_VALUE_BYTES);
-            bytes = data_bind_value_as_bytes(raw, &len);
+            check_equal(data_bind_value_get_bytes(raw, &bytes, &len), DATA_BIND_OK);
             check_equal(len, 2);
             check_equal(bytes, "Az", 2);
 
             check_not_null(from_xml);
             raw = require_field(from_xml, "raw");
             check(data_bind_value_kind(raw) == DATA_BIND_VALUE_BYTES);
-            bytes = data_bind_value_as_bytes(raw, &len);
+            check_equal(data_bind_value_get_bytes(raw, &bytes, &len), DATA_BIND_OK);
             check_equal(len, 2);
             check_equal(bytes, "Az", 2);
           }
@@ -600,14 +664,34 @@ suite("Data Bind") {
             check_not_null(from_json);
             ip = require_field(from_json, "ip");
             check(data_bind_value_kind(ip) == DATA_BIND_VALUE_STRING);
-            check_equal(data_bind_value_as_string(ip), "2001:db8::1");
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_string(ip, &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "2001:db8::1");
+              }
+            }
 
             check_not_null(from_csv);
-            check_equal(data_bind_value_as_string(require_field(from_csv, "currency")), "EUR");
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_string(require_field(from_csv, "currency"), &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "EUR");
+              }
+            }
 
             check_not_null(from_xml);
-            check_equal(data_bind_value_as_string(require_field(from_xml, "owner")),
-                         "dev@example.com");
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_string(require_field(from_xml, "owner"), &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "dev@example.com");
+              }
+            }
 
             check(data_bind_schema_field_at(codec, "Endpoint", 0, &field) == 1);
             check_equal(field.format, "ipaddr");
@@ -790,10 +874,31 @@ suite("Data Bind") {
 
           then("result should be non-null") { check_not_null(v); }
           then("fields should contain parsed values") {
-            check_equal(data_bind_value_as_int(require_field(v, "a")), 171);
-            check_equal(data_bind_value_as_int(require_field(v, "b")), 4660);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "a"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 171);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "b"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 4660);
+              }
+            }
             check(data_bind_value_kind(require_field(v, "c")) == DATA_BIND_VALUE_INT64);
-            check(data_bind_value_as_int64(require_field(v, "c")) == INT64_C(4294967295));
+            {
+              int64_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int64(require_field(v, "c"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check(actual == INT64_C(4294967295));
+              }
+            }
             const DataBindValue *d = require_field(v, "d");
             uint64_t exact = 0;
             check(data_bind_value_kind(d) == DATA_BIND_VALUE_UINT64);
@@ -837,7 +942,7 @@ suite("Data Bind") {
             check(data_bind_value_kind(id) == DATA_BIND_VALUE_UUID);
             check(data_bind_value_get_uuid(id, actual) == DATA_BIND_OK);
             check_equal(actual, expected, sizeof(expected));
-            check_equal(data_bind_value_as_uuid_string(id, text, sizeof(text)), id_text);
+            check_equal(data_bind_value_format_uuid(id, text, sizeof(text)), id_text);
           }
 
           data_bind_value_free(v);
@@ -848,8 +953,8 @@ suite("Data Bind") {
           DataBindError error = DATA_BIND_ERROR_INIT;
           uint8_t *encoded = NULL;
           size_t length = 0u;
-          check_equal(data_bind_object_from_bin(codec, "Event", expected,
-              sizeof(expected), &object, &error), DATA_BIND_OK);
+          check_equal(data_bind_object_from(codec, "Event", DATA_BIND_FORMAT_BINARY, expected, sizeof(expected),
+                             NULL, &object, &error), DATA_BIND_OK);
           check_equal(data_bind_object_serialize_bin(
               codec, object, &encoded, &length, &error), DATA_BIND_OK);
           check_equal(length, sizeof(expected));
@@ -876,26 +981,26 @@ suite("Data Bind") {
             check_not_null(from_json);
             id = require_field(from_json, "id");
             check(data_bind_value_kind(id) == DATA_BIND_VALUE_UUID);
-            check(data_bind_value_as_uuid(id, actual));
+            check_equal(data_bind_value_get_uuid(id, actual), DATA_BIND_OK);
             check_equal(actual, expected, sizeof(expected));
 
             check_equal(yaml_status, DATA_BIND_OK);
             check_not_null(from_yaml);
             id = require_field(from_yaml, "id");
             check(data_bind_value_kind(id) == DATA_BIND_VALUE_UUID);
-            check(data_bind_value_as_uuid(id, actual));
+            check_equal(data_bind_value_get_uuid(id, actual), DATA_BIND_OK);
             check_equal(actual, expected, sizeof(expected));
 
             check_not_null(from_csv);
             id = require_field(from_csv, "id");
             check(data_bind_value_kind(id) == DATA_BIND_VALUE_UUID);
-            check(data_bind_value_as_uuid(id, actual));
+            check_equal(data_bind_value_get_uuid(id, actual), DATA_BIND_OK);
             check_equal(actual, expected, sizeof(expected));
 
             check_not_null(from_xml);
             id = require_field(from_xml, "id");
             check(data_bind_value_kind(id) == DATA_BIND_VALUE_UUID);
-            check(data_bind_value_as_uuid(id, actual));
+            check_equal(data_bind_value_get_uuid(id, actual), DATA_BIND_OK);
             check_equal(actual, expected, sizeof(expected));
           }
 
@@ -936,9 +1041,30 @@ suite("Data Bind") {
             check_not_null(v);
             header = require_field(v, "header");
             check(data_bind_value_kind(header) == DATA_BIND_VALUE_OBJECT);
-            check_equal(data_bind_value_as_int(require_field(header, "version")), 3);
-            check_equal(data_bind_value_as_int(require_field(header, "seq")), 99);
-            check_equal(data_bind_value_as_int(require_field(v, "payload")), 7777);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(header, "version"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 3);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(header, "seq"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 99);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "payload"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 7777);
+              }
+            }
           }
 
           data_bind_value_free(v);
@@ -972,9 +1098,30 @@ suite("Data Bind") {
 
           then("enum should bind to numeric value") {
             check_not_null(v);
-            check_equal(data_bind_value_as_int(require_field(v, "id")), 100);
-            check_equal(data_bind_value_as_int(require_field(v, "side")), 1);
-            check_equal(data_bind_value_as_int(require_field(v, "qty")), 500);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "id"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 100);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 1);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "qty"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 500);
+              }
+            }
           }
 
           data_bind_value_free(v);
@@ -1011,7 +1158,14 @@ suite("Data Bind") {
           v = data_bind_parse(codec, "Small", buf, sizeof(buf));
           then("should succeed") {
             check_not_null(v);
-            check_equal(data_bind_value_as_int(require_field(v, "x")), 12345);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "x"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 12345);
+              }
+            }
           }
           data_bind_value_free(v);
         }
@@ -1116,7 +1270,14 @@ suite("Data Bind") {
 
           then("name should be parsed") {
             check_not_null(v);
-            check_equal(data_bind_value_as_string(require_field(v, "name")), "Turbo");
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_string(require_field(v, "name"), &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "Turbo");
+              }
+            }
           }
 
           data_bind_value_free(v);
@@ -1148,8 +1309,22 @@ suite("Data Bind") {
           DataBindValue *v = data_bind_parse_json(codec, "Msg", json, strlen(json));
           check_not_null(v);
           if (v) {
-            check_equal(data_bind_value_as_string(require_field(v, "name")), "Turbo");
-            check_equal(data_bind_value_as_int(require_field(v, "qty")), 42);
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_string(require_field(v, "name"), &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "Turbo");
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "qty"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 42);
+              }
+            }
             data_bind_value_free(v);
           }
         }
@@ -1180,9 +1355,30 @@ suite("Data Bind") {
           values = require_field(v, "values");
           check(data_bind_value_kind(values) == DATA_BIND_VALUE_LIST);
           check_equal(data_bind_value_count(values), 3);
-          check_equal(data_bind_value_as_int(require_index(values, 0)), 11);
-          check_equal(data_bind_value_as_int(require_index(values, 1)), 22);
-          check_equal(data_bind_value_as_int(require_index(values, 2)), 33);
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_index(values, 0), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 11);
+            }
+          }
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_index(values, 1), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 22);
+            }
+          }
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_index(values, 2), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 33);
+            }
+          }
         }
 
         data_bind_value_free(v);
@@ -1229,19 +1425,61 @@ suite("Data Bind") {
 
         then("group and trailing var-data should parse") {
           check_not_null(v);
-          check_equal(data_bind_value_as_int(require_field(v, "seq")), 7);
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "seq"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 7);
+            }
+          }
           bids = require_field(v, "bids");
           check(data_bind_value_kind(bids) == DATA_BIND_VALUE_LIST);
           check_equal(data_bind_value_count(bids), 2);
           bid0 = require_index(bids, 0);
           bid1 = require_index(bids, 1);
-          check_equal(data_bind_value_as_int64(require_field(bid0, "price")), 100);
-          check_equal(data_bind_value_as_int(require_field(bid0, "qty")), 10);
-          check_equal(data_bind_value_as_int64(require_field(bid1, "price")), 200);
-          check_equal(data_bind_value_as_int(require_field(bid1, "qty")), 20);
-          check_equal(data_bind_value_as_string(require_field(v, "symbol")), "ABCD");
+          {
+            int64_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int64(require_field(bid0, "price"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 100);
+            }
+          }
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_field(bid0, "qty"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 10);
+            }
+          }
+          {
+            int64_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int64(require_field(bid1, "price"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 200);
+            }
+          }
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_field(bid1, "qty"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 20);
+            }
+          }
+          {
+            const char *actual = NULL;
+            DataBindStatus read_status = data_bind_value_get_string(require_field(v, "symbol"), &actual, NULL);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, "ABCD");
+            }
+          }
           source = require_field(v, "source");
-          bytes = data_bind_value_as_bytes(source, &bytes_len);
+          check_equal(data_bind_value_get_bytes(source, &bytes, &bytes_len), DATA_BIND_OK);
           check_equal(bytes_len, 3);
           check_not_null(bytes);
           if (bytes) {
@@ -1281,8 +1519,22 @@ suite("Data Bind") {
           tags = require_field(v, "tags");
           check(data_bind_value_kind(tags) == DATA_BIND_VALUE_SET);
           check_equal(data_bind_value_count(tags), 2);
-          check_equal(data_bind_value_as_string(require_index(tags, 0)), "A");
-          check_equal(data_bind_value_as_string(require_index(tags, 1)), "B");
+          {
+            const char *actual = NULL;
+            DataBindStatus read_status = data_bind_value_get_string(require_index(tags, 0), &actual, NULL);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, "A");
+            }
+          }
+          {
+            const char *actual = NULL;
+            DataBindStatus read_status = data_bind_value_get_string(require_index(tags, 1), &actual, NULL);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, "B");
+            }
+          }
         }
 
         data_bind_value_free(v);
@@ -1322,9 +1574,23 @@ suite("Data Bind") {
           e0 = data_bind_value_map_entry_at(attrs, 0);
           e1 = data_bind_value_map_entry_at(attrs, 1);
           check_equal(e0.key, "x");
-          check_equal(data_bind_value_as_int(e0.value), 30);
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(e0.value, &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 30);
+            }
+          }
           check_equal(e1.key, "y");
-          check_equal(data_bind_value_as_int(e1.value), 40);
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(e1.value, &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 40);
+            }
+          }
         }
 
         data_bind_value_free(v);
@@ -1365,10 +1631,38 @@ suite("Data Bind") {
           check(data_bind_value_kind(flag) == DATA_BIND_VALUE_BOOL);
           check_equal(data_bind_value_get_bool(flag, &flag_value), DATA_BIND_OK);
           check_equal(flag_value, 1);
-          check_equal(data_bind_value_as_int(flag), 1);
-          check(fabs(data_bind_value_as_double(require_field(v, "f_val")) - 3.14) < 1e-4);
-          check(fabs(data_bind_value_as_double(require_field(v, "d_val")) - 2.718281828) < 1e-9);
-          check_equal(data_bind_value_as_int(require_field(v, "le")), 0x12345678);
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(flag, &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 1);
+            }
+          }
+          {
+            double actual = 0.0;
+            DataBindStatus read_status = data_bind_value_get_double(require_field(v, "f_val"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check(fabs(actual - 3.14) < 1e-4);
+            }
+          }
+          {
+            double actual = 0.0;
+            DataBindStatus read_status = data_bind_value_get_double(require_field(v, "d_val"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check(fabs(actual - 2.718281828) < 1e-9);
+            }
+          }
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "le"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 0x12345678);
+            }
+          }
         }
 
         data_bind_value_free(v);
@@ -1415,22 +1709,71 @@ suite("Data Bind") {
           DataBindMapEntry entry;
           check_not_null(v);
           header = require_field(v, "header");
-          check_equal(data_bind_value_as_int(require_field(header, "seq")), 7);
-          check_equal(data_bind_value_as_int64(require_field(header, "ts")), 99);
-          check_equal(data_bind_value_as_int(require_field(v, "side")), 1);
-          check_equal(data_bind_value_as_int(require_field(v, "perms")), 3);
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_field(header, "seq"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 7);
+            }
+          }
+          {
+            int64_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int64(require_field(header, "ts"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 99);
+            }
+          }
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "side"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 1);
+            }
+          }
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_field(v, "perms"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 3);
+            }
+          }
           values = require_field(v, "values");
           check(data_bind_value_kind(values) == DATA_BIND_VALUE_LIST);
           check_equal(data_bind_value_count(values), 2);
-          check_equal(data_bind_value_as_int(require_index(values, 1)), 4);
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_index(values, 1), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 4);
+            }
+          }
           attrs = require_field(v, "attrs");
           check(data_bind_value_kind(attrs) == DATA_BIND_VALUE_MAP);
           check_equal(data_bind_value_count(attrs), 2);
           entry = data_bind_value_map_entry_at(attrs, 0);
           check_equal(entry.key, "x");
-          check_equal(data_bind_value_as_int(entry.value), 30);
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(entry.value, &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 30);
+            }
+          }
           choice = require_field(v, "choice");
-          check_equal(data_bind_value_as_int(require_field(choice, "side")), 2);
+          {
+            int32_t actual = 0;
+            DataBindStatus read_status = data_bind_value_get_int32(require_field(choice, "side"), &actual);
+            check_equal(read_status, DATA_BIND_OK);
+            if (read_status == DATA_BIND_OK) {
+              check_equal(actual, 2);
+            }
+          }
         }
 
         data_bind_value_free(v);
@@ -1448,7 +1791,14 @@ suite("Data Bind") {
             check_not_null(all);
             check(data_bind_value_kind(all) == DATA_BIND_VALUE_LIST);
             check_equal(data_bind_value_count(all), 2);
-            check_equal(data_bind_value_as_int(require_field(require_index(all, 1), "side")), 2);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_index(all, 1), "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 2);
+              }
+            }
           }
           data_bind_value_free(all);
         }
@@ -1470,11 +1820,25 @@ suite("Data Bind") {
 
           then("JSONPath-selected values should bind through DataBind") {
             check_not_null(at);
-            check_equal(data_bind_value_as_int(require_field(at, "side")), 2);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(at, "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 2);
+              }
+            }
             check_not_null(all_path);
             check(data_bind_value_kind(all_path) == DATA_BIND_VALUE_LIST);
             check_equal(data_bind_value_count(all_path), 2);
-            check_equal(data_bind_value_as_int(require_field(require_index(all_path, 0), "side")), 1);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_index(all_path, 0), "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 1);
+              }
+            }
             check_equal(data_bind_validate_json_path(codec, "Book", json_wrapped,
                                                     strlen(json_wrapped), "$.payload[0]", &err),
                          DATA_BIND_OK);
@@ -1497,20 +1861,62 @@ suite("Data Bind") {
             const DataBindValue *attrs;
             DataBindMapEntry entry;
             check_not_null(row0);
-            check_equal(data_bind_value_as_int(require_field(require_field(row0, "header"), "seq")), 7);
-            check_equal(data_bind_value_as_int(require_field(row0, "perms")), 3);
-            check_equal(data_bind_value_as_int(require_index(require_field(row0, "values"), 1)), 4);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_field(row0, "header"), "seq"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 7);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(row0, "perms"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 3);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_index(require_field(row0, "values"), 1), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 4);
+              }
+            }
             attrs = require_field(row0, "attrs");
             check_equal(data_bind_value_count(attrs), 2);
             entry = data_bind_value_map_entry_at(attrs, 1);
             check_equal(entry.key, "y");
-            check_equal(data_bind_value_as_int(entry.value), 40);
-            check_equal(data_bind_value_as_int(require_field(require_field(row0, "choice"), "side")), 2);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(entry.value, &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 40);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_field(row0, "choice"), "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 2);
+              }
+            }
 
             check_not_null(rows);
             check(data_bind_value_kind(rows) == DATA_BIND_VALUE_LIST);
             check_equal(data_bind_value_count(rows), 2);
-            check_equal(data_bind_value_as_int(require_field(require_index(rows, 1), "side")), 2);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_index(rows, 1), "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 2);
+              }
+            }
           }
 
           data_bind_value_free(row0);
@@ -1531,8 +1937,22 @@ suite("Data Bind") {
             check_not_null(filtered);
             check(data_bind_value_kind(filtered) == DATA_BIND_VALUE_LIST);
             check_equal(data_bind_value_count(filtered), 1);
-            check_equal(data_bind_value_as_int(require_field(require_index(filtered, 0), "side")), 2);
-            check_equal(data_bind_value_as_int(require_field(require_field(require_index(filtered, 0), "header"), "seq")), 8);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_index(filtered, 0), "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 2);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_field(require_index(filtered, 0), "header"), "seq"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 8);
+              }
+            }
             check_equal(data_bind_validate_csv_path(codec, "Book", csv, strlen(csv),
                                                        "side == \"Buy\"", &err),
                          DATA_BIND_OK);
@@ -1552,9 +1972,30 @@ suite("Data Bind") {
             check_not_null(rows);
             check(data_bind_value_kind(rows) == DATA_BIND_VALUE_LIST);
             check_equal(data_bind_value_count(rows), 2);
-            check_equal(data_bind_value_as_int(require_field(require_index(rows, 0), "side")), 1);
-            check_equal(data_bind_value_as_int(require_field(require_field(require_index(rows, 1), "header"), "seq")), 3);
-            check_equal(data_bind_value_as_int64(require_field(require_field(require_index(rows, 1), "header"), "ts")), 4);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_index(rows, 0), "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 1);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_field(require_index(rows, 1), "header"), "seq"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 3);
+              }
+            }
+            {
+              int64_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int64(require_field(require_field(require_index(rows, 1), "header"), "ts"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 4);
+              }
+            }
           }
 
           data_bind_value_free(rows);
@@ -1582,21 +2023,70 @@ suite("Data Bind") {
             const DataBindValue *attrs;
             DataBindMapEntry entry;
             check_not_null(one);
-            check_equal(data_bind_value_as_int(require_field(require_field(one, "header"), "seq")), 7);
-            check_equal(data_bind_value_as_int(require_field(one, "side")), 1);
-            check_equal(data_bind_value_as_int(require_field(one, "perms")), 3);
-            check_equal(data_bind_value_as_int(require_index(require_field(one, "values"), 1)), 4);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_field(one, "header"), "seq"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 7);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(one, "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 1);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(one, "perms"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 3);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_index(require_field(one, "values"), 1), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 4);
+              }
+            }
             attrs = require_field(one, "attrs");
             check_equal(data_bind_value_count(attrs), 2);
             entry = data_bind_value_map_entry_at(attrs, 1);
             check_equal(entry.key, "y");
-            check_equal(data_bind_value_as_int(entry.value), 40);
-            check_equal(data_bind_value_as_int(require_field(require_field(one, "choice"), "side")), 2);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(entry.value, &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 40);
+              }
+            }
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_field(one, "choice"), "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 2);
+              }
+            }
 
             check_not_null(all);
             check(data_bind_value_kind(all) == DATA_BIND_VALUE_LIST);
             check_equal(data_bind_value_count(all), 2);
-            check_equal(data_bind_value_as_int(require_field(require_index(all, 1), "side")), 2);
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_index(all, 1), "side"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 2);
+              }
+            }
           }
 
           data_bind_value_free(one);
@@ -1643,20 +2133,62 @@ suite("Data Bind") {
             check_not_null(from_json);
             json_bids = require_field(from_json, "bids");
             check_equal(data_bind_value_count(json_bids), 2);
-            check_equal(data_bind_value_as_int64(require_field(require_index(json_bids, 1), "price")), 200);
-            check_equal(data_bind_value_as_string(require_field(from_json, "symbol")), "ABCD");
+            {
+              int64_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int64(require_field(require_index(json_bids, 1), "price"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 200);
+              }
+            }
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_string(require_field(from_json, "symbol"), &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "ABCD");
+              }
+            }
 
             check_not_null(from_csv);
             csv_bids = require_field(from_csv, "bids");
             check_equal(data_bind_value_count(csv_bids), 2);
-            check_equal(data_bind_value_as_int(require_field(require_index(csv_bids, 0), "qty")), 10);
-            check_equal(data_bind_value_as_string(require_field(from_csv, "symbol")), "ABCD");
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_index(csv_bids, 0), "qty"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 10);
+              }
+            }
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_string(require_field(from_csv, "symbol"), &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "ABCD");
+              }
+            }
 
             check_not_null(from_xml);
             xml_bids = require_field(from_xml, "bids");
             check_equal(data_bind_value_count(xml_bids), 2);
-            check_equal(data_bind_value_as_int(require_field(require_index(xml_bids, 1), "qty")), 20);
-            check_equal(data_bind_value_as_string(require_field(from_xml, "symbol")), "ABCD");
+            {
+              int32_t actual = 0;
+              DataBindStatus read_status = data_bind_value_get_int32(require_field(require_index(xml_bids, 1), "qty"), &actual);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, 20);
+              }
+            }
+            {
+              const char *actual = NULL;
+              DataBindStatus read_status = data_bind_value_get_string(require_field(from_xml, "symbol"), &actual, NULL);
+              check_equal(read_status, DATA_BIND_OK);
+              if (read_status == DATA_BIND_OK) {
+                check_equal(actual, "ABCD");
+              }
+            }
           }
 
           data_bind_value_free(from_xml);

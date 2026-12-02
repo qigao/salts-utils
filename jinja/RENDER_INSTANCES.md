@@ -15,6 +15,10 @@ JINJA_CMETA_RENDER_STATE，递归执行不能新建资源所有者。函数、ce
 - 执行为单线程同步调用，loader 回调不得重入。
 - 调用方拥有根模板、环境和根数据，直到 render 返回。
 - 渲染拥有加载的模板、实例、activation、闭包、节点、集合快照、上下文快照和捕获字符串。
+- 节点投影从按 `max_nodes` 分配的固定工作区预留槽位。CMeta 借用视图和循环游标在
+  同一次渲染内使用，循环 lookahead 指向工作区中地址稳定的节点。
+- 作用域通过现有 activation cell 发布赋值。解包先检查目标形状和绑定容量，
+  作用域退出时清理本地 cell 并恢复上层绑定计数。
 - 每个 activation 借用自己的编译布局；定义父链必须属于同一模板和同一 cell store。
 - 切换实例只切换可见上下文、activation 和编译元数据，不复制或重置共享资源。
 - include 的上下文快照保留可见局部值；子模板赋值不改变调用方绑定，namespace 引用保留共享身份。
@@ -63,8 +67,9 @@ cell 槽数 = max_nodes * max(cell_count, 1)
 在 Visual Studio 开发环境中使用仓库 preset：
 
 ~~~text
-cmake --build --preset win-release-user --target test_jinja_environment test_jinja_native_functions test_jinja_cmeta
-ctest --preset win-release-user -R "^test_jinja_(environment|native_functions|cmeta)$" --output-on-failure
+slate test --preset tests --filter test_jinja_environment
+slate test --preset tests --filter test_jinja_native_functions
+slate test --preset tests --filter test_jinja_cmeta
 ~~~
 
 环境测试覆盖逃逸宏、self、上下文隔离、延迟循环 lookahead、递归循环、候选名称、

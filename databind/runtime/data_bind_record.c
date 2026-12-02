@@ -96,97 +96,7 @@ static DataBindStatus record_field_type_error(const DataBindRecordField *field,
                       "Record field does not match the requested type");
 }
 
-static DataBindStatus record_require_object(DataBindStatus status, const char *type_name,
-                                            DataBindRecord **out_record,
-                                            DataBindError *error) {
-  const DataBindValue *value;
-  if (status != DATA_BIND_OK) return status;
-  if (out_record == NULL || *out_record == NULL)
-    return record_error(error, DATA_BIND_ERR_RUNTIME, type_name,
-                        "Record constructor returned no object");
-  value = data_bind_object_value(*out_record);
-  if (data_bind_value_kind(value) == DATA_BIND_VALUE_OBJECT) return DATA_BIND_OK;
-  data_bind_record_free(*out_record);
-  *out_record = NULL;
-  return record_error(error, DATA_BIND_ERR_TYPE_MISMATCH, type_name,
-                      "Record root must be an object value");
-}
-
-DataBindStatus data_bind_record_from_json(DataBind *codec, const char *type_name, const char *json,
-                                          size_t len, DataBindRecord **out_record,
-                                          DataBindError *error) {
-  return record_require_object(
-      data_bind_object_from_json(codec, type_name, json, len, out_record, error), type_name,
-      out_record, error);
-}
-
-DataBindStatus data_bind_record_from_yaml(DataBind *codec, const char *type_name, const char *yaml,
-                                          size_t len, DataBindRecord **out_record,
-                                          DataBindError *error) {
-  return record_require_object(
-      data_bind_object_from_yaml(codec, type_name, yaml, len, out_record, error), type_name,
-      out_record, error);
-}
-
-DataBindStatus data_bind_record_from_xml(DataBind *codec, const char *type_name, const char *xml,
-                                         size_t len, DataBindRecord **out_record,
-                                         DataBindError *error) {
-  return record_require_object(
-      data_bind_object_from_xml(codec, type_name, xml, len, out_record, error), type_name,
-      out_record, error);
-}
-
-DataBindStatus data_bind_record_from_csv(DataBind *codec, const char *type_name, const char *csv,
-                                         size_t len, size_t row, DataBindRecord **out_record,
-                                         DataBindError *error) {
-  return record_require_object(
-      data_bind_object_from_csv(codec, type_name, csv, len, row, out_record, error), type_name,
-      out_record, error);
-}
-
-const char *data_bind_record_type_name(const DataBindRecord *record) {
-  return data_bind_object_type_name(record);
-}
-
-void data_bind_record_free(DataBindRecord *record) { data_bind_object_free(record); }
-
-DataBindStatus data_bind_record_serialize_bin(DataBind *codec, const DataBindRecord *record,
-                                              uint8_t **out_bin, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_bin(codec, record, out_bin, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_bin_into(DataBind *codec, const DataBindRecord *record,
-                                                   uint8_t *output, size_t capacity,
-                                                   size_t *out_len, DataBindError *error) {
-  return data_bind_object_serialize_bin_into(codec, record, output, capacity, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_json(DataBind *codec, const DataBindRecord *record,
-                                               char **out_json, size_t *out_len,
-                                               DataBindError *error) {
-  return data_bind_object_serialize_json(codec, record, out_json, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_yaml(DataBind *codec, const DataBindRecord *record,
-                                               char **out_yaml, size_t *out_len,
-                                               DataBindError *error) {
-  return data_bind_object_serialize_yaml(codec, record, out_yaml, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_xml(DataBind *codec, const DataBindRecord *record,
-                                              char **out_xml, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_xml(codec, record, out_xml, out_len, error);
-}
-
-DataBindStatus data_bind_record_serialize_csv(DataBind *codec, const DataBindRecord *record,
-                                              char **out_csv, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_csv(codec, record, out_csv, out_len, error);
-}
-
-DataBindStatus data_bind_record_find_field(const DataBindRecord *record, const char *name,
+DataBindStatus data_bind_record_find_field(const DataBindObject *record, const char *name,
                                            DataBindRecordField *out_field, DataBindError *error) {
   if (record == NULL) return record_error(error, DATA_BIND_ERR_INVALID_ARG, name, "Record is NULL");
   return record_find_field_at(data_bind_object_value(record), name, out_field, error);
@@ -364,7 +274,7 @@ DataBindStatus data_bind_record_field_get_map(const DataBindRecordField *field,
 }
 
 #define RECORD_NAMED_GETTER(name, type)                                                            \
-  DataBindStatus data_bind_record_get_##name(const DataBindRecord *record, const char *field_name, \
+  DataBindStatus data_bind_record_get_##name(const DataBindObject *record, const char *field_name, \
                                              type *out, DataBindError *error) {                    \
     DataBindRecordField field = DATA_BIND_RECORD_FIELD_INIT;                                       \
     DataBindStatus status = data_bind_record_find_field(record, field_name, &field, error);        \
@@ -384,7 +294,7 @@ RECORD_NAMED_GETTER(object, DataBindRecordView)
 RECORD_NAMED_GETTER(list, DataBindListView)
 RECORD_NAMED_GETTER(map, DataBindRecordMapView)
 
-DataBindStatus data_bind_record_get_uuid(const DataBindRecord *record, const char *name,
+DataBindStatus data_bind_record_get_uuid(const DataBindObject *record, const char *name,
                                          uint8_t out[DATA_BIND_UUID_SIZE], DataBindError *error) {
   DataBindRecordField field = DATA_BIND_RECORD_FIELD_INIT;
   DataBindStatus status = data_bind_record_find_field(record, name, &field, error);

@@ -130,9 +130,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_flowmq_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -201,9 +198,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_flowmq_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [

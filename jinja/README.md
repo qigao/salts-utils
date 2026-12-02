@@ -582,21 +582,9 @@ follow the existing source-specific bounds: borrowed strings use
 The value traversal fields extend the public options structure. Recompile callers
 against the matching headers and library; there is no old-layout ABI adapter.
 
-## Installed Consumer Verification
-
-After `cmake --build --preset install-win-release-user`, the standalone fixture
-under `test/install_consumer` uses only installed headers and `Salts::JinjaCMeta`.
-Set `PKG_ROOT` and `VCPKG_INSTALLED_DIR` to the matching root profile values,
-enter the Visual Studio developer environment, then run from that directory:
-
-```text
-cmake --preset installed-win-release-user
-cmake --build --preset installed-win-release-user
-ctest --preset installed-win-release-user
-```
-
-The fixture exercises actual default/explicit escaping and native iteration,
-not just header inclusion or compilation.
+For an installed Slate SDK, import `share/slate/jinja_cmeta/pkg.json` and
+depend on `jinja_cmeta`. The SDK also exports `Salts::JinjaCMeta` for CMake
+consumers. See the [SDK installation instructions](../README.md#consume-the-installed-sdk).
 
 ## CMeta Data Contract
 
@@ -644,20 +632,15 @@ non-mapping input fails when consumed. Generic CMeta mappings and generator obje
 representation remain unsupported; direct iterator output returns a render error.
 The compatibility matrix records the remaining iterator and scope gaps.
 
-```powershell
-cmake --build --preset win-release-user --target `
-  test_jinja_cmeta test_jinja_cmeta_header_cpp
-
-ctest --preset win-release-user `
-  -R "^test_jinja_cmeta(_header_cpp)?$" `
-  --output-on-failure
+```sh
+slate test --preset tests --filter test_jinja_cmeta
 ```
 
 The tests under `jinja/test/` cover syntax lowering, CMeta descriptors,
 ownership and capacity failures, escaping, C header behavior, and C++ header
 compatibility.
 
-The Python oracle is intentionally separate from the normal CTest dependency
+The Python oracle is intentionally separate from the normal Slate test
 graph. It explicitly emits UTF-8 regardless of the Windows console code page.
 Create an isolated environment and run the pinned corpus explicitly:
 

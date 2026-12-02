@@ -118,6 +118,14 @@
       ],
       "install": {
         "headers": [
+          { "from": "../../cmake/SaltsUtilsConfig.cmake", "to": "lib/cmake/SaltsUtils" },
+          { "from": "../../cmake/SaltsUtilsConfigVersion.cmake", "to": "lib/cmake/SaltsUtils" },
+          { "from": "../../cmake/SaltsUtilsTargets.cmake", "to": "lib/cmake/SaltsUtils" },
+          { "from": "../../cmake/IDL.cmake", "to": "lib/cmake/SaltsUtils" },
+          {
+            "from": "../formats/binary/include/*.h",
+            "to": "include"
+          },
           {
             "from": "data_bind.h",
             "to": "include"
@@ -231,6 +239,7 @@
     },
     "data_bind_plugin": {
       "kind": "header_only",
+      "install": {},
       "public": {
         "deps": [
           "data_bind",

@@ -26,7 +26,8 @@ static int binary_array_check_generic(
   char *source_json = NULL, *decoded_json = NULL;
   size_t source_json_size = 0u, decoded_json_size = 0u;
   int matches;
-  status = data_bind_object_from_json(codec, type, json, strlen(json), &object, &error);
+  status = data_bind_object_from(codec, type, DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &error);
   matches = status == DATA_BIND_OK && object != NULL;
   check_equal_warn(status, DATA_BIND_OK);
   if (status == DATA_BIND_OK) {
@@ -64,7 +65,8 @@ static int binary_array_check_generic(
   data_bind_binary_free(wire);
   wire = NULL;
   size = 0u;
-  status = data_bind_object_from_bin(codec, type, expected, expected_size, &decoded, &error);
+  status = data_bind_object_from(codec, type, DATA_BIND_FORMAT_BINARY, expected, expected_size,
+                             NULL, &decoded, &error);
   check_equal_warn(status, DATA_BIND_OK);
   matches &= status == DATA_BIND_OK && decoded != NULL;
   if (status == DATA_BIND_OK && decoded != NULL) {
@@ -76,10 +78,10 @@ static int binary_array_check_generic(
       check_equal_warn(wire, expected, size);
     }
     if (object != NULL) {
-      DataBindStatus source_status = data_bind_object_serialize_json(
-          codec, object, &source_json, &source_json_size, &error);
-      DataBindStatus decoded_status = data_bind_object_serialize_json(
-          codec, decoded, &decoded_json, &decoded_json_size, &error);
+      DataBindStatus source_status = data_bind_object_serialize_text(
+          codec, object, DATA_BIND_FORMAT_JSON, &source_json, &source_json_size, &error);
+      DataBindStatus decoded_status = data_bind_object_serialize_text(
+          codec, decoded, DATA_BIND_FORMAT_JSON, &decoded_json, &decoded_json_size, &error);
       check_equal_warn(source_status, DATA_BIND_OK);
       check_equal_warn(decoded_status, DATA_BIND_OK);
       matches &= source_status == DATA_BIND_OK && decoded_status == DATA_BIND_OK &&
@@ -445,8 +447,8 @@ spec("generated and generic canonical Binary wire parity") {
     FixedByteWire_init(&decoded);
     FixedByteWire_init(&copied);
     check_equal(Tail_codec_create(&codec, &error), DATA_BIND_OK);
-    check_equal(data_bind_object_from_json(codec, "FixedByteWire", json, sizeof(json) - 1u,
-                &dynamic, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(codec, "FixedByteWire", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &dynamic, &error), DATA_BIND_OK);
     check_equal(FixedByteWire_from_json(codec, &source, json, sizeof(json) - 1u, &error), DATA_BIND_ERR_TYPE_MISMATCH);
     check_equal(FixedByteWire_from_bin(codec, &source, expected, sizeof(expected), &error), DATA_BIND_OK);
     check_equal(data_bind_object_serialize_bin(codec, dynamic, &generic_wire, &generic_len, &error), DATA_BIND_OK);
@@ -561,7 +563,8 @@ spec("generated and generic canonical Binary wire parity") {
     FixedByteGroupWire_init(&decoded);
     FixedByteGroupWire_init(&copied);
     check_equal(Tail_codec_create(&codec, &error), DATA_BIND_OK);
-    check_equal(data_bind_object_from_json(codec, "FixedByteGroupWire", json, sizeof(json) - 1u, &dynamic, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(codec, "FixedByteGroupWire", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &dynamic, &error), DATA_BIND_OK);
     check_equal(FixedByteGroupWire_from_bin(codec, &source, expected, sizeof(expected), &error), DATA_BIND_OK);
     check_equal(data_bind_object_serialize_bin(codec, dynamic, &generic_wire, &generic_len, &error), DATA_BIND_OK);
     check_equal(FixedByteGroupWire_to_bin(codec, &source, &wire, &wire_len, &error), DATA_BIND_OK);
@@ -632,8 +635,8 @@ spec("generated and generic canonical Binary wire parity") {
     check_not_null(codec);
     if (source.text != NULL && codec != NULL) {
       static const char json[] = "{\"text\":\"cat\"}";
-      check_equal(data_bind_object_from_json(codec, "TailOnly", json, sizeof(json) - 1u,
-                  &dynamic, &error), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, "TailOnly", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &dynamic, &error), DATA_BIND_OK);
       check_equal(data_bind_object_serialize_bin(codec, dynamic, &dynamic_wire,
                   &dynamic_len, &error), DATA_BIND_OK);
       check_equal(dynamic_len, sizeof(expected));
@@ -708,8 +711,8 @@ spec("generated and generic canonical Binary wire parity") {
     MixedWire_init(&source);
     MixedWire_init(&decoded);
     check_equal(Tail_codec_create(&codec, &error), DATA_BIND_OK);
-    check_equal(data_bind_object_from_json(codec, "MixedWire", json, sizeof(json) - 1u,
-                &dynamic, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(codec, "MixedWire", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &dynamic, &error), DATA_BIND_OK);
     check_equal(MixedWire_from_json(codec, &source, json, sizeof(json) - 1u, &error), DATA_BIND_OK);
     check_equal(data_bind_object_serialize_bin(codec, dynamic, &dynamic_wire,
                 &dynamic_len, &error), DATA_BIND_OK);
@@ -764,8 +767,8 @@ spec("generated and generic canonical Binary wire parity") {
     NestedWire_init(&source);
     NestedWire_init(&decoded);
     check_equal(Tail_codec_create(&codec, &error), DATA_BIND_OK);
-    check_equal(data_bind_object_from_json(codec, "NestedWire", json, sizeof(json) - 1u,
-                &dynamic, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(codec, "NestedWire", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &dynamic, &error), DATA_BIND_OK);
     check_equal(NestedWire_from_json(codec, &source, json, sizeof(json) - 1u, &error), DATA_BIND_OK);
     check_equal(data_bind_object_serialize_bin(codec, dynamic, &dynamic_wire,
                 &dynamic_len, &error), DATA_BIND_OK);
@@ -831,8 +834,8 @@ spec("generated and generic canonical Binary wire parity") {
     GroupWire_init(&decoded);
     GroupWire_init(&copied);
     check_equal(Tail_codec_create(&codec, &error), DATA_BIND_OK);
-    check_equal(data_bind_object_from_json(codec, "GroupWire", json, sizeof(json) - 1u,
-                &dynamic, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(codec, "GroupWire", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &dynamic, &error), DATA_BIND_OK);
     check_equal(GroupWire_from_json(codec, &source, json, sizeof(json) - 1u, &error), DATA_BIND_OK);
     check_equal(GroupWire_entries_vec_t_size(&source.entries), (size_t)2u);
     check_equal(data_bind_object_serialize_bin(codec, dynamic, &dynamic_wire, &dynamic_len, &error), DATA_BIND_OK);
@@ -897,7 +900,8 @@ spec("generated and generic canonical Binary wire parity") {
     MultiGroupWire_init(&decoded);
     check_equal(Tail_codec_create(&codec, &error), DATA_BIND_OK);
     check_equal(MultiGroupWire_from_json(codec, &source, json, sizeof(json) - 1u, &error), DATA_BIND_OK);
-    check_equal(data_bind_object_from_json(codec, "MultiGroupWire", json, sizeof(json) - 1u, &dynamic, &error), DATA_BIND_OK);
+    check_equal(data_bind_object_from(codec, "MultiGroupWire", DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &dynamic, &error), DATA_BIND_OK);
     check_equal(data_bind_object_serialize_bin(codec, dynamic, &generic, &generic_len, &error), DATA_BIND_OK);
     check_equal(MultiGroupWire_to_bin(codec, &source, &wire, &len, &error), DATA_BIND_OK);
     check_equal(len, sizeof(expected));

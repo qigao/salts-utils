@@ -1,10 +1,36 @@
 #include "test_jinja_native_functions_support.h"
+#include "jinja_cmeta_runtime_internal.h"
+#include "../benchmarks/jinja_workloads.h"
+#include <stdio.h>
 spec("Jinja native function execution") {
   static JINJA_CMETA_TEMPLATE *templ;
   static tstr output;
   static JINJA_CMETA_ERROR error;
   before_each() { templ = NULL; output = tstr_new(); }
   after_each() { jinja_cmeta_release(templ); tstr_free(output); }
+
+  it("renders representative retained-value workloads and releases the shared ledger") {
+    const JINJA_CMETA_RENDERER renderer = {test_native_write};
+    const vstr root = vstr_from_cstr("");
+    printf("J1 layout: VALUE=%zu NODE=%zu bytes\n",
+        sizeof(JINJA_CMETA_VALUE), sizeof(JINJA_CMETA_NODE));
+    for (size_t i = 0u; i < sizeof(jinja_j1_workloads) / sizeof(jinja_j1_workloads[0]); ++i) {
+      JINJA_CMETA_MEMORY memory = {.limit = SIZE_MAX};
+      templ = jinja_cmeta_compile(vstr_from_cstr(jinja_j1_workloads[i].source), NULL, &error);
+      check_not_null(templ);
+      tstr_clear(output);
+      check_equal(jinja_cmeta_render_internal(templ, jinja_cmeta_vstr_data(), &root,
+          NULL, &renderer, &output, NULL, &memory, &error), JINJA_CMETA_OK);
+      check_equal(output, jinja_j1_workloads[i].expected);
+      check_true(memory.peak > 0u);
+      check_equal(memory.used, (size_t)0u);
+      check_equal(memory.allocations, (size_t)0u);
+      printf("J1 workload: %s ledger_peak=%zu bytes\n",
+          jinja_j1_workloads[i].name, memory.peak);
+      jinja_cmeta_release(templ);
+      templ = NULL;
+    }
+  }
 
   it("formats positional and named values with Unicode fields and markup") {
     static const struct { const char *source, *expected; } cases[] = {
@@ -289,7 +315,8 @@ spec("Jinja native function execution") {
       {"{% set g=range(3)|map('abs') %}{% set alias=g %}{{g|first}}|{{alias|join(',')}}|{{g|list}}", "0|1,2|[]"},
       {"{% for x in range(5)|select('odd') %}{{loop.index}}:{{x}}/{{loop.length}};{% endfor %}", "1:1/2;2:3/2;"},
       {"{% set n='a' %}{% set g=['aa']|map('replace',n,'x') %}{% set n='b' %}{{g|join}}", "xx"},
-      {"{{none|map|list}}|{{[]|selectattr|list}}|{{[]|map('missing')|list}}", "[]|[]|[]"}
+      {"{{none|map|list}}|{{[]|selectattr|list}}|{{[]|map('missing')|list}}", "[]|[]|[]"},
+      {"{% set g=[]|select %}{% set h=[]|reject %}{{g|list}}|{{h|list}}|{{[1,2,3]}}|{{[0,1,2]|select|list}}", "[]|[]|[1, 2, 3]|[1, 2]"}
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
       tstr_clear(output);

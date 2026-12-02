@@ -159,6 +159,6 @@ performance improvement is claimed.
 Windows validation uses the normal native Release graph:
 
 ```powershell
-cmake --build --preset ci-native-release-user
-ctest --preset ci-native-release-user -R "^salts_native_(c|cpp)_frontend_test$" --output-on-failure
+slate test --preset tests --filter salts_native_c_frontend_test
+slate test --preset tests --filter salts_native_cpp_frontend_test
 ```

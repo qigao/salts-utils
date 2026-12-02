@@ -12,6 +12,7 @@
 
 typedef struct DataBindBindingPlanEntryOwned {
   DataBindBindingPlanEntry view;
+  const DataBindNativePlan *native_plan; /* borrowed from owning MessagePlan */
   char *space;
   char *name;
   char *schema_field;
@@ -44,7 +45,7 @@ struct DataBindBindingPlan {
   size_t error_kind_bytes;
   int has_error_param;
 
-  const cmeta_data_desc **param_data;
+  const DataBindNativePlan **param_plans;
   unsigned char *param_ingress;
   unsigned char *param_egress;
   size_t param_count;
@@ -676,7 +677,6 @@ static DataBindStatus plan_compile_ingress(
             "representation", param->name);
       param_used[param_index] = 1u;
       plan->param_ingress[param_index] = 1u;
-      plan->param_data[param_index] = native_field->value;
       presence = NULL;
       null_state = NULL;
     }
@@ -686,6 +686,13 @@ static DataBindStatus plan_compile_ingress(
     entry->address = address;
     entry->function_param_index = param_index;
     entry->data = native_field->value;
+    owned->native_plan = data_bind_message_plan_internal_field_plan(
+        plan->request_message, field.name);
+    if (owned->native_plan == NULL)
+      return plan_diag_fail(diagnostic, DATA_BIND_ERR_SCHEMA, field.name, NULL,
+                            "Compiled MessagePlan field admission is unavailable");
+    if (root_param == SIZE_MAX)
+      plan->param_plans[param_index] = owned->native_plan;
     entry->native_offset =
         root_param != SIZE_MAX ? native_field->offset : 0u;
     entry->parameter_indirect = indirect;
@@ -792,7 +799,8 @@ static DataBindStatus plan_compile_egress(
   if (plan->has_response_root_param) {
     param_used[root_param] = 1u;
     plan->param_egress[root_param] = 1u;
-    plan->param_data[root_param] = native->response->data;
+    plan->param_plans[root_param] = data_bind_message_plan_internal_root_plan(
+        plan->response_message);
   }
 
   plan->egress = (DataBindBindingPlanEntryOwned *)calloc(
@@ -881,7 +889,6 @@ static DataBindStatus plan_compile_egress(
             "representation", param->name);
       param_used[param_index] = 1u;
       plan->param_egress[param_index] = 1u;
-      plan->param_data[param_index] = native_field->value;
       presence = NULL;
       null_state = NULL;
     } else if (field.is_optional && presence == NULL) {
@@ -901,6 +908,13 @@ static DataBindStatus plan_compile_egress(
     entry->address = address;
     entry->function_param_index = param_index;
     entry->data = native_field->value;
+    owned->native_plan = data_bind_message_plan_internal_field_plan(
+        plan->response_message, field.name);
+    if (owned->native_plan == NULL)
+      return plan_diag_fail(diagnostic, DATA_BIND_ERR_SCHEMA, field.name, NULL,
+                            "Compiled MessagePlan field admission is unavailable");
+    if (root_param == SIZE_MAX && !use_return)
+      plan->param_plans[param_index] = owned->native_plan;
     entry->native_offset =
         (root_param != SIZE_MAX || use_return) ? native_field->offset : 0u;
     entry->parameter_indirect = indirect;
@@ -1074,6 +1088,8 @@ static DataBindStatus plan_compile_errors(
     entry->address.ordinal = i;
     entry->function_param_index = native->error_param_index;
     entry->data = data;
+    owned->native_plan = data_bind_message_plan_internal_root_plan(
+        plan->error_messages[i]);
     entry->native_offset = binding->payload_offset;
     entry->parameter_indirect = 1;
     entry->required = 1;
@@ -1112,7 +1128,7 @@ void data_bind_binding_plan_free(DataBindBindingPlan *plan) {
   free(plan->errors);
   data_bind_message_plan_free(plan->request_message);
   data_bind_message_plan_free(plan->response_message);
-  free(plan->param_data);
+  free(plan->param_plans);
   free(plan->param_ingress);
   free(plan->param_egress);
   free(plan->ingress);
@@ -1218,13 +1234,13 @@ DataBindStatus data_bind_binding_plan_compile_service(
 
   plan->param_count = native->function->param_count;
   if (plan->param_count != 0u) {
-    plan->param_data = (const cmeta_data_desc **)calloc(
-        plan->param_count, sizeof(*plan->param_data));
+    plan->param_plans = (const DataBindNativePlan **)calloc(
+        plan->param_count, sizeof(*plan->param_plans));
     plan->param_ingress = (unsigned char *)calloc(
         plan->param_count, sizeof(*plan->param_ingress));
     plan->param_egress = (unsigned char *)calloc(
         plan->param_count, sizeof(*plan->param_egress));
-    if (plan->param_data == NULL || plan->param_ingress == NULL ||
+    if (plan->param_plans == NULL || plan->param_ingress == NULL ||
         plan->param_egress == NULL) {
       status = plan_diag_fail(diagnostic, DATA_BIND_ERR_OOM, NULL, NULL,
                               "Could not allocate function runtime binding map");
@@ -1428,7 +1444,7 @@ static DataBindStatus plan_frame_preflight(
   }
 
   for (i = 0u; i < plan->param_count; ++i) {
-    const cmeta_data_desc *data = plan->param_data[i];
+    const cmeta_data_desc *data = data_bind_native_plan_data(plan->param_plans[i]);
     if (data == NULL) continue;
     if (frame->params == NULL || frame->param_bytes == NULL ||
         frame->params[i] == NULL || data->storage_type == NULL ||
@@ -1470,19 +1486,15 @@ static DataBindStatus plan_frame_preflight(
 }
 
 static DataBindStatus plan_native_init(
-    const DataBindNativeOptions *options, const cmeta_data_desc *data,
+    const DataBindNativeOptions *options, const DataBindNativePlan *native_plan,
     void *storage, size_t storage_bytes,
     DataBindBindingPlanDiagnostic *diagnostic,
     const char *schema_field, const char *function_param) {
   DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
   DataBindStatus status;
 
-  if (data == NULL || data->storage_type == NULL || storage == NULL)
-    return plan_diag_fail(diagnostic, DATA_BIND_ERR_SCHEMA,
-                          schema_field, function_param,
-                          "Native staging descriptor/storage is incomplete");
-
-  status = data_bind_native_init(options, data, storage, storage_bytes, &native);
+  status = data_bind_native_plan_init(
+      native_plan, options, storage, storage_bytes, &native);
   if (status != DATA_BIND_OK)
     return plan_diag_fail(
         diagnostic, status, schema_field, function_param, "%s",
@@ -1492,12 +1504,13 @@ static DataBindStatus plan_native_init(
   return DATA_BIND_OK;
 }
 
-static void plan_native_clear_noexcept(
-    const DataBindNativeOptions *options, const cmeta_data_desc *data,
-    void *storage, size_t storage_bytes) {
-  DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
-  if (data == NULL || storage == NULL) return;
-  (void)data_bind_native_clear(options, data, storage, storage_bytes, &native);
+static void plan_restore_value(
+    const cmeta_data_desc *data, void *storage, const char *param,
+    DataBindStatus *result, DataBindBindingPlanDiagnostic *diagnostic) {
+  DataBindStatus status = data_bind_native_restore_zero_admitted(data, storage);
+  if (status != DATA_BIND_OK && *result == DATA_BIND_OK)
+    *result = plan_diag_fail(diagnostic, status, NULL, param,
+                            "Native call lifecycle did not restore semantic zero");
 }
 
 static void *plan_ingress_destination(
@@ -1641,71 +1654,89 @@ static unsigned char *plan_response_state_base(
   return NULL;
 }
 
-static void plan_reset_response_state(
-    const DataBindBindingPlan *plan, DataBindBindingCallFrame *frame) {
-  size_t i;
-  if (plan == NULL || frame == NULL) return;
-  for (i = 0u; i < plan->egress_count; ++i) {
-    const DataBindBindingPlanEntry *entry = &plan->egress[i].view;
-    unsigned char *base = plan_response_state_base(entry, frame);
-    if (base == NULL) continue;
-    if (entry->has_presence)
-      base[entry->presence_offset] &=
-          (unsigned char)~(1u << entry->presence_bit);
-    if (entry->has_null)
-      base[entry->null_offset] &=
-          (unsigned char)~(1u << entry->null_bit);
-  }
-}
-
-static void plan_reset_request_state(
-    const DataBindBindingPlan *plan, DataBindBindingCallFrame *frame) {
-  size_t i;
-  if (!plan->has_request_root_param || frame->request == NULL) return;
-  for (i = 0u; i < plan->ingress_count; ++i) {
-    const DataBindBindingPlanEntry *entry = &plan->ingress[i].view;
-    if (entry->has_presence) {
-      unsigned char *presence =
-          (unsigned char *)frame->request + entry->presence_offset;
-      *presence &=
-          (unsigned char)~(1u << entry->presence_bit);
-    }
-    if (entry->has_null) {
-      unsigned char *nulls =
-          (unsigned char *)frame->request + entry->null_offset;
-      *nulls &= (unsigned char)~(1u << entry->null_bit);
-    }
-  }
-}
-
-static void plan_cleanup_inputs(
-    const DataBindBindingPlan *plan,
-    const DataBindNativeOptions *options,
-    DataBindBindingCallFrame *frame,
-    size_t initialized_params,
-    int request_initialized) {
+static DataBindStatus plan_cleanup_inputs(
+    const DataBindBindingPlan *plan, DataBindBindingCallFrame *frame,
+    size_t initialized_params, int request_initialized,
+    DataBindStatus original, DataBindBindingPlanDiagnostic *diagnostic) {
+  DataBindStatus cleanup = DATA_BIND_OK;
   size_t i = initialized_params;
-
   while (i != 0u) {
     --i;
-    if (plan->param_data[i] != NULL &&
-        frame->params != NULL && frame->param_bytes != NULL)
-      plan_native_clear_noexcept(
-          options, plan->param_data[i], frame->params[i],
-          frame->param_bytes[i]);
+    if (plan->param_plans[i] != NULL)
+      plan_restore_value(data_bind_native_plan_data(plan->param_plans[i]),
+                         frame->params[i], plan->function->params[i].name,
+                         &cleanup, diagnostic);
   }
-
-  if (request_initialized) {
-    plan_native_clear_noexcept(
-        options, plan->request->data, frame->request, frame->request_bytes);
-    plan_reset_request_state(plan, frame);
-  }
+  if (request_initialized)
+    plan_restore_value(plan->request->data, frame->request,
+                       plan->function->params[plan->request_root_param].name,
+                       &cleanup, diagnostic);
+  return cleanup == DATA_BIND_OK ? original : cleanup;
 }
 
 int data_bind_binding_call_is_live(
     const DataBindBindingCallLifetime *lifetime) {
   return lifetime != NULL && lifetime->size >= sizeof(*lifetime) &&
          lifetime->plan != NULL && lifetime->frame != NULL;
+}
+
+static DataBindStatus plan_decode_value(
+    const DataBindNativeOptions *native_options,
+    DataBindNativeUsage *usage,
+    const DataBindBindingPlanEntryOwned *owned,
+    cserde_reader *reader,
+    void *destination,
+    size_t destination_bytes,
+    DataBindBindingPlanDiagnostic *diagnostic) {
+  const DataBindBindingPlanEntry *entry = owned != NULL ? &owned->view : NULL;
+  DataBindNativeOptions field_options;
+  DataBindNativeUsage field_usage = {0u, 0u};
+  DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
+  DataBindStatus status;
+
+  if (native_options == NULL || usage == NULL || entry == NULL ||
+      reader == NULL || destination == NULL)
+    return plan_diag_fail(
+        diagnostic, DATA_BIND_ERR_INVALID_ARG,
+        entry != NULL ? entry->schema_field : NULL,
+        entry != NULL ? entry->function_param : NULL,
+        "Invalid BindingPlan decode arguments");
+  if (usage->items > native_options->max_items ||
+      usage->owned_bytes > native_options->max_owned_bytes)
+    return plan_diag_fail(
+        diagnostic, DATA_BIND_ERR_LIMIT,
+        entry->schema_field, entry->function_param,
+        "BindingPlan native budget accounting is inconsistent");
+
+  field_options = *native_options;
+  field_options.max_items = native_options->max_items - usage->items;
+  field_options.max_owned_bytes =
+      native_options->max_owned_bytes - usage->owned_bytes;
+  if (field_options.max_items == 0u)
+    return plan_diag_fail(
+        diagnostic, DATA_BIND_ERR_LIMIT,
+        entry->schema_field, entry->function_param,
+        "BindingPlan native item budget is exhausted");
+
+  status = data_bind_native_plan_decode_usage(
+      owned->native_plan, &field_options, reader, destination, destination_bytes,
+      &field_usage, &native);
+  if (status != DATA_BIND_OK)
+    return plan_diag_fail(
+        diagnostic, status, entry->schema_field, entry->function_param,
+        "%s", native.error.message[0] != '\0'
+                  ? native.error.message
+                  : "BindingPlan native decode failed");
+
+  if (field_usage.items > field_options.max_items ||
+      field_usage.owned_bytes > field_options.max_owned_bytes)
+    return plan_diag_fail(
+        diagnostic, DATA_BIND_ERR_RUNTIME,
+        entry->schema_field, entry->function_param,
+        "BindingPlan native usage exceeded admitted aggregate budget");
+  usage->items += field_usage.items;
+  usage->owned_bytes += field_usage.owned_bytes;
+  return DATA_BIND_OK;
 }
 
 DataBindStatus data_bind_binding_plan_bind_inputs(
@@ -1718,6 +1749,7 @@ DataBindStatus data_bind_binding_plan_bind_inputs(
   size_t initialized_params = 0u;
   int request_initialized = 0;
   DataBindStatus status;
+  DataBindNativeUsage usage = {0u, 0u};
 
   if (!plan_diag_header_valid(diagnostic)) return DATA_BIND_ERR_INVALID_ARG;
   plan_diag_clear(diagnostic);
@@ -1735,37 +1767,34 @@ DataBindStatus data_bind_binding_plan_bind_inputs(
 
   if (plan->has_request_root_param) {
     status = plan_native_init(
-        native_options, plan->request->data, frame->request,
-        frame->request_bytes, diagnostic, NULL,
+        native_options,
+        data_bind_message_plan_internal_root_plan(plan->request_message),
+        frame->request, frame->request_bytes, diagnostic, NULL,
         plan->function->params[plan->request_root_param].name);
     if (status != DATA_BIND_OK) return status;
     request_initialized = 1;
-    plan_reset_request_state(plan, frame);
   }
 
   for (i = 0u; i < plan->param_count; ++i) {
-    if (plan->param_data[i] != NULL) {
+    if (plan->param_plans[i] != NULL) {
       status = plan_native_init(
-          native_options, plan->param_data[i], frame->params[i],
+          native_options, plan->param_plans[i], frame->params[i],
           frame->param_bytes[i], diagnostic, NULL,
           plan->function->params[i].name);
       if (status != DATA_BIND_OK) {
-        plan_cleanup_inputs(
-            plan, native_options, frame, i, request_initialized);
-        return status;
+        return plan_cleanup_inputs(
+            plan, frame, i, request_initialized, status, diagnostic);
       }
     }
     initialized_params = i + 1u;
   }
 
   for (i = 0u; i < plan->ingress_count; ++i) {
-    DataBindBindingPlanEntryOwned *owned =
-        (DataBindBindingPlanEntryOwned *)&plan->ingress[i];
+    const DataBindBindingPlanEntryOwned *owned = &plan->ingress[i];
     const DataBindBindingPlanEntry *entry = &owned->view;
     cserde_reader reader = {0};
     PlanDefaultReaderContext default_context = {0};
     DataBindError error = DATA_BIND_ERROR_INIT;
-    DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
     void *destination;
     size_t destination_bytes = 0u;
     DataBindBindingValueState input_state = DATA_BIND_VALUE_STATE_ABSENT;
@@ -1844,18 +1873,10 @@ DataBindStatus data_bind_binding_plan_bind_inputs(
       continue;
     }
 
-    status = data_bind_native_decode(
-        native_options, entry->data, &reader, destination,
-        destination_bytes, &native);
-    if (status != DATA_BIND_OK) {
-      status = plan_diag_fail(
-          diagnostic, status, entry->schema_field,
-          entry->function_param, "%s",
-          native.error.message[0] != '\0'
-              ? native.error.message
-              : "Native input decode failed");
-      goto fail;
-    }
+    status = plan_decode_value(
+        native_options, &usage, owned, &reader, destination,
+        destination_bytes, diagnostic);
+    if (status != DATA_BIND_OK) goto fail;
 
     status = plan_validate_ingress_value(
         plan, owned, destination, diagnostic);
@@ -1878,9 +1899,8 @@ DataBindStatus data_bind_binding_plan_bind_inputs(
   return DATA_BIND_OK;
 
 fail:
-  plan_cleanup_inputs(
-      plan, native_options, frame, initialized_params, request_initialized);
-  return status;
+  return plan_cleanup_inputs(
+      plan, frame, initialized_params, request_initialized, status, diagnostic);
 }
 
 DataBindStatus data_bind_binding_plan_bind_call(
@@ -1909,20 +1929,20 @@ DataBindStatus data_bind_binding_plan_bind_call(
            plan->error_envelope_bytes);
   if (plan->response_uses_return) {
     status = plan_native_init(
-        native_options, plan->response->data, frame->return_value,
-        frame->return_bytes, diagnostic, NULL, NULL);
+        native_options,
+        data_bind_message_plan_internal_root_plan(plan->response_message),
+        frame->return_value, frame->return_bytes, diagnostic, NULL, NULL);
     if (status != DATA_BIND_OK) return status;
   }
   status = data_bind_binding_plan_bind_inputs(
       plan, provider, native_options, frame, diagnostic);
   if (status != DATA_BIND_OK) {
+    DataBindStatus cleanup = DATA_BIND_OK;
     if (plan->response_uses_return)
-      plan_native_clear_noexcept(native_options, plan->response->data,
-                                 frame->return_value, frame->return_bytes);
-    plan_reset_response_state(plan, frame);
-    return status;
+      plan_restore_value(plan->response->data, frame->return_value, NULL,
+                         &cleanup, diagnostic);
+    return cleanup == DATA_BIND_OK ? status : cleanup;
   }
-  plan_reset_response_state(plan, frame);
   lifetime->plan = plan;
   lifetime->frame = frame;
   return DATA_BIND_OK;
@@ -1953,7 +1973,7 @@ static DataBindStatus plan_request_frame_preflight(
   }
 
   for (i = 0u; i < plan->param_count; ++i) {
-    const cmeta_data_desc *data = plan->param_data[i];
+    const cmeta_data_desc *data = data_bind_native_plan_data(plan->param_plans[i]);
     if (!plan->param_ingress[i] || data == NULL) continue;
     if (frame->params == NULL || frame->param_bytes == NULL ||
         frame->params[i] == NULL || data->storage_type == NULL ||
@@ -2323,64 +2343,6 @@ static DataBindStatus plan_write_response_outputs(
   return DATA_BIND_OK;
 }
 
-static DataBindStatus plan_client_decode_value(
-    const DataBindNativeOptions *native_options,
-    DataBindNativeDecodeUsage *usage,
-    const DataBindBindingPlanEntry *entry,
-    cserde_reader *reader,
-    void *destination,
-    size_t destination_bytes,
-    DataBindBindingPlanDiagnostic *diagnostic) {
-  DataBindNativeOptions field_options;
-  DataBindNativeDecodeUsage field_usage = {0u, 0u};
-  DataBindNativeDiagnostic native = DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
-  DataBindStatus status;
-
-  if (native_options == NULL || usage == NULL || entry == NULL ||
-      reader == NULL || destination == NULL)
-    return plan_diag_fail(
-        diagnostic, DATA_BIND_ERR_INVALID_ARG,
-        entry != NULL ? entry->schema_field : NULL,
-        entry != NULL ? entry->function_param : NULL,
-        "Invalid client result decode arguments");
-  if (usage->items > native_options->max_items ||
-      usage->owned_bytes > native_options->max_owned_bytes)
-    return plan_diag_fail(
-        diagnostic, DATA_BIND_ERR_LIMIT,
-        entry->schema_field, entry->function_param,
-        "Client result native budget accounting is inconsistent");
-
-  field_options = *native_options;
-  field_options.max_items = native_options->max_items - usage->items;
-  field_options.max_owned_bytes =
-      native_options->max_owned_bytes - usage->owned_bytes;
-  if (field_options.max_items == 0u)
-    return plan_diag_fail(
-        diagnostic, DATA_BIND_ERR_LIMIT,
-        entry->schema_field, entry->function_param,
-        "Client result native item budget is exhausted");
-
-  status = data_bind_native_decode_usage(
-      &field_options, entry->data, reader, destination, destination_bytes,
-      &field_usage, &native);
-  if (status != DATA_BIND_OK)
-    return plan_diag_fail(
-        diagnostic, status, entry->schema_field, entry->function_param,
-        "%s", native.error.message[0] != '\0'
-                  ? native.error.message
-                  : "Client result native decode failed");
-
-  if (field_usage.items > field_options.max_items ||
-      field_usage.owned_bytes > field_options.max_owned_bytes)
-    return plan_diag_fail(
-        diagnostic, DATA_BIND_ERR_RUNTIME,
-        entry->schema_field, entry->function_param,
-        "Client result native usage exceeded admitted aggregate budget");
-  usage->items += field_usage.items;
-  usage->owned_bytes += field_usage.owned_bytes;
-  return DATA_BIND_OK;
-}
-
 static DataBindStatus plan_client_response_preflight(
     const DataBindBindingPlan *plan,
     const DataBindBindingCallFrame *frame,
@@ -2418,7 +2380,7 @@ static DataBindStatus plan_client_response_preflight(
   }
 
   for (i = 0u; i < plan->param_count; ++i) {
-    const cmeta_data_desc *data = plan->param_data[i];
+    const cmeta_data_desc *data = data_bind_native_plan_data(plan->param_plans[i]);
     if (!plan->param_egress[i] || data == NULL ||
         (plan->has_error_param && i == plan->error_param_index))
       continue;
@@ -2449,32 +2411,30 @@ static DataBindStatus plan_client_response_init(
 
   if (plan->response_uses_return) {
     status = plan_native_init(
-        options, plan->response->data, frame->return_value,
-        frame->return_bytes, diagnostic, NULL, NULL);
+        options, data_bind_message_plan_internal_root_plan(plan->response_message),
+        frame->return_value, frame->return_bytes, diagnostic, NULL, NULL);
     if (status != DATA_BIND_OK) return status;
     *out_root_initialized = 1;
-    plan_reset_response_state(plan, frame);
     return DATA_BIND_OK;
   }
 
   if (plan->has_response_root_param) {
     size_t index = plan->response_root_param;
     status = plan_native_init(
-        options, plan->response->data, frame->params[index],
+        options, plan->param_plans[index], frame->params[index],
         frame->param_bytes[index], diagnostic, NULL,
         plan->function->params[index].name);
     if (status != DATA_BIND_OK) return status;
     *out_root_initialized = 1;
-    plan_reset_response_state(plan, frame);
     return DATA_BIND_OK;
   }
 
   for (i = 0u; i < plan->param_count; ++i) {
-    if (!plan->param_egress[i] || plan->param_data[i] == NULL ||
+    if (!plan->param_egress[i] || plan->param_plans[i] == NULL ||
         (plan->has_error_param && i == plan->error_param_index))
       continue;
     status = plan_native_init(
-        options, plan->param_data[i], frame->params[i],
+        options, plan->param_plans[i], frame->params[i],
         frame->param_bytes[i], diagnostic, NULL,
         plan->function->params[i].name);
     if (status != DATA_BIND_OK) {
@@ -2486,38 +2446,33 @@ static DataBindStatus plan_client_response_init(
   return DATA_BIND_OK;
 }
 
-static void plan_client_response_cleanup(
-    const DataBindBindingPlan *plan,
-    const DataBindNativeOptions *options,
-    DataBindBindingCallFrame *frame,
-    size_t initialized_param_limit,
-    int root_initialized) {
+static DataBindStatus plan_client_response_cleanup(
+    const DataBindBindingPlan *plan, DataBindBindingCallFrame *frame,
+    size_t initialized_param_limit, int root_initialized,
+    DataBindStatus original, DataBindBindingPlanDiagnostic *diagnostic) {
+  DataBindStatus cleanup = DATA_BIND_OK;
   size_t i;
-
   if (root_initialized) {
     if (plan->response_uses_return)
-      plan_native_clear_noexcept(
-          options, plan->response->data,
-          frame->return_value, frame->return_bytes);
+      plan_restore_value(plan->response->data, frame->return_value, NULL,
+                         &cleanup, diagnostic);
     else if (plan->has_response_root_param)
-      plan_native_clear_noexcept(
-          options, plan->response->data,
-          frame->params[plan->response_root_param],
-          frame->param_bytes[plan->response_root_param]);
-    plan_reset_response_state(plan, frame);
-    return;
+      plan_restore_value(plan->response->data,
+                         frame->params[plan->response_root_param],
+                         plan->function->params[plan->response_root_param].name,
+                         &cleanup, diagnostic);
+    return cleanup == DATA_BIND_OK ? original : cleanup;
   }
-
   i = initialized_param_limit;
   while (i != 0u) {
     --i;
-    if (!plan->param_egress[i] || plan->param_data[i] == NULL ||
-        (plan->has_error_param && i == plan->error_param_index))
-      continue;
-    plan_native_clear_noexcept(
-        options, plan->param_data[i], frame->params[i],
-        frame->param_bytes[i]);
+    if (plan->param_egress[i] && plan->param_plans[i] != NULL &&
+        !(plan->has_error_param && i == plan->error_param_index))
+      plan_restore_value(data_bind_native_plan_data(plan->param_plans[i]),
+                         frame->params[i], plan->function->params[i].name,
+                         &cleanup, diagnostic);
   }
+  return cleanup == DATA_BIND_OK ? original : cleanup;
 }
 
 static DataBindStatus plan_client_bind_success(
@@ -2527,7 +2482,7 @@ static DataBindStatus plan_client_bind_success(
     DataBindBindingCallFrame *frame,
     DataBindBindingPlanDiagnostic *diagnostic) {
   DataBindStatus status;
-  DataBindNativeDecodeUsage usage = {0u, 0u};
+  DataBindNativeUsage usage = {0u, 0u};
   size_t initialized_param_limit = 0u;
   int root_initialized = 0;
   size_t i;
@@ -2545,10 +2500,8 @@ static DataBindStatus plan_client_bind_success(
       plan, native_options, frame, &initialized_param_limit,
       &root_initialized, diagnostic);
   if (status != DATA_BIND_OK) {
-    plan_client_response_cleanup(
-        plan, native_options, frame, initialized_param_limit,
-        root_initialized);
-    return status;
+    return plan_client_response_cleanup(
+        plan, frame, initialized_param_limit, root_initialized, status, diagnostic);
   }
 
   for (i = 0u; i < plan->egress_count; ++i) {
@@ -2623,8 +2576,8 @@ static DataBindStatus plan_client_bind_success(
       continue;
     }
 
-    status = plan_client_decode_value(
-        native_options, &usage, entry, &reader,
+    status = plan_decode_value(
+        native_options, &usage, owned, &reader,
         destination, destination_bytes, diagnostic);
     if (status != DATA_BIND_OK) goto fail;
     status = plan_validate_egress_value(plan, owned, destination, diagnostic);
@@ -2658,9 +2611,8 @@ static DataBindStatus plan_client_bind_success(
   return DATA_BIND_OK;
 
 fail:
-  plan_client_response_cleanup(
-      plan, native_options, frame, initialized_param_limit, root_initialized);
-  return status;
+  return plan_client_response_cleanup(
+      plan, frame, initialized_param_limit, root_initialized, status, diagnostic);
 }
 
 DataBindStatus data_bind_binding_plan_write_outputs(
@@ -2738,15 +2690,6 @@ static DataBindStatus plan_read_typed_error_kind(
   return DATA_BIND_OK;
 }
 
-static void plan_call_restore_value(
-    const cmeta_data_desc *data, void *storage, const char *param,
-    DataBindStatus *result, DataBindBindingPlanDiagnostic *diagnostic) {
-  DataBindStatus status = data_bind_native_restore_zero_admitted(data, storage);
-  if (status != DATA_BIND_OK && *result == DATA_BIND_OK)
-    *result = plan_diag_fail(diagnostic, status, NULL, param,
-                            "Native call teardown did not restore semantic zero");
-}
-
 DataBindStatus data_bind_binding_call_restore_zero(
     DataBindBindingCallLifetime *lifetime,
     DataBindBindingPlanDiagnostic *diagnostic) {
@@ -2776,7 +2719,7 @@ DataBindStatus data_bind_binding_call_restore_zero(
         (unsigned char *)frame->params[plan->error_param_index];
     if (kind != 0u) {
       const DataBindBindingPlanEntry *entry = &plan->errors[kind - 1u].view;
-      plan_call_restore_value(
+      plan_restore_value(
           entry->data, envelope + entry->native_offset,
           plan->function->params[plan->error_param_index].name,
           &status, diagnostic);
@@ -2788,22 +2731,20 @@ DataBindStatus data_bind_binding_call_restore_zero(
   i = plan->param_count;
   while (i != 0u) {
     --i;
-    if (plan->param_data[i] != NULL)
-      plan_call_restore_value(
-          plan->param_data[i], frame->params[i],
+    if (plan->param_plans[i] != NULL)
+      plan_restore_value(
+          data_bind_native_plan_data(plan->param_plans[i]), frame->params[i],
           plan->function->params[i].name, &status, diagnostic);
   }
   if (plan->has_request_root_param)
-    plan_call_restore_value(
+    plan_restore_value(
         plan->request->data, frame->request,
         plan->function->params[plan->request_root_param].name,
         &status, diagnostic);
   if (plan->response_uses_return)
-    plan_call_restore_value(
+    plan_restore_value(
         plan->response->data, frame->return_value,
         NULL, &status, diagnostic);
-  plan_reset_request_state(plan, frame);
-  plan_reset_response_state(plan, frame);
   return status;
 }
 
@@ -2967,9 +2908,9 @@ DataBindStatus data_bind_binding_plan_bind_outcome(
 
   case DATA_BIND_BINDING_OUTCOME_TYPED_ERROR: {
     const DataBindBindingPlanEntry *entry;
-    const DataBindNativeTypeBinding *binding;
+    const DataBindNativePlan *native_plan;
     DataBindError error = DATA_BIND_ERROR_INIT;
-    DataBindNativeDecodeUsage usage = {0u, 0u};
+    DataBindNativeUsage usage = {0u, 0u};
     cserde_reader reader = {0};
     DataBindBindingValueState state = DATA_BIND_VALUE_STATE_ABSENT;
     unsigned char *envelope;
@@ -2984,7 +2925,7 @@ DataBindStatus data_bind_binding_plan_bind_outcome(
           diagnostic, DATA_BIND_ERR_SCHEMA, NULL, NULL,
           "Client typed-error outcome is outside the compiled throws contract");
     entry = &plan->errors[outcome->typed_error_index].view;
-    binding = &plan->error_native_bindings[outcome->typed_error_index];
+    native_plan = plan->errors[outcome->typed_error_index].native_plan;
     if (outcome->typed_error != NULL &&
         strcmp(outcome->typed_error, entry->schema_field) != 0)
       return plan_diag_fail(
@@ -3014,7 +2955,7 @@ DataBindStatus data_bind_binding_plan_bind_outcome(
     payload_bytes = entry->data->storage_type->size;
 
     status = plan_native_init(
-        native_options, binding->data, payload, payload_bytes,
+        native_options, native_plan, payload, payload_bytes,
         diagnostic, entry->schema_field, entry->function_param);
     if (status != DATA_BIND_OK) {
       memset(envelope, 0, plan->error_envelope_bytes);
@@ -3037,8 +2978,8 @@ DataBindStatus data_bind_binding_plan_bind_outcome(
       goto typed_error_fail;
     }
 
-    status = plan_client_decode_value(
-        native_options, &usage, entry, &reader,
+    status = plan_decode_value(
+        native_options, &usage, &plan->errors[outcome->typed_error_index], &reader,
         payload, payload_bytes, diagnostic);
     if (status != DATA_BIND_OK) goto typed_error_fail;
 
@@ -3059,10 +3000,14 @@ DataBindStatus data_bind_binding_plan_bind_outcome(
     return DATA_BIND_OK;
 
 typed_error_fail:
-    plan_native_clear_noexcept(
-        native_options, binding->data, payload, payload_bytes);
-    memset(envelope, 0, plan->error_envelope_bytes);
-    return status;
+    {
+      DataBindStatus cleanup = DATA_BIND_OK;
+      plan_restore_value(entry->data, payload, entry->function_param,
+                         &cleanup, diagnostic);
+      if (cleanup != DATA_BIND_OK) return cleanup;
+      memset(envelope, 0, plan->error_envelope_bytes);
+      return status;
+    }
   }
 
   default:

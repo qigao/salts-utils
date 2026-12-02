@@ -328,10 +328,16 @@ data_bind_binding_plan_error_at(const DataBindBindingPlan *plan, size_t index);
 /**
  * Decode provider inputs into caller-owned native staging.
  *
- * Runtime executes only immutable plan entries. On failure, every request /
+ * Runtime decodes VALUE entries through the native plans borrowed from the
+ * owned MessagePlan. Item and owned-byte limits are cumulative across decoded
+ * ingress entries/defaults; transport projections do not charge a synthetic
+ * MAP root. State-only ABSENT/NULL entries consume no decode usage.
+ * Root and parameter initialization reuse the admitted plans without traversal
+ * workspace. On failure, every request /
  * parameter staging location initialized by this call is restored to canonical
  * semantic zero, including DataBind optional-presence bits. Return-value
- * storage is not modified by ingress binding.
+ * storage is not modified by ingress binding. If canonical cleanup fails,
+ * return the cleanup error rather than silently reporting successful rollback.
  */
 DATA_BIND_API DataBindStatus data_bind_binding_plan_bind_inputs(
     const DataBindBindingPlan *plan,
@@ -434,6 +440,8 @@ DATA_BIND_API DataBindStatus data_bind_binding_plan_write_outcome(
  *   the generated error-envelope kind only after decode+validation succeeds;
  * - NATIVE_STATUS carries no payload and performs no provider reads.
  *
+ * Response and typed-error VALUE entries reuse the admitted native plans.
+ * Runtime item and owned-byte limits are cumulative over decoded entries.
  * Protocol failures are outside this API. On decode/validation failure every
  * native location initialized by this call is cleared back to semantic zero.
  * The caller owns successful native cleanup through the generated CMeta/DataBind

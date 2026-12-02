@@ -32,7 +32,7 @@
   (DATA_BIND_VERSION_MAJOR * 10000 + DATA_BIND_VERSION_MINOR * 100 + DATA_BIND_VERSION_PATCH)
 
 /* Increment when the public C ABI changes incompatibly. */
-#define DATA_BIND_ABI_VERSION 10
+#define DATA_BIND_ABI_VERSION 15
 
 #ifdef __cplusplus
 extern "C" {
@@ -73,8 +73,6 @@ typedef struct DataBindDateTime {
 typedef struct DataBindValue DataBindValue;
 /** Owning schema-bound envelope containing a copied type name and value root. */
 typedef struct DataBindObject DataBindObject;
-/** Record-oriented alias of DataBindObject whose constructors require an object root. */
-typedef struct DataBindObject DataBindRecord;
 
 typedef enum DataBindStatus {
   DATA_BIND_OK = 0,
@@ -216,27 +214,20 @@ typedef struct DataBindBytesView {
 #define DATA_BIND_BYTES_VIEW_INIT {sizeof(DataBindBytesView), NULL, 0}
 
 
-/**
- * Optional strictness for record-oriented JSON binding.
- *
- * Existing data_bind_record_from_json() keeps its historical conversion
- * semantics. The _ex entry point applies only the explicitly requested
- * checks before delegating to the same canonical DataBind binder.
- */
-typedef enum DataBindJsonBindFlag {
-  DATA_BIND_JSON_BIND_NONE = 0u,
-  /** Require canonical JSON token kinds instead of scalar text/number/bool coercion. */
-  DATA_BIND_JSON_BIND_EXACT_SCALAR_TOKENS = 1u << 0,
-  /** Reject object keys that are not a declared field name or admitted alias. */
-  DATA_BIND_JSON_BIND_REJECT_UNKNOWN_FIELDS = 1u << 1
-} DataBindJsonBindFlag;
+/** Explicit admission policy for one schema-bound object decode. */
+typedef enum DataBindObjectFlag {
+  DATA_BIND_OBJECT_REQUIRE_RECORD = 1u << 0,
+  DATA_BIND_OBJECT_JSON_EXACT_SCALAR_TOKENS = 1u << 1,
+  DATA_BIND_OBJECT_JSON_REJECT_UNKNOWN_FIELDS = 1u << 2
+} DataBindObjectFlag;
 
-typedef struct DataBindJsonOptions {
+typedef struct DataBindObjectOptions {
   size_t size;
   uint32_t flags;
-} DataBindJsonOptions;
+  size_t csv_row;
+} DataBindObjectOptions;
 
-#define DATA_BIND_JSON_OPTIONS_INIT {sizeof(DataBindJsonOptions), DATA_BIND_JSON_BIND_NONE}
+#define DATA_BIND_OBJECT_OPTIONS_INIT {sizeof(DataBindObjectOptions), 0u, 0u}
 
 typedef struct data_bind_stream_t data_bind_stream_t;
 
@@ -655,80 +646,19 @@ DATA_BIND_API DataBindStatus data_bind_parse(DataBind *codec, const char *type_n
  * @brief Create a configured single-threaded stream.
  *
  * On success, *out_stream owns the stream. On failure, *out_stream is NULL and
- * no output value is returned. Existing format-specific constructors remain
- * source-compatible wrappers around the same implementation. If error is not
- * NULL, it must remain alive until the stream is destroyed because feed and
- * finish update the same object.
+ * no output value is returned. Format and selection are explicit in config.
+ * JSON supports ROOT, ALL, PATH_FIRST and PATH_ALL. Root arrays and bounded
+ * paths stream incrementally; unbounded all-match paths bind at finish.
+ * YAML supports the same selections; syntax is checked incrementally and
+ * schema binding occurs at finish. CSV supports ALL and PATH_ALL; XML supports
+ * ROOT and PATH_ALL. Binary is not a streaming format here.
+ * If error is not NULL, it must remain alive until stream destruction because
+ * feed and finish update the same object.
  */
 DATA_BIND_API DataBindStatus data_bind_stream_create(DataBind *codec,
                                                      const DataBindStreamConfig *config,
                                                      data_bind_stream_t **out_stream,
                                                      DataBindError *error);
-
-/**
- * @brief Create stream handles for JSON inputs.
- *
- * The constructor name defines whether the whole document, every root-array
- * item, the first JSONPath match, or all JSONPath matches are bound. Incremental
- * root-array binding preserves exact signed and unsigned 64-bit number tokens.
- * First-match paths and bounded key/index/union paths are compiled once and
- * matched without retaining the unrelated document. Unbounded all-match paths
- * retain the existing buffered finish-time binding semantics.
- */
-DATA_BIND_API data_bind_stream_t *data_bind_stream_json_create(DataBind *codec,
-                                                               const char *type_name,
-                                                               DataBindValue **out_value,
-                                                               DataBindError *error);
-DATA_BIND_API data_bind_stream_t *data_bind_stream_json_all_create(DataBind *codec,
-                                                                   const char *type_name,
-                                                                   DataBindValue **out_value,
-                                                                   DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_json_path_create(DataBind *codec, const char *type_name, const char *json_path,
-                                  DataBindValue **out_value, DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_json_path_all_create(DataBind *codec, const char *type_name, const char *json_path,
-                                      DataBindValue **out_value, DataBindError *error);
-
-/**
- * @brief Create SAX-validated YAML streams for root, root sequence, or YPATH binding.
- *
- * YAML syntax is validated incrementally as chunks are fed. Schema and YPATH
- * binding still run at finish(); record callbacks are emitted after successful
- * schema binding.
- */
-DATA_BIND_API data_bind_stream_t *data_bind_stream_yaml_create(DataBind *codec,
-                                                               const char *type_name,
-                                                               DataBindValue **out_value,
-                                                               DataBindError *error);
-DATA_BIND_API data_bind_stream_t *data_bind_stream_yaml_all_create(DataBind *codec,
-                                                                   const char *type_name,
-                                                                   DataBindValue **out_value,
-                                                                   DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_yaml_path_create(DataBind *codec, const char *type_name, const char *yaml_path,
-                                  DataBindValue **out_value, DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_yaml_path_all_create(DataBind *codec, const char *type_name, const char *yaml_path,
-                                      DataBindValue **out_value, DataBindError *error);
-
-/** @brief Create a CSV stream that binds all rows, optionally selected by CSVPath. */
-DATA_BIND_API data_bind_stream_t *data_bind_stream_csv_all_create(DataBind *codec,
-                                                                  const char *type_name,
-                                                                  DataBindValue **out_value,
-                                                                  DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_csv_path_create(DataBind *codec, const char *type_name, const char *csv_path,
-                                 DataBindValue **out_value, DataBindError *error);
-
-/** @brief Create an XML root stream or an all-matches XMLPath stream. */
-DATA_BIND_API data_bind_stream_t *data_bind_stream_xml_create(DataBind *codec,
-                                                              const char *type_name,
-                                                              DataBindValue **out_value,
-                                                              DataBindError *error);
-DATA_BIND_API data_bind_stream_t *
-data_bind_stream_xml_path_all_create(DataBind *codec, const char *type_name, const char *xml_path,
-                                     DataBindValue **out_value, DataBindError *error);
 
 /**
  * @brief Install a synchronous schema-bound record callback before first feed.
@@ -1020,46 +950,20 @@ DATA_BIND_API DataBindStatus data_bind_value_clone(const DataBindValue *value,
                                                    DataBindValue **out_value);
 
 /**
- * @brief Parse and own one schema-bound binary object.
- *
- * The returned handle owns its type name and value tree and remains valid after
- * the codec is freed. It also captures the parsed schema fingerprint; every
- * serializer rejects a codec with a different schema. Release it with
- * data_bind_object_free().
+ * Decode and own one schema-bound value using the selected format.
+ * The handle owns its type name, dynamic CMeta identity graph and value tree,
+ * independently of the codec. Release with data_bind_object_free().
+ * NULL options selects default coercion, any schema-admitted root and CSV row 0.
+ * REQUIRE_RECORD rejects a non-object root before publishing a handle.
+ * JSON flags are valid only for JSON; csv_row is valid only for CSV.
+ * Unknown flags, undersized options and invalid format/option combinations
+ * return INVALID_ARG. On failure *out_object is NULL.
+ * Schema fingerprint, wire representation and format parser semantics are unchanged.
  */
-DATA_BIND_API DataBindStatus data_bind_object_from_bin(DataBind *codec, const char *type_name,
-                                                       const uint8_t *data, size_t len,
-                                                       DataBindObject **out_object,
-                                                       DataBindError *error);
-
-/**
- * @brief Parse and own one schema-bound JSON object.
- *
- * The returned handle owns its type name and value tree and remains valid after
- * the codec is freed. Release it with data_bind_object_free().
- */
-DATA_BIND_API DataBindStatus data_bind_object_from_json(DataBind *codec, const char *type_name,
-                                                        const char *json, size_t len,
-                                                        DataBindObject **out_object,
-                                                        DataBindError *error);
-
-/** Parse and own one schema-bound YAML object. */
-DATA_BIND_API DataBindStatus data_bind_object_from_yaml(DataBind *codec, const char *type_name,
-                                                        const char *yaml, size_t len,
-                                                        DataBindObject **out_object,
-                                                        DataBindError *error);
-
-/** Parse and own one schema-bound XML object. */
-DATA_BIND_API DataBindStatus data_bind_object_from_xml(DataBind *codec, const char *type_name,
-                                                       const char *xml, size_t len,
-                                                       DataBindObject **out_object,
-                                                       DataBindError *error);
-
-/** Parse and own one schema-bound CSV row. */
-DATA_BIND_API DataBindStatus data_bind_object_from_csv(DataBind *codec, const char *type_name,
-                                                       const char *csv, size_t len, size_t row,
-                                                       DataBindObject **out_object,
-                                                       DataBindError *error);
+DATA_BIND_API DataBindStatus data_bind_object_from(
+    DataBind *codec, const char *type_name, DataBindFormat format,
+    const void *data, size_t len, const DataBindObjectOptions *options,
+    DataBindObject **out_object, DataBindError *error);
 
 /** Deep clone the schema fingerprint, type name, and value tree into an independent object. */
 DATA_BIND_API DataBindStatus data_bind_object_clone(const DataBindObject *object,
@@ -1100,157 +1004,42 @@ DATA_BIND_API DataBindStatus data_bind_object_serialize_bin_into(
     size_t *out_len, DataBindError *error);
 
 /**
- * @brief Serialize the owned value tree as compact UTF-8 JSON.
- *
- * Extended scalars use the same representation accepted by the JSON binder:
- * UUID/temporal/decimal/bigint/bytes are strings and money is an object. Bytes
- * must contain valid UTF-8. On success, *out_json must be released with
- * data_bind_serialized_free().
+ * Serialize a schema-bound object as JSON, YAML, XML or CSV.
+ * Applies schema [name(...)] mappings; aliases are input-only. JSON/YAML
+ * preserve canonical extended scalars; XML uses child elements and repeated
+ * collection elements; CSV uses RFC 4180 and dotted/indexed paths. Shapes
+ * not representable losslessly in the selected format fail.
+ * Binary and unknown formats return INVALID_ARG. The returned NUL-terminated
+ * text belongs to the caller; release it with data_bind_serialized_free().
+ * out_len is optional and excludes the terminator. Failure leaves the output
+ * NULL and its length zero when supplied.
  */
-DATA_BIND_API DataBindStatus data_bind_object_serialize_json(
-    DataBind *codec, const DataBindObject *object, char **out_json, size_t *out_len,
-    DataBindError *error);
-/**
- * Serialize as YAML using the JSON-compatible DataBind scalar representation.
- * On success, release *out_yaml with data_bind_serialized_free().
- */
-DATA_BIND_API DataBindStatus data_bind_object_serialize_yaml(
-    DataBind *codec, const DataBindObject *object, char **out_yaml, size_t *out_len,
-    DataBindError *error);
-/**
- * Serialize using the existing DataBind XML shape: object fields are child
- * elements, collections repeat their field element, and map keys are element
- * names. Values without an XML representation fail with a type mismatch. On
- * success, release *out_xml with data_bind_serialized_free().
- */
-DATA_BIND_API DataBindStatus data_bind_object_serialize_xml(
-    DataBind *codec, const DataBindObject *object, char **out_xml, size_t *out_len,
-    DataBindError *error);
-/**
- * Serialize one object as an RFC 4180 CSV header and data row. Nested object,
- * collection, and map values use the same dotted/indexed paths accepted by the
- * CSV binder (for example, header.seq, values[0], and attrs.key). Scalar text
- * uses the canonical DataBind representation. String and bytes cells must be
- * valid UTF-8, and bytes cannot contain NUL. Empty containers and map keys
- * containing '.' or '[' cannot be represented losslessly and fail with
- * DATA_BIND_ERR_TYPE_MISMATCH. On success, release *out_csv with
- * data_bind_serialized_free().
- */
-DATA_BIND_API DataBindStatus data_bind_object_serialize_csv(
-    DataBind *codec, const DataBindObject *object, char **out_csv, size_t *out_len,
-    DataBindError *error);
+DATA_BIND_API DataBindStatus data_bind_object_serialize_text(
+    DataBind *codec, const DataBindObject *object, DataBindFormat format,
+    char **out_text, size_t *out_len, DataBindError *error);
 
 /**
- * Buffered writer adapters. Each function applies schema `[name(...)]`
- * mappings, serializes the complete document, invokes @p write exactly once
- * with a borrowed buffer, then releases it. These functions avoid transferring
- * allocation ownership to the caller; they do not reduce peak serialization
- * memory or provide incremental backpressure. `[alias(...)]` is input-only.
+ * Serialize through the same text path and invoke write exactly once on
+ * success, with a borrowed complete document. Sink refusal returns IO.
+ * The buffer is released before returning; no incremental backpressure.
+ * Unsupported format or serialization failure never calls the sink.
  */
-DATA_BIND_API DataBindStatus data_bind_object_write_json(
-    DataBind *codec, const DataBindObject *object, DataBindWriteFn write, void *user,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_object_write_yaml(
-    DataBind *codec, const DataBindObject *object, DataBindWriteFn write, void *user,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_object_write_xml(
-    DataBind *codec, const DataBindObject *object, DataBindWriteFn write, void *user,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_object_write_csv(
-    DataBind *codec, const DataBindObject *object, DataBindWriteFn write, void *user,
-    DataBindError *error);
+DATA_BIND_API DataBindStatus data_bind_object_write_text(
+    DataBind *codec, const DataBindObject *object, DataBindFormat format,
+    DataBindWriteFn write, void *user, DataBindError *error);
 
 /**
- * @brief Immutable schema-bound record API.
- *
- * DataBindRecord is the record-oriented name for the existing opaque owning
- * DataBindObject. JSON/YAML/XML/CSV constructors use their native binders. The
- * binary constructor uses the same schema-driven pure C parser as
- * data_bind_parse(). A successfully constructed record is immutable, has an
- * object-kind root, and does not borrow its schema layout from the codec. All field,
- * string, bytes, object, list, and map views borrow from it and become invalid
- * when data_bind_record_free() is called. Freeing a record must not race any
- * getter using the record or one of its borrowed views.
- *
- * Initialize every field/view output with its DATA_BIND_*_INIT macro. Name
- * getters return DATA_BIND_ERR_TYPE_MISMATCH for a missing field, wrong field
- * type, or out-of-range numeric conversion. Invalid arguments, uninitialized
- * outputs, and collection indexes outside the view return
- * DATA_BIND_ERR_INVALID_ARG. Failed getters leave caller value outputs
- * unchanged.
- *
- * Example:
- * @code
- * DataBindStatus read_order_id(DataBind *codec, const char *json, size_t json_len,
- *                              uint32_t *out, DataBindError *error) {
- *   DataBindRecord *record = NULL;
- *   DataBindStatus status =
- *       data_bind_record_from_json(codec, "Order", json, json_len, &record, error);
- *   if (status == DATA_BIND_OK)
- *     status = data_bind_record_get_u32(record, "id", out, error);
- *   data_bind_record_free(record);
- *   return status;
- * }
- * @endcode
+ * Typed field access for a schema-bound object with a record root.
+ * Field and collection views borrow the owning DataBindObject; release the
+ * object only after all views and getters finish. Initialize output views
+ * with DATA_BIND_*_INIT. Missing fields, wrong types and out-of-range
+ * numeric conversions return TYPE_MISMATCH without changing the output;
+ * invalid arguments or indexes return INVALID_ARG.
+ * Use DATA_BIND_OBJECT_REQUIRE_RECORD when construction must reject scalar roots.
  */
-DATA_BIND_API DataBindStatus data_bind_record_from_bin(DataBind *codec, const char *type_name,
-                                                       const uint8_t *data, size_t len,
-                                                       DataBindRecord **out_record,
-                                                       DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_from_json(DataBind *codec, const char *type_name,
-                                                        const char *json, size_t len,
-                                                        DataBindRecord **out_record,
-                                                        DataBindError *error);
-/**
- * Bind one JSON record with optional exact-token and unknown-field preflight.
- *
- * Passing NULL options is equivalent to data_bind_record_from_json(). Unknown
- * option bits or an undersized options record fail with DATA_BIND_ERR_INVALID_ARG.
- * Exact-token mode does not change defaults, nullable semantics, constraints,
- * aliases, or native/dynamic ownership; those remain owned by the normal binder.
- */
-DATA_BIND_API DataBindStatus data_bind_record_from_json_ex(
-    DataBind *codec, const char *type_name, const char *json, size_t len,
-    const DataBindJsonOptions *options, DataBindRecord **out_record,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_from_yaml(DataBind *codec, const char *type_name,
-                                                        const char *yaml, size_t len,
-                                                        DataBindRecord **out_record,
-                                                        DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_from_xml(DataBind *codec, const char *type_name,
-                                                       const char *xml, size_t len,
-                                                       DataBindRecord **out_record,
-                                                       DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_from_csv(DataBind *codec, const char *type_name,
-                                                       const char *csv, size_t len, size_t row,
-                                                       DataBindRecord **out_record,
-                                                       DataBindError *error);
-
-DATA_BIND_API const char *data_bind_record_type_name(const DataBindRecord *record);
-DATA_BIND_API void data_bind_record_free(DataBindRecord *record);
-
-DATA_BIND_API DataBindStatus data_bind_record_serialize_bin(
-    DataBind *codec, const DataBindRecord *record, uint8_t **out_bin, size_t *out_len,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_bin_into(
-    DataBind *codec, const DataBindRecord *record, uint8_t *output, size_t capacity,
-    size_t *out_len, DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_json(
-    DataBind *codec, const DataBindRecord *record, char **out_json, size_t *out_len,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_yaml(
-    DataBind *codec, const DataBindRecord *record, char **out_yaml, size_t *out_len,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_xml(
-    DataBind *codec, const DataBindRecord *record, char **out_xml, size_t *out_len,
-    DataBindError *error);
-DATA_BIND_API DataBindStatus data_bind_record_serialize_csv(
-    DataBind *codec, const DataBindRecord *record, char **out_csv, size_t *out_len,
-    DataBindError *error);
-
 /** Resolve a direct field name once. The returned handle borrows from the record. */
 DATA_BIND_API DataBindStatus data_bind_record_find_field(
-    const DataBindRecord *record, const char *name, DataBindRecordField *out_field,
+    const DataBindObject *record, const char *name, DataBindRecordField *out_field,
     DataBindError *error);
 
 /** Resolve a direct field name in a borrowed nested object view. */
@@ -1288,34 +1077,34 @@ DATA_BIND_API DataBindStatus data_bind_record_field_get_map(
     const DataBindRecordField *field, DataBindRecordMapView *out, DataBindError *error);
 
 DATA_BIND_API DataBindStatus data_bind_record_get_i32(
-    const DataBindRecord *record, const char *name, int32_t *out, DataBindError *error);
+    const DataBindObject *record, const char *name, int32_t *out, DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_u32(
-    const DataBindRecord *record, const char *name, uint32_t *out, DataBindError *error);
+    const DataBindObject *record, const char *name, uint32_t *out, DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_i64(
-    const DataBindRecord *record, const char *name, int64_t *out, DataBindError *error);
+    const DataBindObject *record, const char *name, int64_t *out, DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_u64(
-    const DataBindRecord *record, const char *name, uint64_t *out, DataBindError *error);
+    const DataBindObject *record, const char *name, uint64_t *out, DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_double(
-    const DataBindRecord *record, const char *name, double *out, DataBindError *error);
+    const DataBindObject *record, const char *name, double *out, DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_bool(
-    const DataBindRecord *record, const char *name, int *out, DataBindError *error);
+    const DataBindObject *record, const char *name, int *out, DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_uuid(
-    const DataBindRecord *record, const char *name, uint8_t out[DATA_BIND_UUID_SIZE],
+    const DataBindObject *record, const char *name, uint8_t out[DATA_BIND_UUID_SIZE],
     DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_string(
-    const DataBindRecord *record, const char *name, DataBindStringView *out,
+    const DataBindObject *record, const char *name, DataBindStringView *out,
     DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_bytes(
-    const DataBindRecord *record, const char *name, DataBindBytesView *out,
+    const DataBindObject *record, const char *name, DataBindBytesView *out,
     DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_object(
-    const DataBindRecord *record, const char *name, DataBindRecordView *out,
+    const DataBindObject *record, const char *name, DataBindRecordView *out,
     DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_list(
-    const DataBindRecord *record, const char *name, DataBindListView *out,
+    const DataBindObject *record, const char *name, DataBindListView *out,
     DataBindError *error);
 DATA_BIND_API DataBindStatus data_bind_record_get_map(
-    const DataBindRecord *record, const char *name, DataBindRecordMapView *out,
+    const DataBindObject *record, const char *name, DataBindRecordMapView *out,
     DataBindError *error);
 
 DATA_BIND_API size_t data_bind_list_view_count(const DataBindListView *view);
@@ -1347,43 +1136,33 @@ DATA_BIND_API const DataBindValue *data_bind_value_at(const DataBindValue *value
 DATA_BIND_API DataBindMapEntry data_bind_value_map_entry_at(const DataBindValue *value,
                                                             size_t index);
 /**
- * Compatibility conversions. Numeric functions return zero on mismatch and
- * therefore cannot distinguish failure from a legitimate zero. Floating-point
- * to integer conversion truncates only finite in-range values. New code should
- * use the status-returning data_bind_value_get_* family below.
+ * Format the indicated scalar into caller-owned text storage. The returned
+ * pointer is out on success, NULL on type mismatch or insufficient capacity.
+ * These are formatting operations, not value reads.
  */
-DATA_BIND_API int32_t data_bind_value_as_int(const DataBindValue *value);
-DATA_BIND_API int64_t data_bind_value_as_int64(const DataBindValue *value);
-/** Convert a non-negative integer-compatible value to uint64, or return zero on mismatch. */
-DATA_BIND_API uint64_t data_bind_value_as_uint64(const DataBindValue *value);
-DATA_BIND_API double data_bind_value_as_double(const DataBindValue *value);
-DATA_BIND_API int data_bind_value_as_bool(const DataBindValue *value);
-DATA_BIND_API const char *data_bind_value_as_string(const DataBindValue *value);
-DATA_BIND_API const uint8_t *data_bind_value_as_bytes(const DataBindValue *value, size_t *len);
-DATA_BIND_API int data_bind_value_as_uuid(const DataBindValue *value,
-                                          uint8_t out[DATA_BIND_UUID_SIZE]);
-DATA_BIND_API const char *data_bind_value_as_uuid_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_uuid(const DataBindValue *value, char *out,
                                                          size_t len);
-DATA_BIND_API int data_bind_value_as_datetime(const DataBindValue *value, DataBindDateTime *out);
-DATA_BIND_API double data_bind_value_as_datetime_timestamp(const DataBindValue *value);
-DATA_BIND_API const char *data_bind_value_as_datetime_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_datetime(const DataBindValue *value, char *out,
                                                              size_t len);
-DATA_BIND_API int data_bind_value_as_date(const DataBindValue *value, DataBindDate *out);
-DATA_BIND_API const char *data_bind_value_as_date_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_date(const DataBindValue *value, char *out,
                                                          size_t len);
-DATA_BIND_API int data_bind_value_as_time(const DataBindValue *value, DataBindTime *out);
-DATA_BIND_API const char *data_bind_value_as_time_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_time(const DataBindValue *value, char *out,
                                                          size_t len);
-DATA_BIND_API int64_t data_bind_value_as_duration_milliseconds(const DataBindValue *value);
-DATA_BIND_API const char *data_bind_value_as_duration_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_duration(const DataBindValue *value, char *out,
                                                              size_t len);
-DATA_BIND_API int data_bind_value_as_decimal(const DataBindValue *value, DataBindDecimal *out);
-DATA_BIND_API const char *data_bind_value_as_decimal_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_decimal(const DataBindValue *value, char *out,
                                                             size_t len);
-DATA_BIND_API const char *data_bind_value_as_bigint_string(const DataBindValue *value);
-DATA_BIND_API int data_bind_value_as_money(const DataBindValue *value, DataBindMoney *out);
-DATA_BIND_API const char *data_bind_value_as_money_string(const DataBindValue *value, char *out,
+DATA_BIND_API const char *data_bind_value_format_money(const DataBindValue *value, char *out,
                                                           size_t len);
+
+/**
+ * Read a typed value with explicit status. Numeric mismatch or overflow
+ * returns TYPE_MISMATCH rather than silently returning zero; integer getters
+ * do not truncate floating point values. Boolean getter requires BOOL.
+ * Pointer/length getters return borrowed storage and clear outputs on failure.
+ * Numeric and value-struct outputs are unchanged on failure.
+ * For UTC Unix seconds read a datetime then use data_bind_temporal_to_unix_seconds.
+ */
 DATA_BIND_API DataBindStatus data_bind_value_get_int32(const DataBindValue *value, int32_t *out);
 DATA_BIND_API DataBindStatus data_bind_value_get_int64(const DataBindValue *value, int64_t *out);
 /** Read an exact non-negative integer into @p out, rejecting negative or non-integer values. */

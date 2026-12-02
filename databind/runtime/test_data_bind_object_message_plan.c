@@ -1,5 +1,6 @@
 #include "data_bind_message_plan.h"
 #include "tinytest.h"
+#include "../tests/native_storage/native_test_alignment.h"
 
 #include <cmeta/object.h>
 #include <cmeta/struct.h>
@@ -144,6 +145,7 @@ static cmeta_status dynamic_assign(
 typedef struct TextDynamicRecord {
   int marker;
   tstr name_slot;
+  tstr nickname_slot;
 } TextDynamicRecord;
 
 typedef struct TextDynamicProvider {
@@ -170,24 +172,37 @@ static cmeta_field_desc TEXT_DYNAMIC_LAYOUT_FIELDS[] = {{
     .align = _Alignof(tstr),
     .type = NULL,
     .declared_type = NULL
+}, {
+    .name = "nickname",
+    .type_name = "string",
+    .offset = CMETA_FIELD_DYNAMIC_OFFSET,
+    .size = sizeof(tstr),
+    .align = _Alignof(tstr),
+    .type = NULL,
+    .declared_type = NULL
 }};
 static const cmeta_struct_desc TEXT_DYNAMIC_LAYOUT = {
     .name = "TextDynamicRecord",
     .size = sizeof(TextDynamicRecord),
     .align = _Alignof(TextDynamicRecord),
     .fields = TEXT_DYNAMIC_LAYOUT_FIELDS,
-    .field_count = 1u
+    .field_count = 2u
 };
 static cmeta_data_field_desc TEXT_DYNAMIC_FIELDS[] = {{
     .stable_id = "test.databind.text-dynamic-record.name",
     .name = "name",
     .offset = CMETA_FIELD_DYNAMIC_OFFSET,
     .value = NULL
+}, {
+    .stable_id = "test.databind.text-dynamic-record.nickname",
+    .name = "nickname",
+    .offset = CMETA_FIELD_DYNAMIC_OFFSET,
+    .value = NULL
 }};
 static const cmeta_data_struct_shape TEXT_DYNAMIC_SHAPE = {
     .layout = &TEXT_DYNAMIC_LAYOUT,
     .fields = TEXT_DYNAMIC_FIELDS,
-    .field_count = 1u
+    .field_count = 2u
 };
 static const cmeta_data_desc TEXT_DYNAMIC_DATA = {
     .struct_size = sizeof(cmeta_data_desc),
@@ -208,8 +223,10 @@ static const cmeta_data_desc TEXT_DYNAMIC_DATA = {
 };
 
 static void init_text_dynamic_cmeta(void) {
-  TEXT_DYNAMIC_LAYOUT_FIELDS[0].type = cmeta_tstr_cmeta_data.storage_type;
-  TEXT_DYNAMIC_FIELDS[0].value = &cmeta_tstr_cmeta_data;
+  for (size_t i = 0u; i < 2u; ++i) {
+    TEXT_DYNAMIC_LAYOUT_FIELDS[i].type = cmeta_tstr_cmeta_data.storage_type;
+    TEXT_DYNAMIC_FIELDS[i].value = &cmeta_tstr_cmeta_data;
+  }
 }
 
 static cmeta_status text_dynamic_read(
@@ -219,9 +236,10 @@ static cmeta_status text_dynamic_read(
   const TextDynamicRecord *record = (const TextDynamicRecord *)object;
   if (!provider || !record || !field || !out_value)
     return CMETA_INVALID_ARGUMENT;
-  if (strcmp(field->name, "name") != 0) return CMETA_TRAIT_MISSING;
+  if (strcmp(field->name, "name") == 0) *out_value = &record->name_slot;
+  else if (strcmp(field->name, "nickname") == 0) *out_value = &record->nickname_slot;
+  else return CMETA_TRAIT_MISSING;
   ++provider->reads;
-  *out_value = &record->name_slot;
   return CMETA_OK;
 }
 
@@ -232,10 +250,12 @@ static cmeta_status text_dynamic_assign(
   TextDynamicRecord *record = (TextDynamicRecord *)object;
   if (!provider || !record || !field || !value)
     return CMETA_INVALID_ARGUMENT;
-  if (strcmp(field->name, "name") != 0) return CMETA_TRAIT_MISSING;
+  tstr *slot;
+  if (strcmp(field->name, "name") == 0) slot = &record->name_slot;
+  else if (strcmp(field->name, "nickname") == 0) slot = &record->nickname_slot;
+  else return CMETA_TRAIT_MISSING;
   ++provider->assigns;
-  return cmeta_data_value_copy(
-      &cmeta_tstr_cmeta_data, &record->name_slot, value);
+  return cmeta_data_value_copy(&cmeta_tstr_cmeta_data, slot, value);
 }
 
 typedef struct TokenReader {
@@ -460,7 +480,7 @@ spec("DataBind provider-backed object MessagePlan") {
   it("keeps numeric-looking XML text as string when the field is string") {
     static const char schema[] =
         "schema XmlTextString [version(1)];"
-        "message TextDynamic { string name; }";
+        "message TextDynamic { string name; string nickname; }";
     DataBind *codec = NULL;
     DataBindError codec_error = DATA_BIND_ERROR_INIT;
     DataBindMessagePlan *plan = NULL;
@@ -482,6 +502,8 @@ spec("DataBind provider-backed object MessagePlan") {
         {.kind = CSERDE_MAP_BEGIN},
         key_token("name"),
         key_token("37"),
+        key_token("nickname"),
+        key_token("B"),
         {.kind = CSERDE_MAP_END}
     };
     TokenReader source = {input, sizeof(input) / sizeof(input[0]), 0u};
@@ -522,13 +544,16 @@ spec("DataBind provider-backed object MessagePlan") {
     check_not_null(record.name_slot);
     check_equal(tstr_len(record.name_slot), 2u);
     check_true(memcmp(record.name_slot, "37", 2u) == 0);
-    check_equal(provider.assigns, 1u);
+    check_equal(record.nickname_slot, "B");
+    check_equal(provider.assigns, 2u);
 
     cmeta_object_release(&object);
     check_equal(
         cmeta_data_value_restore_zero(
             &cmeta_tstr_cmeta_data, &record.name_slot),
         CMETA_OK);
+    check_equal(cmeta_data_value_restore_zero(
+        &cmeta_tstr_cmeta_data, &record.nickname_slot), CMETA_OK);
     data_bind_message_plan_free(plan);
     data_bind_free(codec);
   }
@@ -735,10 +760,10 @@ spec("DataBind provider-backed object MessagePlan") {
     data_bind_free(codec);
   }
 
-  it("initializes managed field staging before decode even with poisoned workspace") {
+  it("reuses compiled managed field plans with minimal poisoned workspace and cumulative budgets") {
     static const char schema[] =
         "schema TextDynamicObject [version(1)];"
-        "message TextDynamic { string name; }";
+        "message TextDynamic { string name; string nickname; }";
     DataBind *codec = NULL;
     DataBindError codec_error = DATA_BIND_ERROR_INIT;
     DataBindMessagePlan *plan = NULL;
@@ -754,19 +779,20 @@ spec("DataBind provider-backed object MessagePlan") {
         .read = text_dynamic_read
     };
     cmeta_object_ref object = CMETA_OBJECT_REF_INIT;
-    unsigned char workspace[2048];
+    union {
+      DataBindNativeTestAlignment alignment;
+      unsigned char bytes[2u * sizeof(tstr) + _Alignof(tstr)];
+    } workspace;
     DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
     const cserde_token input[] = {
         {.kind = CSERDE_MAP_BEGIN},
         key_token("name"),
         key_token("Ada"),
+        key_token("nickname"),
+        key_token("Bob"),
         {.kind = CSERDE_MAP_END}
     };
-    TokenReader source = {input, sizeof(input) / sizeof(input[0]), 0u};
-    cserde_reader reader = {0};
-
     init_text_dynamic_cmeta();
-    memset(workspace, 0xA5, sizeof(workspace));
     check_equal(
         cmeta_data_value_init_zero(
             &cmeta_tstr_cmeta_data, &record.name_slot),
@@ -784,29 +810,86 @@ spec("DataBind provider-backed object MessagePlan") {
             &object, &record, &TEXT_DYNAMIC_DATA, &field_provider, NULL),
         CMETA_OK);
 
-    options.workspace = workspace;
-    options.workspace_bytes = sizeof(workspace);
-    options.max_depth = 8u;
-    options.max_items = 32u;
-    options.max_owned_bytes = 1024u;
-
-    check_equal(
-        cserde_reader_init(&reader, &TOKEN_READER_OPS, &source), CSERDE_OK);
-    check_equal(
-        data_bind_message_plan_decode_object(
-            plan, &options, &reader, &object, NULL, &diagnostic),
-        DATA_BIND_OK);
-    check_equal(record.marker, 31);
-    check_not_null(record.name_slot);
-    check_equal(tstr_len(record.name_slot), 3u);
-    check_true(memcmp(record.name_slot, "Ada", 3u) == 0);
-    check_equal(provider.assigns, 1u);
-
+    /* One bitmap byte, alignment padding, provider staging and native
+     * transaction staging: neither root nor field descriptor traversal fits. */
+    options.workspace = workspace.bytes;
+    options.workspace_bytes = sizeof(workspace.bytes);
+    for (size_t attempt = 0u; attempt < 5u; ++attempt) {
+      TokenReader source = {input, sizeof(input) / sizeof(input[0]), 0u};
+      cserde_reader reader = {0};
+      DataBindStatus status;
+      memset(workspace.bytes, 0xA5, sizeof(workspace.bytes));
+      provider.assigns = 0u;
+      options.max_depth = attempt == 3u ? 1u : 8u;
+      options.max_items = attempt == 2u ? 2u : 3u;
+      options.max_owned_bytes = attempt == 1u ? 5u : 6u;
+      check_equal(cserde_reader_init(&reader, &TOKEN_READER_OPS, &source), CSERDE_OK);
+      status = data_bind_message_plan_decode_object(
+          plan, &options, &reader, &object, NULL, &diagnostic);
+      check_equal(record.marker, 31);
+      if (attempt == 0u || attempt == 4u) {
+        check_equal(status, DATA_BIND_OK);
+        check_equal(record.name_slot, "Ada");
+        check_equal(record.nickname_slot, "Bob");
+        check_equal(provider.assigns, 2u);
+        /* Reuse the same admitted field plans for read-only encoding without
+         * staging/traversal scratch. The second payload must see the bytes
+         * consumed by the first, not a fresh per-field budget. */
+        for (size_t emit_case = 0u; emit_case < 4u; ++emit_case) {
+          DataBindNativeOptions encode_options = DATA_BIND_NATIVE_OPTIONS_INIT;
+          TokenWriter sink = {0};
+          cserde_writer writer = {0};
+          DataBindStatus encode_status;
+          encode_options.max_depth = emit_case == 3u ? 1u : 8u;
+          encode_options.max_items = emit_case == 2u ? 2u : 3u;
+          encode_options.max_owned_bytes = emit_case == 1u ? 5u : 6u;
+          check_equal(cserde_writer_init(&writer, &TOKEN_WRITER_OPS, &sink),
+                      CSERDE_OK);
+          encode_status = data_bind_message_plan_encode_object(
+              plan, &encode_options, &object, NULL, &writer, &diagnostic);
+          check_equal(encode_status,
+                      emit_case == 0u ? DATA_BIND_OK : DATA_BIND_ERR_LIMIT);
+          check_equal(sink.count, emit_case == 0u ? 6u : emit_case == 1u ? 4u : 0u);
+          if (emit_case <= 1u) {
+            check_equal(sink.tokens[0].kind, CSERDE_MAP_BEGIN);
+            check_equal(sink.tokens[2].kind, CSERDE_STRING);
+            check_equal(sink.tokens[2].value.slice.size, 3u);
+            check_true(memcmp(sink.tokens[2].value.slice.data, "Ada", 3u) == 0);
+          }
+          if (emit_case == 0u) {
+            check_equal(sink.tokens[4].kind, CSERDE_STRING);
+            check_equal(sink.tokens[4].value.slice.size, 3u);
+            check_true(memcmp(sink.tokens[4].value.slice.data, "Bob", 3u) == 0);
+            check_equal(sink.tokens[5].kind, CSERDE_MAP_END);
+          } else if (emit_case == 1u) {
+            check_equal(diagnostic.schema_field, "nickname");
+          }
+          check_equal(record.name_slot, "Ada");
+          check_equal(record.nickname_slot, "Bob");
+          check_equal(provider.assigns, 2u);
+        }
+      } else {
+        check_equal(status, DATA_BIND_ERR_LIMIT);
+        check_null(record.nickname_slot);
+        if (attempt == 1u) {
+          /* A late failure leaves earlier provider assignments in the
+           * caller-owned staging object; the rejected field is not published. */
+          check_equal(record.name_slot, "Ada");
+          check_equal(provider.assigns, 1u);
+          check_equal(diagnostic.schema_field, "nickname");
+        } else {
+          check_null(record.name_slot);
+          check_equal(provider.assigns, 0u);
+          check_equal(source.index, 0u);
+        }
+      }
+      /* Discard the staging owners before reuse, including partial success. */
+      check_equal(cmeta_data_value_restore_zero(
+          &cmeta_tstr_cmeta_data, &record.name_slot), CMETA_OK);
+      check_equal(cmeta_data_value_restore_zero(
+          &cmeta_tstr_cmeta_data, &record.nickname_slot), CMETA_OK);
+    }
     cmeta_object_release(&object);
-    check_equal(
-        cmeta_data_value_restore_zero(
-            &cmeta_tstr_cmeta_data, &record.name_slot),
-        CMETA_OK);
     data_bind_message_plan_free(plan);
     data_bind_free(codec);
   }

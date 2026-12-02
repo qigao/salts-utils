@@ -1,5 +1,8 @@
 #include "jinja_cmeta.h"
 #include "tinytest.h"
+#include "jinja_workloads.h"
+#include <string.h>
+#include <stdio.h>
 
 #include <cmeta/struct.h>
 #include <core/vstr.h>
@@ -67,6 +70,41 @@ spec("Jinja CMeta benchmark") {
         jinja_bench_sink += output.bytes;
       }
       check_equal(status, JINJA_CMETA_OK);
+      jinja_cmeta_release(compiled);
+    }
+  }
+
+  bench("retained-value workloads") {
+    const vstr root = vstr_from_cstr("");
+    for (size_t i = 0u; i < sizeof(jinja_j1_workloads) / sizeof(jinja_j1_workloads[0]); ++i) {
+      const vstr source = vstr_from_cstr(jinja_j1_workloads[i].source);
+      const size_t expected_bytes = strlen(jinja_j1_workloads[i].expected);
+      JINJA_CMETA_TEMPLATE *compiled = jinja_cmeta_compile(source, NULL, NULL);
+      check_not_null(compiled);
+      JinjaBenchOutput output = {0u};
+      JINJA_CMETA_STATUS status = jinja_cmeta_render(compiled, jinja_cmeta_vstr_data(), &root,
+          NULL, &jinja_bench_renderer, &output, NULL);
+      check_equal(status, JINJA_CMETA_OK);
+      check_equal(output.bytes, expected_bytes);
+      printf("J1 benchmark: %s\n", jinja_j1_workloads[i].name);
+      size_t failures = 0u;
+      benchmark_bytes("compile retained-value workload", JINJA_BENCH_COMPILE_SAMPLES, source.len) {
+        JINJA_CMETA_TEMPLATE *candidate = jinja_cmeta_compile(source, NULL, NULL);
+        if (candidate == NULL) ++failures;
+        else {
+          ++jinja_bench_sink;
+          jinja_cmeta_release(candidate);
+        }
+      }
+      check_equal(failures, (size_t)0u);
+      benchmark_io("render retained-value workload", JINJA_BENCH_RENDER_SAMPLES, 1u, expected_bytes) {
+        output.bytes = 0u;
+        status = jinja_cmeta_render(compiled, jinja_cmeta_vstr_data(), &root,
+            NULL, &jinja_bench_renderer, &output, NULL);
+        if (status != JINJA_CMETA_OK || output.bytes != expected_bytes) ++failures;
+        jinja_bench_sink += output.bytes;
+      }
+      check_equal(failures, (size_t)0u);
       jinja_cmeta_release(compiled);
     }
   }

@@ -32,6 +32,7 @@ typedef struct NativePlan {
 struct DataBindNativePlan {
   const cmeta_data_desc *shape;
   DataBindNativeRequirements requirements;
+  size_t scratch_bytes;
 };
 
 typedef struct NativeDecode {
@@ -1665,9 +1666,9 @@ DataBindStatus data_bind_native_probe_workspace_size(
   return DATA_BIND_OK;
 }
 
-DataBindStatus data_bind_native_measure(
+static DataBindStatus native_measure(
     const DataBindNativeOptions *options, const cmeta_data_desc *shape,
-    DataBindNativeRequirements *requirements,
+    DataBindNativeRequirements *requirements, size_t *compiled_scratch_bytes,
     DataBindNativeDiagnostic *diagnostic) {
   DataBindNativeRequirements measured = DATA_BIND_NATIVE_REQUIREMENTS_INIT;
   NativeArena arena;
@@ -1750,15 +1751,32 @@ DataBindStatus data_bind_native_measure(
                        "Native workspace alignment overflow");
 
   offset = measured.staging_bytes;
-  if (!native_align_size(offset, _Alignof(const cmeta_data_desc *), &aligned) ||
-      !native_size_add(aligned, measured.traversal_bytes, &offset) ||
-      !native_align_size(offset, plan.scratch_alignment, &aligned) ||
+  if (compiled_scratch_bytes != NULL) {
+    /* Traversal belongs to compilation only. Report the actual aligned
+     * runtime layout of the admitted plan, not the one-shot layout. */
+    measured.traversal_bytes = 0u;
+    measured.lifecycle_bytes = 0u;
+    measured.workspace_alignment = plan.scratch_alignment;
+  } else if (!native_align_size(offset, _Alignof(const cmeta_data_desc *), &aligned) ||
+             !native_size_add(aligned, measured.traversal_bytes, &offset)) {
+    return native_fail(diagnostic, DATA_BIND_ERR_LIMIT, CSERDE_OK, root_path,
+                       "Native measured workspace size overflow");
+  }
+  if (!native_align_size(offset, plan.scratch_alignment, &aligned) ||
       !native_size_add(aligned, plan.scratch_peak, &measured.decode_bytes))
     return native_fail(diagnostic, DATA_BIND_ERR_LIMIT, CSERDE_OK, root_path,
                        "Native measured workspace size overflow");
   *requirements = measured;
+  if (compiled_scratch_bytes != NULL) *compiled_scratch_bytes = plan.scratch_peak;
   native_reset_diagnostic(diagnostic);
   return DATA_BIND_OK;
+}
+
+DataBindStatus data_bind_native_measure(
+    const DataBindNativeOptions *options, const cmeta_data_desc *shape,
+    DataBindNativeRequirements *requirements,
+    DataBindNativeDiagnostic *diagnostic) {
+  return native_measure(options, shape, requirements, NULL, diagnostic);
 }
 
 static DataBindStatus native_plan_options_preflight(
@@ -1809,45 +1827,52 @@ static DataBindStatus native_plan_options_preflight(
   return DATA_BIND_OK;
 }
 
-static DataBindStatus native_plan_destination_preflight(
+static DataBindStatus native_plan_storage_preflight(
     const DataBindNativePlan *plan,
     const DataBindNativeOptions *options,
-    void *destination, size_t destination_bytes,
+    const void *storage, size_t storage_bytes,
     DataBindNativeDiagnostic *diagnostic,
     const char **out_path) {
   const cmeta_type_desc *type;
   const char *root_path = NULL;
   DataBindStatus status;
-  if (diagnostic != NULL && destination != NULL &&
+  if (diagnostic != NULL && storage != NULL &&
       native_ranges_overlap(diagnostic, sizeof(*diagnostic),
-                            destination, destination_bytes))
+                            storage, storage_bytes))
     return DATA_BIND_ERR_INVALID_ARG;
   status = native_plan_options_preflight(
       plan, options, diagnostic, &root_path);
 
   if (status != DATA_BIND_OK) return status;
   type = plan->shape->storage_type;
-  if (destination == NULL)
+  if (storage == NULL)
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
-                       root_path, "Native plan destination must be non-null");
-  if (destination_bytes < type->size || type->align == 0u ||
-      (uintptr_t)destination % type->align != 0u)
-    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
-                       root_path,
-                       "Native plan destination size or alignment is invalid");
-  if (!native_range_valid(destination, destination_bytes, NULL, NULL))
-    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
-                       root_path, "Native plan destination range overflows address space");
-  if (native_ranges_overlap(plan, sizeof(*plan), destination, destination_bytes) ||
-      native_ranges_overlap(options, sizeof(*options), destination,
-                            destination_bytes))
+                       root_path, "Native plan storage must be non-null");
+  if (storage_bytes < type->size || type->align == 0u ||
+      (uintptr_t)storage % type->align != 0u)
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
-                       "Native plan control records alias destination storage");
-  if (diagnostic != NULL &&
-      native_ranges_overlap(diagnostic, sizeof(*diagnostic),
-                            destination, destination_bytes))
-    return DATA_BIND_ERR_INVALID_ARG;
+                       "Native plan storage size or alignment is invalid");
+  if (!native_range_valid(storage, storage_bytes, NULL, NULL))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
+                       root_path, "Native plan storage range overflows address space");
+  if (native_ranges_overlap(plan, sizeof(*plan), storage, storage_bytes) ||
+      native_ranges_overlap(options, sizeof(*options), storage,
+                            storage_bytes))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
+                       root_path,
+                       "Native plan control records alias value storage");
+  if (!native_range_valid(options->workspace, options->workspace_bytes,
+                          NULL, NULL) ||
+      native_ranges_overlap(options->workspace, options->workspace_bytes,
+                            storage, storage_bytes) ||
+      native_ranges_overlap(plan, sizeof(*plan),
+                            options->workspace, options->workspace_bytes) ||
+      native_ranges_overlap(options, sizeof(*options),
+                            options->workspace, options->workspace_bytes))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
+                       root_path,
+                       "Native plan workspace overlaps control or value storage");
   if (out_path != NULL) *out_path = root_path;
   return DATA_BIND_OK;
 }
@@ -1861,61 +1886,32 @@ static DataBindStatus native_plan_decode_preflight(
     NativeArena *out_arena,
     const char **out_path) {
   NativeArena arena;
-  uintptr_t workspace_address;
-  size_t leading_padding;
-  size_t required;
   const char *root_path = NULL;
   DataBindStatus status;
   if (diagnostic != NULL && reader != NULL &&
       native_ranges_overlap(diagnostic, sizeof(*diagnostic),
                             reader, sizeof(*reader)))
     return DATA_BIND_ERR_INVALID_ARG;
-  status = native_plan_destination_preflight(
+  status = native_plan_storage_preflight(
       plan, options, destination, destination_bytes, diagnostic, &root_path);
 
   if (status != DATA_BIND_OK) return status;
   if (reader == NULL || out_arena == NULL)
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path, "Native plan decode arguments must be non-null");
-  if (options->workspace == NULL || options->workspace_bytes == 0u ||
-      !native_range_valid(options->workspace, options->workspace_bytes,
-                          NULL, NULL))
+  if (options->workspace == NULL || options->workspace_bytes == 0u)
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
                        "Native plan workspace is missing or invalid");
-  if (native_ranges_overlap(options->workspace, options->workspace_bytes,
-                            destination, destination_bytes) ||
-      native_ranges_overlap(reader, sizeof(*reader),
+  if (native_ranges_overlap(reader, sizeof(*reader),
                             options->workspace, options->workspace_bytes) ||
       native_ranges_overlap(reader, sizeof(*reader),
-                            destination, destination_bytes) ||
-      native_ranges_overlap(plan, sizeof(*plan),
-                            options->workspace, options->workspace_bytes) ||
-      native_ranges_overlap(options, sizeof(*options),
-                            options->workspace, options->workspace_bytes))
+                            destination, destination_bytes))
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        root_path,
                        "Native plan control records alias mutable decode storage");
-  if (diagnostic != NULL &&
-      native_ranges_overlap(diagnostic, sizeof(*diagnostic),
-                            options->workspace, options->workspace_bytes))
-    return DATA_BIND_ERR_INVALID_ARG;
-
-  workspace_address = (uintptr_t)options->workspace;
-  leading_padding =
-      (size_t)(workspace_address % plan->requirements.workspace_alignment);
-  if (leading_padding != 0u)
-    leading_padding =
-        plan->requirements.workspace_alignment - leading_padding;
-  if (!native_size_add(
-          leading_padding, plan->requirements.decode_bytes, &required) ||
-      required > options->workspace_bytes)
-    return native_fail(
-        diagnostic, DATA_BIND_ERR_LIMIT, CSERDE_OK, root_path,
-        "Runtime workspace is smaller than admitted native plan requirements");
-
-  arena.base = (unsigned char *)options->workspace + leading_padding;
-  arena.size = options->workspace_bytes - leading_padding;
+  arena.base = (unsigned char *)options->workspace;
+  arena.size = options->workspace_bytes;
   arena.offset = 0u;
   *out_arena = arena;
   if (out_path != NULL) *out_path = root_path;
@@ -1929,6 +1925,7 @@ DataBindStatus data_bind_native_plan_compile(
   DataBindNativeRequirements requirements =
       (DataBindNativeRequirements)DATA_BIND_NATIVE_REQUIREMENTS_INIT;
   DataBindNativePlan *plan;
+  size_t scratch_bytes;
   DataBindStatus status;
 
   if (!native_diagnostic_header_valid(diagnostic))
@@ -1960,8 +1957,8 @@ DataBindStatus data_bind_native_plan_compile(
     return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
                        NULL, "Native plan output must be an empty pointer");
 
-  status = data_bind_native_measure(
-      options, shape, &requirements, diagnostic);
+  status = native_measure(
+      options, shape, &requirements, &scratch_bytes, diagnostic);
   if (status != DATA_BIND_OK) return status;
 
   plan = (DataBindNativePlan *)malloc(sizeof(*plan));
@@ -1971,6 +1968,7 @@ DataBindStatus data_bind_native_plan_compile(
                        "Native plan allocation failed");
   plan->shape = shape;
   plan->requirements = requirements;
+  plan->scratch_bytes = scratch_bytes;
   *out_plan = plan;
   native_reset_diagnostic(diagnostic);
   return DATA_BIND_OK;
@@ -1990,25 +1988,48 @@ data_bind_native_plan_requirements(const DataBindNativePlan *plan) {
   return plan != NULL ? &plan->requirements : NULL;
 }
 
+/* Lifecycle after descriptor and storage admission; no graph preflight. */
+static DataBindStatus native_init_admitted(
+    const cmeta_data_desc *shape, void *destination, const char *root_path,
+    DataBindNativeDiagnostic *diagnostic) {
+  DataBindStatus status = native_init_value(diagnostic, shape, destination, root_path);
+  if (status != DATA_BIND_OK) return status;
+  if (!native_value_is_zero(shape, destination)) {
+    (void)native_restore_value(shape, destination);
+    return native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
+                       "Native initialization did not establish semantic zero");
+  }
+  native_reset_diagnostic(diagnostic);
+  return DATA_BIND_OK;
+}
+
 DataBindStatus data_bind_native_plan_init(
     const DataBindNativePlan *plan, const DataBindNativeOptions *options,
     void *destination, size_t destination_bytes,
     DataBindNativeDiagnostic *diagnostic) {
   const char *root_path = NULL;
-  DataBindStatus status = native_plan_destination_preflight(
+  DataBindStatus status = native_plan_storage_preflight(
       plan, options, destination, destination_bytes, diagnostic, &root_path);
   if (status != DATA_BIND_OK) return status;
 
-  status = native_init_value(diagnostic, plan->shape, destination, root_path);
+  return native_init_admitted(plan->shape, destination, root_path, diagnostic);
+}
+
+/* Initialize the admitted root of a composed decode. Check its full mutable
+ * workspace and the caller's reader before either can be modified. Unlike
+ * a single native decode, this root uses the caller's field bitmap and the
+ * separately admitted field plans rather than allocating another root. */
+DataBindStatus data_bind_native_plan_init_decode(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    cserde_reader *reader, void *destination, size_t destination_bytes,
+    DataBindNativeDiagnostic *diagnostic) {
+  NativeArena arena;
+  const char *root_path = NULL;
+  DataBindStatus status = native_plan_decode_preflight(
+      plan, options, reader, destination, destination_bytes,
+      diagnostic, &arena, &root_path);
   if (status != DATA_BIND_OK) return status;
-  if (!native_value_is_zero(plan->shape, destination)) {
-    (void)native_restore_value(plan->shape, destination);
-    return native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK,
-                       root_path,
-                       "Native plan initialization did not establish semantic zero");
-  }
-  native_reset_diagnostic(diagnostic);
-  return DATA_BIND_OK;
+  return native_init_admitted(plan->shape, destination, root_path, diagnostic);
 }
 
 DataBindStatus data_bind_native_plan_clear(
@@ -2016,7 +2037,7 @@ DataBindStatus data_bind_native_plan_clear(
     void *destination, size_t destination_bytes,
     DataBindNativeDiagnostic *diagnostic) {
   const char *root_path = NULL;
-  DataBindStatus status = native_plan_destination_preflight(
+  DataBindStatus status = native_plan_storage_preflight(
       plan, options, destination, destination_bytes, diagnostic, &root_path);
   if (status != DATA_BIND_OK) return status;
 
@@ -2030,13 +2051,57 @@ DataBindStatus data_bind_native_plan_clear(
   return DATA_BIND_OK;
 }
 
+/* One transaction for every admitted native decode. Only admission and
+ * scratch layout differ between a one-shot descriptor and a compiled plan. */
+static DataBindStatus native_decode_admitted(
+    const DataBindNativeOptions *options, const cmeta_data_desc *shape,
+    cserde_reader *reader, void *destination, void *temporary,
+    NativeArena scratch, const char *root_path, size_t max_buffer_bytes,
+    DataBindNativeUsage *usage,
+    DataBindNativeDiagnostic *diagnostic) {
+  NativeDecode decode;
+  DataBindStatus status;
+
+  if (!native_value_is_zero(shape, destination))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK, root_path,
+                       "Destination is not in canonical semantic-zero state");
+
+  status = native_init_value(diagnostic, shape, temporary, root_path);
+  if (status != DATA_BIND_OK) return status;
+
+  memset(&decode, 0, sizeof(decode));
+  decode.options = options;
+  decode.diagnostic = diagnostic;
+  decode.reader = reader;
+  decode.max_buffer_bytes = max_buffer_bytes;
+  status = native_decode_value(&decode, shape, temporary, 1u, root_path, &scratch);
+  if (status == DATA_BIND_OK) {
+    status = native_publish_value(diagnostic, shape, destination, temporary, root_path);
+    if (status != DATA_BIND_OK &&
+        native_restore_value(shape, destination) != DATA_BIND_OK)
+      status = native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
+                           "Destination rollback did not restore semantic zero");
+  }
+
+  if (native_restore_value(shape, temporary) != DATA_BIND_OK && status == DATA_BIND_OK)
+    status = native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
+                         "Temporary native storage did not restore semantic zero");
+  if (status == DATA_BIND_OK) {
+    if (usage != NULL) {
+      usage->items = decode.items;
+      usage->owned_bytes = decode.owned_bytes;
+    }
+    native_reset_diagnostic(diagnostic);
+  }
+  return status;
+}
+
 static DataBindStatus native_plan_decode_bounded(
     const DataBindNativePlan *plan, const DataBindNativeOptions *options,
     cserde_reader *reader, void *destination, size_t destination_bytes,
-    size_t max_buffer_bytes, DataBindNativeDiagnostic *diagnostic) {
+    size_t max_buffer_bytes, DataBindNativeUsage *usage,
+    DataBindNativeDiagnostic *diagnostic) {
   NativeArena arena;
-  NativeArena scratch;
-  NativeDecode decode;
   void *temporary;
   const char *root_path = NULL;
   DataBindStatus status = native_plan_decode_preflight(
@@ -2044,49 +2109,20 @@ static DataBindStatus native_plan_decode_bounded(
       diagnostic, &arena, &root_path);
 
   if (status != DATA_BIND_OK) return status;
-  if (!native_value_is_zero(plan->shape, destination))
-    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
-                       root_path,
-                       "Destination is not in canonical semantic-zero state");
-
   temporary = native_arena_alloc(
       &arena, plan->shape->storage_type->size,
       plan->shape->storage_type->align);
   if (temporary == NULL ||
       native_arena_alloc(
-          &arena, 0u, plan->requirements.workspace_alignment) == NULL)
+          &arena, 0u, plan->requirements.workspace_alignment) == NULL ||
+      plan->scratch_bytes > arena.size - arena.offset)
     return native_fail(
         diagnostic, DATA_BIND_ERR_LIMIT, CSERDE_OK, root_path,
         "Runtime workspace cannot realize admitted native plan layout");
 
-  status = native_init_value(diagnostic, plan->shape, temporary, root_path);
-  if (status != DATA_BIND_OK) return status;
-
-  scratch = arena;
-  memset(&decode, 0, sizeof(decode));
-  decode.options = options;
-  decode.diagnostic = diagnostic;
-  decode.reader = reader;
-  decode.max_buffer_bytes = max_buffer_bytes;
-  status = native_decode_value(
-      &decode, plan->shape, temporary, 1u, root_path, &scratch);
-  if (status == DATA_BIND_OK) {
-    status = native_publish_value(
-        diagnostic, plan->shape, destination, temporary, root_path);
-    if (status != DATA_BIND_OK &&
-        native_restore_value(plan->shape, destination) != DATA_BIND_OK)
-      status = native_fail(
-          diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-          "Destination rollback did not restore semantic zero");
-  }
-
-  if (native_restore_value(plan->shape, temporary) != DATA_BIND_OK &&
-      status == DATA_BIND_OK)
-    status = native_fail(
-        diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-        "Temporary native storage did not restore semantic zero");
-  if (status == DATA_BIND_OK) native_reset_diagnostic(diagnostic);
-  return status;
+  return native_decode_admitted(
+      options, plan->shape, reader, destination, temporary, arena,
+      root_path, max_buffer_bytes, usage, diagnostic);
 }
 
 DataBindStatus data_bind_native_plan_decode(
@@ -2095,7 +2131,7 @@ DataBindStatus data_bind_native_plan_decode(
     DataBindNativeDiagnostic *diagnostic) {
   return native_plan_decode_bounded(
       plan, options, reader, destination, destination_bytes,
-      SIZE_MAX, diagnostic);
+      SIZE_MAX, NULL, diagnostic);
 }
 
 DataBindStatus data_bind_native_plan_decode_bounded(
@@ -2104,7 +2140,18 @@ DataBindStatus data_bind_native_plan_decode_bounded(
     size_t max_buffer_bytes, DataBindNativeDiagnostic *diagnostic) {
   return native_plan_decode_bounded(
       plan, options, reader, destination, destination_bytes,
-      max_buffer_bytes, diagnostic);
+      max_buffer_bytes, NULL, diagnostic);
+}
+
+/* MessagePlan owns the admitted field plan and supplies the remaining
+ * whole-message runtime budget. Report actual consumption on success. */
+DataBindStatus data_bind_native_plan_decode_usage(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    cserde_reader *reader, void *destination, size_t destination_bytes,
+    DataBindNativeUsage *usage, DataBindNativeDiagnostic *diagnostic) {
+  return native_plan_decode_bounded(
+      plan, options, reader, destination, destination_bytes,
+      SIZE_MAX, usage, diagnostic);
 }
 
 static DataBindStatus native_lifecycle_preflight(
@@ -2201,15 +2248,7 @@ DataBindStatus data_bind_native_init(
       options, shape, destination, destination_bytes, diagnostic, &root_path);
   if (status != DATA_BIND_OK) return status;
 
-  status = native_init_value(diagnostic, shape, destination, root_path);
-  if (status != DATA_BIND_OK) return status;
-  if (!native_value_is_zero(shape, destination)) {
-    (void)native_restore_value(shape, destination);
-    return native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-                       "Native initialization did not establish semantic zero");
-  }
-  native_reset_diagnostic(diagnostic);
-  return DATA_BIND_OK;
+  return native_init_admitted(shape, destination, root_path, diagnostic);
 }
 
 DataBindStatus data_bind_native_restore_zero_admitted(
@@ -2240,16 +2279,13 @@ DataBindStatus data_bind_native_clear(
 static DataBindStatus native_decode_bounded(
     const DataBindNativeOptions *options, const cmeta_data_desc *shape,
     cserde_reader *reader, void *destination, size_t destination_bytes,
-    size_t max_buffer_bytes, DataBindNativeDecodeUsage *usage,
+    size_t max_buffer_bytes,
     DataBindNativeDiagnostic *diagnostic) {
   NativeArena arena;
-  NativeArena scratch;
   NativePlan plan;
-  NativeDecode decode;
   void *temporary;
   const cmeta_data_desc **ancestors;
   size_t ancestor_bytes;
-  size_t scratch_offset;
   const char *root_path;
   DataBindStatus status;
 
@@ -2337,42 +2373,9 @@ static DataBindStatus native_decode_bounded(
       plan.scratch_peak > arena.size - arena.offset)
     return native_fail(diagnostic, DATA_BIND_ERR_LIMIT, CSERDE_OK, root_path,
                        "Workspace cannot hold recursive native container scratch");
-  scratch_offset = arena.offset;
-
-  if (!native_value_is_zero(shape, destination))
-    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK, root_path,
-                       "Destination is not in canonical semantic-zero state");
-
-  status = native_init_value(diagnostic, shape, temporary, root_path);
-  if (status != DATA_BIND_OK) return status;
-
-  scratch = arena;
-  scratch.offset = scratch_offset;
-  memset(&decode, 0, sizeof(decode));
-  decode.options = options;
-  decode.diagnostic = diagnostic;
-  decode.reader = reader;
-  decode.max_buffer_bytes = max_buffer_bytes;
-  status = native_decode_value(&decode, shape, temporary, 1u, root_path, &scratch);
-  if (status == DATA_BIND_OK) {
-    status = native_publish_value(diagnostic, shape, destination, temporary, root_path);
-    if (status != DATA_BIND_OK &&
-        native_restore_value(shape, destination) != DATA_BIND_OK)
-      status = native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-                           "Destination rollback did not restore semantic zero");
-  }
-
-  if (native_restore_value(shape, temporary) != DATA_BIND_OK && status == DATA_BIND_OK)
-    status = native_fail(diagnostic, DATA_BIND_ERR_RUNTIME, CSERDE_OK, root_path,
-                         "Temporary native storage did not restore semantic zero");
-  if (status == DATA_BIND_OK) {
-    if (usage != NULL) {
-      usage->items = decode.items;
-      usage->owned_bytes = decode.owned_bytes;
-    }
-    native_reset_diagnostic(diagnostic);
-  }
-  return status;
+  return native_decode_admitted(
+      options, shape, reader, destination, temporary, arena,
+      root_path, max_buffer_bytes, NULL, diagnostic);
 }
 
 /* Both entry points use the same validator, decoder and rollback path. The
@@ -2382,7 +2385,7 @@ DataBindStatus data_bind_native_decode(
     cserde_reader *reader, void *destination, size_t destination_bytes,
     DataBindNativeDiagnostic *diagnostic) {
   return native_decode_bounded(options, shape, reader, destination,
-                               destination_bytes, SIZE_MAX, NULL, diagnostic);
+                               destination_bytes, SIZE_MAX, diagnostic);
 }
 
 DataBindStatus data_bind_native_decode_bounded(
@@ -2390,24 +2393,8 @@ DataBindStatus data_bind_native_decode_bounded(
     cserde_reader *reader, void *destination, size_t destination_bytes,
     size_t max_buffer_bytes, DataBindNativeDiagnostic *diagnostic) {
   return native_decode_bounded(options, shape, reader, destination,
-                               destination_bytes, max_buffer_bytes, NULL,
-                               diagnostic);
+                               destination_bytes, max_buffer_bytes, diagnostic);
 }
-
-DataBindStatus data_bind_native_decode_usage(
-    const DataBindNativeOptions *options, const cmeta_data_desc *shape,
-    cserde_reader *reader, void *destination, size_t destination_bytes,
-    DataBindNativeDecodeUsage *usage,
-    DataBindNativeDiagnostic *diagnostic) {
-  if (usage == NULL)
-    return native_fail(
-        diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK, NULL,
-        "Native decode usage output is required");
-  return native_decode_bounded(
-      options, shape, reader, destination, destination_bytes,
-      SIZE_MAX, usage, diagnostic);
-}
-
 
 typedef struct NativeEncode {
   const DataBindNativeOptions *options;
@@ -2907,12 +2894,70 @@ static DataBindStatus native_encode_value(
                      "Unsupported native encoder descriptor after preflight");
 }
 
+/* One value encoder for both raw and already-admitted descriptors. */
+static DataBindStatus native_encode_admitted(
+    const DataBindNativeOptions *options, const cmeta_data_desc *shape,
+    const void *source, cserde_writer *writer, DataBindNativeUsage *usage,
+    DataBindNativeDiagnostic *diagnostic) {
+  NativeEncode encode = {0};
+  DataBindStatus status;
+  encode.options = options;
+  encode.diagnostic = diagnostic;
+  encode.writer = writer;
+  status = native_encode_value(&encode, shape, source, 1u, shape->display_name);
+  if (status == DATA_BIND_OK) {
+    if (usage != NULL) {
+      usage->items = encode.items;
+      usage->owned_bytes = encode.owned_bytes;
+    }
+    native_reset_diagnostic(diagnostic);
+  }
+  return status;
+}
+
+/* Used for a whole native MessagePlan before any output, and for each
+ * admitted field with the remaining runtime budget. Encoding does not
+ * need traversal or staging workspace. */
+DataBindStatus data_bind_native_plan_encode_preflight(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    const void *source, size_t source_bytes, cserde_writer *writer,
+    DataBindNativeDiagnostic *diagnostic) {
+  const char *root_path = NULL;
+  DataBindStatus status;
+  if (diagnostic != NULL && writer != NULL &&
+      native_ranges_overlap(diagnostic, sizeof(*diagnostic),
+                            writer, sizeof(*writer)))
+    return DATA_BIND_ERR_INVALID_ARG;
+  status = native_plan_storage_preflight(
+      plan, options, source, source_bytes, diagnostic, &root_path);
+  if (status != DATA_BIND_OK) return status;
+  if (writer == NULL ||
+      native_ranges_overlap(writer, sizeof(*writer), source, source_bytes) ||
+      native_ranges_overlap(writer, sizeof(*writer), options, sizeof(*options)) ||
+      native_ranges_overlap(writer, sizeof(*writer), plan, sizeof(*plan)) ||
+      native_ranges_overlap(writer, sizeof(*writer),
+                            options->workspace, options->workspace_bytes))
+    return native_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, CSERDE_OK,
+                       root_path, "Native encoder writer overlaps source or controls");
+  return DATA_BIND_OK;
+}
+
+DataBindStatus data_bind_native_plan_encode_usage(
+    const DataBindNativePlan *plan, const DataBindNativeOptions *options,
+    const void *source, size_t source_bytes, cserde_writer *writer,
+    DataBindNativeUsage *usage, DataBindNativeDiagnostic *diagnostic) {
+  DataBindStatus status = data_bind_native_plan_encode_preflight(
+      plan, options, source, source_bytes, writer, diagnostic);
+  if (status != DATA_BIND_OK) return status;
+  return native_encode_admitted(options, plan->shape, source, writer, usage,
+                                diagnostic);
+}
+
 DataBindStatus data_bind_native_encode(
     const DataBindNativeOptions *options, const cmeta_data_desc *shape,
     const void *source, size_t source_bytes, cserde_writer *writer,
     DataBindNativeDiagnostic *diagnostic) {
   DataBindNativeRequirements requirements = DATA_BIND_NATIVE_REQUIREMENTS_INIT;
-  NativeEncode encode;
   const char *root_path;
   DataBindStatus status;
 
@@ -2977,13 +3022,5 @@ DataBindStatus data_bind_native_encode(
   status = data_bind_native_measure(options, shape, &requirements, diagnostic);
   if (status != DATA_BIND_OK) return status;
 
-  native_reset_diagnostic(diagnostic);
-  memset(&encode, 0, sizeof(encode));
-  encode.options = options;
-  encode.diagnostic = diagnostic;
-  encode.writer = writer;
-
-  status = native_encode_value(&encode, shape, source, 1u, root_path);
-  if (status == DATA_BIND_OK) native_reset_diagnostic(diagnostic);
-  return status;
+  return native_encode_admitted(options, shape, source, writer, NULL, diagnostic);
 }

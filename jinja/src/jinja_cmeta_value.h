@@ -30,6 +30,19 @@ typedef struct JINJA_CMETA_RANGE {
   size_t identity;
 } JINJA_CMETA_RANGE;
 
+/* A callable's expression kind selects its sole receiver. Zero denotes a
+ * registered host callable; builtin constructors carry no receiver. */
+typedef struct JINJA_CMETA_CALLABLE_VALUE {
+  JINJA_CMETA_EXPRESSION_KIND kind;
+  union {
+    JINJA_CMETA_RANGE range;
+    struct JINJA_CMETA_NODE *loop;
+    JINJA_CMETA_CLOSURE *closure;
+    struct JINJA_CMETA_HELPER *helper;
+    const JINJA_CMETA_CALLABLE *host;
+  };
+} JINJA_CMETA_CALLABLE_VALUE;
+
 typedef struct JINJA_CMETA_LOOP_STATE {
   struct JINJA_CMETA_TEMPLATE_INSTANCE *instance;
   struct JINJA_CMETA_CONTEXT *template_context;
@@ -50,30 +63,33 @@ typedef struct JINJA_CMETA_NODE {
   JINJA_CMETA_IDENTITY value_identity;
   /* A value's receiver survives being used as an element of another loop. */
   struct JINJA_CMETA_NODE *loop_receiver;
-  JINJA_CMETA_CLOSURE *closure;
   struct JINJA_CMETA_HELPER *helper;
-  const JINJA_CMETA_CALLABLE *host_callable;
-  JINJA_CMETA_EXPRESSION_KIND callable_kind;
   JINJA_CMETA_LOOP_STATE *loop_state;
   struct JINJA_CMETA_VALUE *namespace_dict;
   vstr loop_alias;
-  struct JINJA_CMETA_VALUE *iterator;
+  struct JINJA_CMETA_ITERATOR_STATE *iterator;
   struct JINJA_CMETA_VALUE *iterator_cache;
   size_t iterator_cached_count;
   size_t iterator_cache_capacity;
   int iterator_initialized;
   int iterator_done;
-  JINJA_CMETA_RANGE range;
+  union {
+    JINJA_CMETA_RANGE range;
+    JINJA_CMETA_CALLABLE_VALUE callable;
+  };
   const void *object;
   const cmeta_data_desc *desc;
   struct JINJA_CMETA_NODE *parent;
-  bool owned_bool;
-  int64_t owned_integer;
-  double owned_float;
-  vstr owned_string;
+  /* expression_kind selects exactly one owned scalar. Borrowed nodes keep
+   * object/desc separately; loop metadata may coexist with any value. */
+  union {
+    bool owned_bool;
+    int64_t owned_integer;
+    double owned_float;
+    vstr owned_string;
+  };
   int string_safe;
   cmeta_data_collection_view owned_sequence;
-  size_t first_collection_item;
   size_t collection_item_count;
   const struct JINJA_CMETA_VALUE *collection_values;
   size_t loop_index;
@@ -105,7 +121,7 @@ typedef enum JINJA_CMETA_VALUE_KIND {
   JINJA_CMETA_VALUE_INTEGER,
   JINJA_CMETA_VALUE_FLOAT,
   JINJA_CMETA_VALUE_STRING,
-  JINJA_CMETA_VALUE_NODE,
+  JINJA_CMETA_VALUE_BORROWED,
   JINJA_CMETA_VALUE_LIST,
   JINJA_CMETA_VALUE_TUPLE,
   JINJA_CMETA_VALUE_DICT,
@@ -130,34 +146,59 @@ typedef enum JINJA_CMETA_ITERATOR_KIND {
   JINJA_CMETA_ITERATOR_TRANSFORM
 } JINJA_CMETA_ITERATOR_KIND;
 
+/* A borrowed native value contains no execution frame or loop state.
+ * The render retains the descriptor and source storage for its lifetime. */
+typedef struct JINJA_CMETA_BORROWED_VIEW {
+  const void *object;
+  const cmeta_data_desc *desc;
+} JINJA_CMETA_BORROWED_VIEW;
+
 typedef struct JINJA_CMETA_VALUE {
-  struct JINJA_CMETA_TEMPLATE_INSTANCE *instance;
-  struct JINJA_CMETA_CONTEXT *template_context;
   JINJA_CMETA_IDENTITY identity;
-  struct JINJA_CMETA_BATCH *batch;
-  struct JINJA_CMETA_SLICER *slicer;
-  struct JINJA_CMETA_TRANSFORM *transform;
-  JINJA_CMETA_NODE *loop;
-  JINJA_CMETA_CLOSURE *closure;
-  struct JINJA_CMETA_HELPER *helper;
-  JINJA_CMETA_EXPRESSION_KIND callable_kind;
-  const JINJA_CMETA_CALLABLE *host_callable;
-  struct JINJA_CMETA_VALUE *namespace_dict;
-  struct JINJA_CMETA_VALUE *iterator;
-  size_t iterator_cursor;
-  JINJA_CMETA_RANGE range;
   JINJA_CMETA_VALUE_KIND kind;
-  bool boolean;
-  int64_t integer;
-  double floating;
-  vstr string;
+  /* kind selects exactly one payload. Mutable execution owners are borrowed
+   * handles; a callable in turn selects one receiver by its callable kind. */
+  union {
+    bool boolean;
+    int64_t integer;
+    double floating;
+    vstr string;
+    JINJA_CMETA_BORROWED_VIEW borrowed;
+    struct {
+      struct JINJA_CMETA_TEMPLATE_INSTANCE *instance;
+      struct JINJA_CMETA_CONTEXT *template_context;
+    };
+    struct JINJA_CMETA_VALUE *namespace_dict;
+    struct JINJA_CMETA_ITERATOR_STATE *iterator;
+    JINJA_CMETA_NODE *loop;
+    struct JINJA_CMETA_HELPER *helper;
+    JINJA_CMETA_RANGE range;
+    JINJA_CMETA_CALLABLE_VALUE callable;
+    struct {
+      size_t collection_item_count;
+      const struct JINJA_CMETA_VALUE *collection_values;
+    };
+  };
   int string_safe;
-  JINJA_CMETA_ITERATOR_KIND iterator_kind;
-  JINJA_CMETA_NODE node;
-  size_t first_collection_item;
-  size_t collection_item_count;
-  const struct JINJA_CMETA_VALUE *collection_values;
 } JINJA_CMETA_VALUE;
+
+/* A handle borrows this fixed-address execution owner for the render lifetime.
+ * Only items/reverse retain an input snapshot and cursor. Loop iteration
+ * uses its existing sequence owner; specialized iterators own their own input. */
+typedef struct JINJA_CMETA_ITERATOR_STATE {
+  struct JINJA_CMETA_ITERATOR_STATE *next;
+  JINJA_CMETA_ITERATOR_KIND kind;
+  union {
+    struct {
+      JINJA_CMETA_VALUE input;
+      size_t cursor;
+    };
+    JINJA_CMETA_NODE *loop;
+    struct JINJA_CMETA_BATCH *batch;
+    struct JINJA_CMETA_SLICER *slicer;
+    struct JINJA_CMETA_TRANSFORM *transform;
+  };
+} JINJA_CMETA_ITERATOR_STATE;
 
 /* Render-owned state shared by aliases and bound methods. value is the cycler's
  * immutable options tuple or the joiner's original separator, never call scratch. */

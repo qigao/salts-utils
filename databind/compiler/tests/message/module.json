@@ -39,9 +39,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_message_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -200,9 +197,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_message_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -271,9 +265,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_message_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -339,9 +330,6 @@
           "saltsbase_core",
           "saltsbase_cserde",
           "databind_compiler_tests_message_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "runtimeDeps": [

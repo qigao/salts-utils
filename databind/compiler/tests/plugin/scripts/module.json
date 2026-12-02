@@ -6,12 +6,11 @@
         "native": true
       },
       "test": {
-        "tool": "cmake",
+        "tool": "python",
         "args": [
-          "-DHEADER=$builddir/databind/compiler/tests/plugin/databind_contract_plugin_lease_fixture.idl/contract_plugin.component.h",
-          "-DSOURCE=$builddir/databind/compiler/tests/plugin/databind_contract_plugin_lease_fixture.idl/contract_plugin.component.c",
-          "-P",
-          "$root/databind/compiler/tests/plugin/check_component_candidate_content.cmake"
+          "$moduledir/../check_component_candidate_content.py",
+          "$builddir/databind/compiler/tests/plugin/databind_contract_plugin_lease_fixture.idl/contract_plugin.component.h",
+          "$builddir/databind/compiler/tests/plugin/databind_contract_plugin_lease_fixture.idl/contract_plugin.component.c"
         ],
         "labels": [
           "candidate",
@@ -22,11 +21,9 @@
           "no-fallback"
         ]
       },
-      "private": {
-        "deps": [
-          "databind_compiler_tests_plugin_codegen"
-        ]
-      }
+      "runtimeDeps": [
+        "databind_compiler_tests_plugin_codegen"
+      ]
     }
   }
 }

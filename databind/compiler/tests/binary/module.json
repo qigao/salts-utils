@@ -61,9 +61,6 @@
           "cmeta_cmeta",
           "saltsbase_core"
         ],
-        "libs": [
-          "ws2_32"
-        ],
         "defines": {
           "BINARY_ARRAY_SCHEMA": "\"$root/databind/compiler/tests/binary/test_binary_fixed_array.schema\"",
           "BINARY_COUNTED_SCHEMA": "\"$root/databind/compiler/tests/binary/test_binary_counted.schema\"",

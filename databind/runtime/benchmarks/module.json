@@ -29,9 +29,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_runtime_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -97,9 +94,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_runtime_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [
@@ -158,9 +152,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_runtime_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [

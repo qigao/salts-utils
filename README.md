@@ -22,19 +22,15 @@ git clone https://github.com/qigao/salts-utils.git
 cd salts-utils
 ```
 
-Start with [.env.example](.env.example), restore matching upstream SDKs and
-load your local `.env` into the parent shell. Follow the
-[build instructions](#restore-and-build) for your compiler's CMake user preset.
-CMake does not load dotenv files or restore SDKs implicitly.
+Copy [.env.example](.env.example) to `.env` and restore the upstream SDKs for
+your compiler and architecture. See [Upstream dependency versions](#upstream-dependency-versions).
 
 ## Build with Slate
 
-Run Slate from this directory using the project entry point in [slate.json](slate.json).
-Restore SaltsBase, CMeta, and the vcpkg triplet for the selected compiler and
-architecture. Slate reads the declared settings from your local
-[.env](.env.example). Point `SLATE_RE2C_ROOT` and `SLATE_LEMON_ROOT` at the
-extracted roots of the packages pinned in [cmake/](cmake/). Each root contains
-`tools/<host-rid>/bin` and `tools/<host-rid>/share`.
+The project uses [Slate 0.1.21](https://github.com/qigao/slates-build/releases/tag/v0.1.21),
+Ninja and Python 3.12. Run commands from the repository root. Slate reads the
+declared settings from `.env`. A value in the parent process takes precedence.
+Linux and macOS builds also require `llvm-ar` on `PATH`.
 
 ```sh
 slate doctor --preset release
@@ -42,26 +38,31 @@ slate build --preset release
 slate test --preset tests --list
 slate test --preset tests
 slate run --preset tests --target mustache_json_example
-slate test --preset benchmark --filter benchmark_
+slate test --preset benchmark --label bench
+slate test --preset benchmark --filter benchmark_data_bind_native
 slate install --preset release --components runtime,dev --prefix out/slate-install
 ```
 
-Use `debug` for a debug build and `debug-tests` for a debug test run.
-On Windows, `debug-mingw` and `debug-msvc` select the compiler explicitly.
-For `debug-msvc`, set `VSDEVCMD_BAT` and `VCPKG_INSTALLED_DIR_MSVC` in `.env`.
-The vcpkg root must contain the `x64-windows` triplet with Lua and QuickJS
-debug packages. Use `SALTS_BASE_ROOT_MSVC` and `CMETA_ROOT_MSVC` for matching
-Debug MSVC SDKs. LLVM-MinGW uses `VCPKG_INSTALLED_DIR`, `SALTS_BASE_ROOT`,
-and `CMETA_ROOT`.
-The VS Code Slate extension can open this directory and select the `tests`
-preset to browse and run the test targets.
-Each suite can include its own `fixtures/module.json` for test libraries and
-generated fixtures, and `scripts/module.json` for declared script tests.
+Pass the same `--platform` and `--compiler` to each command when selecting an
+explicit toolchain, for example `--platform linux-x64 --compiler clang`.
+Windows x64 MSVC uses the `release-msvc` and `tests-msvc` presets. MSVC ARM64
+uses `release-msvc-arm64` and `tests-msvc-arm64` with optimization disabled
+in the Release configuration. Point `VSDEVCMD_BAT`, `VCPKG_INSTALLED_DIR_MSVC`,
+`SALTS_BASE_ROOT_MSVC` and
+`CMETA_ROOT_MSVC` at the matching tools and SDKs. `debug-msvc` selects the x64
+Debug CRT and requires Debug MSVC SDKs. `debug-mingw` selects LLVM-MinGW x64,
+and `debug-tests` enables tests for the selected debug toolchain.
 
-The build uses Slate and Ninja with the declared re2c and Lemon executables.
-The native test suite also runs the existing CMake script checks and the
-Python 3 Wasm fixture generator. Use a Slate build that stages a module
-tool’s runtime dependencies before running its tasks.
+Use `tsan` or `asan-ubsan` with the corresponding Clang SDKs on Linux x64.
+For Android, use `release` with `--platform android-arm64 --compiler clang`
+or `--platform android-x64 --compiler clang`. Set `ANDROID_NDK_TOOLCHAIN_DIR`
+to the NDK's host `toolchains/llvm/prebuilt/<host>` directory. Cross builds
+produce an Android `salts-idlc`; run the compiler from a native SDK when
+generating code on the host.
+
+The VS Code Slate extension can select `tests` to browse and run native
+suites. The CMake SDK compatibility check `test_idl_host_command` needs CMake
+3.27 or newer. Module manifests register all fixtures and tests.
 
 ## Salts ecosystem
 
@@ -96,12 +97,12 @@ python "$VCPKG_CACHE_REPOSITORY_ROOT/scripts/restore-native-dependency.py" locke
 Set `VCPKG_INSTALLED_DIR` to the reported root for the selected preset. The
 resolver requires the published asset's SHA-256 digest; the existing restore
 checks downloaded bytes and preserves immutable installations. Changing a
-version never overwrites an old SDK. CMake does not load `.env` or download
-the dependency SDK implicitly. Existing host-tool package locks remain exact.
+version never overwrites an old SDK. The build consumes the selected SDKs
+and the exact host-tool package locks.
 
 CI selects local shared actions from the chosen infrastructure checkout.
 PR and master defaults pin vcpkg-cache 0.1.9, SaltsBase 0.1.11 and the
-immutable CMeta 0.1.12 source `abf6b803f1377c6e0354d75ef471ea3ce566a1e0`.
+immutable CMeta 0.1.13 source `6ff225143afee9beb66270c0dcf7992cbf895a5d`.
 The existing prepare job distributes verified inputs to the full graph.
 Manual dispatch can explicitly select another matched input set. No stale
 repository variable or old SDK fallback.
@@ -118,26 +119,18 @@ built against the same Base version. Native platform/FS/process/parser/Unicode
 facilities come from Base. CMeta, CFlow, CSTL and Plugin come from CMeta. The
 product does not depend on the old monorepo SaltsCore SDK.
 
-The 0.1.11 release candidate uses SaltsBase 0.1.11 and the exact CMeta
-0.1.12 source qualified in qigao/cmeta#1363. The existing
-`.github/ci/build-cmeta-sdk.ps1` source SDK entry builds that declared source
-against the selected Base/cache inputs; its install path becomes `CMETA_ROOT`.
-This is candidate source qualification, not a fallback or a claim that
-CMeta 0.1.12 is already published. Release publication requires the actual
-upstream tag to identify the same qualified source. The production SDK must
-not use an unpublished or differently qualified dependency. JPEG/libyuv remain
-owned by Media's direct consumers, not Utils.
+Use the published CMeta SDK for the matching compiler and architecture where
+available. For MSVC, build the v0.1.13 source with Slate against the matching
+SaltsBase 0.1.11 SDK and set `CMETA_ROOT_MSVC` to the install prefix.
+[CMeta v0.1.13 SDKs](https://github.com/qigao/cmeta/releases/tag/v0.1.13)
 
-All modules belong to the one `SaltsUtils` CMake project, whose version
-identifies the SDK package. The root owns C11, C++17, extension modes and PIC;
-module libraries have no independent VERSION/SOVERSION. Public compile
-features remain on exported targets. The installed `IDL.cmake` helper retains
-its generated targets' C11 requirement because it also runs in other projects.
-Lua and QuickJS resolve directly from the selected vcpkg triplet without a
-global dependency search prefix. Static binding consumers resolve Lua/QuickJS,
-SaltsBase and CMeta for the targets they use before loading SaltsUtils.
-On Unix, the root declares POSIX.1-2008 for C compilation so strict C11
-retains the required `strdup` and `fileno` declarations.
+In CI, `.github/ci/build-cmeta-sdk.ps1` builds CMeta from the pinned source using
+the corresponding Slate preset and installs the SDK at `CMETA_ROOT`.
+
+The version in `slate.json` identifies the SDK. The manifests build C11 and
+C++17, keep Unix library code position-independent and declare the POSIX
+APIs used by strict C sources. Lua and QuickJS resolve directly from the
+selected vcpkg triplet.
 
 ## Repository ownership
 
@@ -166,63 +159,30 @@ Native UUID fields use Base's `uuid_t` byte array. Generated C codecs and
 metadata retain the existing 16-byte wire representation. Regenerate outputs
 with the matching compiler and rebuild consumers after switching SDK headers.
 
-## Restore and build
+## Host generators
 
-Use the CMake user presets below. The retired Praktor `build.yml` referenced
-drivers removed by the split migration and has been removed with them.
+Restore re2c and Lemon from the versions pinned in `cmake/re2c.lock.json`
+and `cmake/lemon.lock.json`. `slate exec restore-build-tools` uses the shared
+helper from `VCPKG_CACHE_REPOSITORY_ROOT` to verify the package identities,
+hashes and host files. To use the original archives from the selected
+vcpkg-cache release, pass `--re2c-archive` and `--lemon-archive` after `--`,
+or export `RE2C_ARCHIVE_FILE` and `LEMON_ARCHIVE_FILE` in the parent shell.
+Set `SLATE_RE2C_ROOT` and `SLATE_LEMON_ROOT` to the respective receipt roots.
+Each root contains `tools/<host-rid>/bin` and `tools/<host-rid>/share`.
 
-Load the local ignored `.env` into the parent shell before invoking presets.
-Use `.env.example` for nonsecret fields; keep existing machine settings and
-credentials local. CMake consumes explicit installation roots and does not
-run vcpkg or load dotenv files. The shared restoration commands above first
-resolve the selected cache release and then restore its URL/hash lock.
-Set `VCPKG_INSTALLED_DIR` to the returned root, not an inferred path.
-`ci-*-user` presets also use `SALTS_CI_VCPKG_INSTALLED_DIR`.
+## Consume the installed SDK
 
-Base 0.1.4 provides the public thread-pool callback query required by the
-current CMeta/CFlow SDK. To prepare CMeta from its current checkout, use its
-normal product configure/build/install preset; point `CMETA_ROOT` at the
-resulting `build/<preset>/stage`. The historical CMeta 0.1.003 monorepo SDK is
-not interchangeable with this split SDK despite its CMake version of 0.1.3.
+Slate consumers import the installed development manifests and use their
+target names in `deps`. For DataBind, declare `SALTS_UTILS_ROOT` under `env`
+and add `${envPath:SALTS_UTILS_ROOT}/share/slate/data_bind/pkg.json` to
+`libraries`. Use `data_bind` in the consumer's manifest. Add the matching
+Base and CMeta targets when calling APIs owned by those libraries.
 
-For Windows LLVM-MinGW, with the environment already loaded:
-
-```sh
-cmake --fresh --preset native-release-user
-cmake --build --preset native-release-user
-ctest --preset native-release-user --output-on-failure --no-tests=error
-cmake --build --preset install-native-release-user
-```
-
-Use `gcc-release-user`, `llvm-native-release-user` or `msvc-release-user` with
-matching compiler/ABI SDKs. Cross builds require a host `salts-idlc` and its
-explicit Base/CMeta runtime roots through the existing `SaltsUtils_IDLC_*`
-inputs. Tests belong to their owning modules. Runtime behavior is checked by
-the formal executable suites; SDK configuration and installation use the
-normal build graph, without nested consumer verification projects.
-
-### Host generators
-
-Re2c and Lemon are separate host tools. Their immutable package IDs, versions
-and hashes are locked in `cmake/re2c.lock.json` and `cmake/lemon.lock.json`.
-An authenticated feed can restore them through the existing shared helper.
-Alternatively, select the original digest-qualified NuGet archives published
-as assets of the chosen vcpkg-cache release, and explicitly set
-`RE2C_ARCHIVE_FILE` and `LEMON_ARCHIVE_FILE`. The same helper validates package
-identity and hashes; Lemon's executable, template and source receipt remain
-paired. This is an explicit archive input, not an automatic retry or alternate
-parser. Authentication, integrity and missing-input failures stop the build.
-
-### Package consumption
-
-The installed package requires the matching Base and CMeta roots and its
-preinstalled dependency prefix. Lua and QuickJS are unconditional modules in
-the complete graph; their existing `unofficial-lua` and `qjs` packages are
-required when importing the exported target set.
-
-### DataBind consumption
-
-The exact public consumption target is **`Salts::DataBind`**:
+CMake consumers can continue using the installed `SaltsUtils` package and
+`salts_idl_target()` helper. Resolve the matching Base, CMeta and any Lua or
+QuickJS targets used by the consumer before importing SaltsUtils. CMeta 0.1.13
+publishes Slate metadata, so CMake builds need to supply the matching `CMeta::`
+targets themselves.
 
 ```cmake
 find_package(SaltsUtils CONFIG REQUIRED
@@ -230,7 +190,7 @@ find_package(SaltsUtils CONFIG REQUIRED
 target_link_libraries(app PRIVATE Salts::DataBind)
 ```
 
-SaltsUtils exports the actual runtime and owns its internal dependency closure. Consumers do not assemble internal Core/CMeta/CFlow/format-adapter targets, introduce alternate target spellings, or manufacture aliases to conceal a missing export. There is one SaltsUtils installation and release, with no independent DataBind package/root or fallback lookup.
+Both entry points use the same installed DataBind runtime and headers.
 
 ## Selected modules
 
@@ -269,37 +229,13 @@ Detailed documentation:
 - [Database DDL generation design](docs/architecture/databind-database-ddl-generation.md)
 - [DataBind ownership and adapter design](databind/runtime/README.md)
 
-## Build and test
-
-Use the repository root presets with the same profile as the installed Salts SDK. Build and install the complete SaltsUtils package, including DataBind and its compiler:
-
-```sh
-cmake --preset gcc-release-user
-cmake --build --preset gcc-release-user
-ctest --preset gcc-release-user
-cmake --build --preset install-gcc-release-user
-```
-
-Windows can use `msvc-release-user` from a Visual Studio developer environment. The `databind/` subtree is a component, not an alternative standalone configure/install entry point.
-
-Configuration fails on missing SDK roots, dependencies, generators and
-unsupported sanitizer profiles. `CMakeOptions.cmake` declares `BUILD_TESTS`,
-`BUILD_BENCHMARK`, `BUILD_EXAMPLES` and the existing `ENABLE_*`
-sanitizer inputs. SDK versions and paths come from the parent environment;
-use `--fresh` after changing them. The normal build graph and module CTests
-cover generated messages, services, Binary wire values, Plugin leases and
-public CMeta adapters; no nested consumer verification project is required.
-
-### CI and releases
+## CI and releases
 
 CI resolves exact Base/cache releases once and shares verified inputs across
-the ten published Base profiles, including native ARM64, MSVC and TSan.
+the twelve published Base profiles, including native ARM64, MSVC and TSan.
 `CMETA_REF` explicitly selects the source-built CMeta product SDK while
-`CMETA_VERSION` validates its installed package version. This is a declared
-source SDK input during the split migration, not a fallback after failed
-restoration. Android uses an explicitly built native IDL compiler with its
-separate Base/CMeta runtime closure. Native lanes run the full CTest suite;
-Android lanes cross-build and install, then check each installed shared library for ELF LOAD alignment of at least 16 KiB. Device execution requires a separate runner.
+`CMETA_VERSION` checks its installed version. Native lanes run the full Slate test
+suite. Android lanes cross-build, install and verify that every installed shared library has at least 16 KiB ELF LOAD alignment.
 
 Each qualified SDK TAR records source, upstream versions/refs and Base producer
 provenance. The historical NuGet publisher remains for historical immutable
@@ -322,7 +258,7 @@ See [CI details](docs/CI.md).
 ## Contributing
 
 Open an issue for bugs or design proposals. Keep pull requests focused and
-include reproduction steps and relevant CTest results. Follow
+include reproduction steps and relevant Slate test results. Follow
 [AGENTS.md](AGENTS.md), keep tests with their owning module, and update API
 documentation when behavior changes.
 

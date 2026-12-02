@@ -1,6 +1,7 @@
 #include "binary_tail_only_generated.h"
 #include "data_bind_message_plan.h"
 #include "../tests/native_storage/reader_probe.h"
+#include "../tests/native_storage/native_test_alignment.h"
 #include "tinytest.h"
 
 #include <threads/threads.h>
@@ -353,6 +354,79 @@ spec("Generated codec-owned MessagePlan preparation") {
     data_bind_free(codec);
     codec = NULL;
     free(artifacts);
+  }
+
+  it("reuses admitted root and fields with only field staging and exact runtime budgets") {
+    static const unsigned char field_name[] = "text";
+    static const unsigned char payload[] = "cat";
+    const NativeReaderProbeStep steps[] = {
+        native_reader_probe_token(CSERDE_MAP_BEGIN),
+        native_reader_probe_slice(CSERDE_STRING, field_name, sizeof(field_name) - 1u,
+                                  CSERDE_VIEW_STABLE),
+        native_reader_probe_slice(CSERDE_STRING, payload, sizeof(payload) - 1u,
+                                  CSERDE_VIEW_TRANSIENT),
+        native_reader_probe_token(CSERDE_MAP_END)};
+    union {
+      DataBindNativeTestAlignment alignment;
+      unsigned char bytes[sizeof(tstr) + _Alignof(tstr)];
+    } workspace;
+    DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
+    DataBindMessagePlanDiagnostic diagnostic = DATA_BIND_MESSAGE_PLAN_DIAGNOSTIC_INIT;
+    const DataBindMessagePlan *plan = NULL;
+    TailOnly_t value;
+    check_equal(data_bind_message_plan_acquire_generated(
+        codec, TailOnly_native_artifact(), &plan, &error), DATA_BIND_OK);
+    if (plan == NULL) return;
+    options.workspace = workspace.bytes;
+    options.workspace_bytes = sizeof(workspace.bytes);
+    options.max_depth = PREPARED_TEST_MAX_DEPTH;
+    /* An aligned base needs one bitmap byte, alignment padding and one
+     * tstr staging slot. Neither raw root nor raw field traversal can fit. */
+    TailOnly_init(&value);
+    for (size_t i = 0u; i < 7u; ++i) {
+      NativeReaderProbe probe;
+      cserde_reader reader = {0};
+      DataBindStatus status;
+      options.max_depth = i == 3u ? 1u : PREPARED_TEST_MAX_DEPTH;
+      options.max_items = i == 2u ? 1u : 2u;
+      options.max_owned_bytes = i == 1u ? 2u : 3u;
+      options.workspace = i == 4u ? (void *)&value :
+                          i == 5u ? (void *)&reader : (void *)workspace.bytes;
+      options.workspace_bytes = i == 4u ? sizeof(value) :
+                                i == 5u ? sizeof(reader) : sizeof(workspace.bytes);
+      check_equal(native_reader_probe_open(
+          &probe, steps, sizeof(steps) / sizeof(steps[0]), &reader), CSERDE_OK);
+      status = data_bind_message_plan_decode_native(
+          plan, &options, &reader, &value, sizeof(value), &diagnostic);
+      if (i == 0u || i == 6u) {
+        check_equal(status, DATA_BIND_OK);
+        if (status == DATA_BIND_OK) {
+          check_equal(value.text, "cat");
+          for (size_t attempt = 0u; attempt < 4u; ++attempt) {
+            DataBindNativeOptions encode_options = DATA_BIND_NATIVE_OPTIONS_INIT;
+            cserde_writer writer = {0};
+            size_t emitted = 0u;
+            DataBindStatus encode_status;
+            encode_options.max_depth = attempt == 2u ? 1u : PREPARED_TEST_MAX_DEPTH;
+            encode_options.max_items = attempt == 1u ? 1u : 2u;
+            encode_options.max_owned_bytes = attempt == 3u ? 2u : 3u;
+            check_equal(cserde_writer_init(
+                &writer, &COUNTED_WRITER_OPS, &emitted), CSERDE_OK);
+            encode_status = data_bind_message_plan_encode_native(
+                plan, &encode_options, &value, sizeof(value), &writer, &diagnostic);
+            check_equal(encode_status,
+                        attempt == 0u ? DATA_BIND_OK : DATA_BIND_ERR_LIMIT);
+            check_equal(emitted, attempt == 0u ? 4u : attempt == 3u ? 2u : 0u);
+            check_equal(value.text, "cat");
+          }
+        }
+      } else {
+        check_equal(status, i >= 4u ? DATA_BIND_ERR_INVALID_ARG : DATA_BIND_ERR_LIMIT);
+        check_null(value.text);
+        if (i >= 2u) check_equal(probe.calls, 0u);
+      }
+      TailOnly_clear(&value);
+    }
   }
 
   it("reuses the prepared plan across generated Binary calls with independent owners") {

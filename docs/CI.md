@@ -1,10 +1,8 @@
 # Split SDK CI
 
-The [root workflow](../.github/workflows/ci.yml) runs on pull requests, master
-updates and manual dispatch. CMake user presets define the complete build
-graph; CI does not reduce builds with target lists or execute test binaries
-directly. Each native job runs its formal CTest suite, installs the SDK and
-uploads the original TAR plus configure/CTest diagnostics.
+The root workflow runs on pull requests, master updates and manual dispatch.
+Each lane builds the full Slate graph and installs the resulting SDK. Native
+lanes also run the formal Slate test suite. [Root workflow](../.github/workflows/ci.yml)
 
 ## Dependency inputs
 
@@ -12,44 +10,56 @@ uploads the original TAR plus configure/CTest diagnostics.
   release descriptors resolved by the shared `resolve-release`/`locked` CLI.
 - `SALTS_BASE_VERSION` selects a published stable Base manifest and SDKs. The
   release API digest, manifest size/hash and producer qualification must agree.
-- `CMETA_REF` selects an immutable CMeta source commit; `CMETA_VERSION` checks
-  its installed package version. CMeta is built with its normal product preset
-  and `BUILD_TESTS=OFF`. Its product depends only on the published Base SDK.
-- Re2c/Lemon package versions and hashes remain in `cmake/*.lock.json`. CI
-  explicitly supplies their original NuGet archives from the selected cache
-  release; the shared restore helper verifies package identity and the paired
-  Lemon executable/template. No authenticated-feed failure triggers a retry
-  against another source.
+- `CMETA_REF` selects the immutable CMeta source commit. The SDK build adds a
+  preset to the CI checkout that inherits CMeta's qualification preset with
+  tests disabled. This preserves the target compiler settings and TSan
+  instrumentation without requiring CNet, which CMeta uses in its own tests.
+  The installed version must match `CMETA_VERSION`.
+- `SLATE_VERSION` selects the Slate CLI release. Preparation downloads the
+  release archives and verifies `SHA256SUMS`. Each lane installs its host CLI.
+- The cache release supplies the original re2c and Lemon NuGet archives named
+  by `cmake/*.lock.json`. `slate exec restore-build-tools` uses the shared
+  restore helper to verify package identities and the host tools' companion files.
 
-The preparation job invokes CMeta's exact-ref SDK input entry point, passing
-this repository's release descriptors. It downloads once and distributes the
-same verified blobs, generated locks and infrastructure snapshot. Product
-CMake configuration never resolves release versions or builds dependency ports.
+The preparation job invokes CMeta's exact-ref SDK input entry point. It uses
+the dependency descriptors and matrix in the pinned CMeta checkout. It
+downloads once and distributes the same verified blobs, generated locks and
+infrastructure snapshot. The product build reads the restored roots from the
+process environment.
 
 ## Matrix and host tools
 
-The matrix matches Base's ten published profiles: Windows x64 MSVC and
-LLVM-MinGW; Linux x64 and ARM64 Clang/GCC; Linux x64 Clang TSan; macOS ARM64
-Clang; Android ARM64 and x64. Native jobs execute full tests. Android jobs
-cross-build and install; they do not claim device execution. Base 0.1.4 does
-not publish Windows ARM64 or macOS x64 SDKs.
+The twelve shared profiles cover Windows x64 and ARM64 with MSVC and
+LLVM-MinGW, Linux x64 and ARM64 with Clang and GCC, Linux x64 Clang TSan,
+macOS ARM64, and Android ARM64 and x64. Both SDK builds use the matrix's Slate
+platform and compiler. On MSVC ARM64, the `tests-msvc-arm64` preset keeps the
+Release configuration with optimization disabled. [SDK build script](../.github/ci/build-utils-sdk.ps1)
 
-Android first restores a separate Linux x64 host closure, installs the native
-CMeta SDK, and builds/installs native `salts-idlc`. Target generation receives
-that executable and its explicit host Base/CMeta roots through existing
-`SaltsUtils_IDLC_*` arguments. Target roots remain separate and are never
-replaced by host libraries.
+Android builds use the host re2c and Lemon executables for grammar generation.
+They install Android binaries and check 16 KiB ELF load alignment. Native
+lanes run the build-produced `salts-idlc` to generate and exercise test fixtures.
 
 ## Artifacts and release boundary
 
 `utils-sdk-<profile>-<commit>` contains the original installed SDK TAR. Its
 manifest records source, profile, Base source/producer/hash, selected CMeta ref
-and native-test scope. Diagnostics retain configure caches and formal JUnit
-reports. A failed build or test prevents SDK publication for that lane; jobs
-are not retried unchanged and missing inputs stop the workflow.
+and native-test scope. Diagnostics include the generated Ninja graph, compile
+commands and the Slate test log. The lane uploads its SDK after the requested
+build, test and installation checks succeed.
 
-The historical manual NuGet publisher accepts historical immutable commit/tag
-and preparation-run inputs. It is not invoked by this split CI. This migration
-publishes no new CMeta/SaltsUtils release and never replaces historical tags or
-assets. A future release requires a new package version, qualified exact-source
-artifacts and a publisher updated for the split SDK layout.
+The historical manual NuGet publisher accepts immutable commit/tag and
+preparation-run inputs from the old workflow. Future split SDK releases need
+a new package version and qualified artifacts for the exact source.
+
+## Build system migration
+
+The project previously maintained parallel CMake and Slate graphs. Slate
+became the source for compilation, fixture generation, test registration and
+installation. This keeps one graph for all modules and adds relocatable
+Slate package metadata. The SDK still ships the `Salts::` imported targets
+and `IDL.cmake` used by existing CMake consumers. This allows downstream
+projects to change build systems independently.
+
+The pre-migration revision remains the rollback point for the producer build.
+Use that revision with its matched SDK inputs in a separate worktree. Published
+SDKs retain their original build metadata and release identities.

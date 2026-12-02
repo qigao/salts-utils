@@ -94,7 +94,7 @@ CFlow 适配代码的体积代价，不宣称性能收益。Parser/Query 实现�
 迁移时将旧 `DataBindCore`、`DataBind*Adapter`、`DataBindCMeta`、`DataBindCFlow` 链接项
 替换为 `Salts::DataBind`，重新构建调用方，并使用干净的 SDK 安装目录；旧静态库和适配
 DLL 不再安装，也不提供兼容目标。已编译的旧程序不能直接换用新包。函数签名、C 数据
-布局、数据格式、对象所有权、状态提交及失败清理语义保持不变；C ABI 版本仍为 10。
+布局、数据格式、对象所有权、状态提交及失败清理语义保持不变；该历史合并阶段的 C ABI 为 10。
 回滚应恢复旧版 SDK 与对应调用方产物，不能混用两版库。验证范围包括 provider、native
 生命周期、格式输出、CMeta/CFlow、C/C++ 消费与既有 package-config 测试。
 
@@ -305,7 +305,7 @@ wire layout、外部名称、presence、defaults、validation 与 fingerprint �
 - 大批量输入：使用 `DataBindStreamConfig` + `data_bind_stream_create()`。
 - schema 工具：使用 reflection API；普通业务代码不依赖 reflection 数据结构。
 
-这里的所有权不可混用：`DataBindObject` / `DataBindValue` / `DataBindRecord` 的 owning
+这里的所有权不可混用：`DataBindObject` / `DataBindValue` 的 owning
 dynamic object 由 DataBind 创建，并用对应 DataBind release API 释放；existing/generated
 typed struct 的 storage 始终由调用方拥有。原生 staging 必须为空且不含存活资源；
 解码成功并关闭 reader 后才能发布，失败时保留原对象。释放由同一 CMeta 生命周期负责；
@@ -318,9 +318,26 @@ builtin 元素必须与 IDL 描述具有相同 CMeta 语义身份，包括整数
 overlay 位不属于 CMeta 值图；调用方发布带状态位的 staging 时也须转移这些位。
 string/bytes 元素所需的独立 owned-buffer 契约尚未纳入 list 准入。
 
-字符串格式参数、格式专用 stream 构造器、`DataBindRecord` facade 和 `as_*`
-便捷读取函数作为源码兼容入口保留。新代码使用 `DataBindFormat`、配置式 stream 和
-带状态的 getter，以获得可区分的错误语义。
+D1b：动态对象只有 `DataBindObject` owner；使用 `data_bind_object_from()` 显式选择
+`DataBindFormat`。可选 `DataBindObjectOptions` 指定 record-root 约束、JSON 精确 token/
+未知字段拒绝、CSV 行号。NULL 使用 schema 已准入的任意根和默认转换；不合法的格式/选项组合
+立即失败，未发布结果为 NULL。普通和严格 JSON 共用动态 CMeta identity graph 发布路径。
+typed getter 与借用 view 仍保留；统一使用 object release、type name 与 serializer。
+D1b 删除旧构造入口及 Record alias，不提供转发；D1c 删除十二个格式专用 stream 构造入口。D1d.2 更新 C ABI 至 15。调用方需直接迁移并重新编译，
+不能混用旧二进制。schema、wire、fingerprint、根类型约束及字段访问语义不变。
+stream 创建统一使用 `DataBindStreamConfig` + `data_bind_stream_create()`，显式选择格式与 ROOT/ALL/PATH_FIRST/PATH_ALL；保留已有合法组合、增量/缓冲执行与 callback/容量语义。字符串格式参数暂未在此阶段改动。
+
+D1d.1：文本序列化统一为 `data_bind_object_serialize_text()`，缓冲回调输出统一为
+`data_bind_object_write_text()`，由 DataBindFormat 显式选择 JSON/YAML/XML/CSV。
+沿用原有 schema 名称映射、格式约束、分配/释放契约；回调仅在完整序列化成功后调用一次。
+不提供旧格式专用导出。Binary 的 byte buffer 和 bounded buffer 契约暂不改动；
+不允许文本接口隐式选择 Binary 或其他格式。
+
+D1d.2：删除所有 `data_bind_value_as_*` 兼容转换。值读取统一使用已有带状态的
+`data_bind_value_get_*`，类型不匹配或越界不再伪装为零；整数读取不截断浮点值。
+日期时间转 Unix 秒通过 `data_bind_value_get_datetime()` 与 `data_bind_temporal_to_unix_seconds()`。
+七个真正的文本格式化操作改名为 `data_bind_value_format_*`，保留调用者缓冲区及 NULL 失败契约；
+不保留旧导出。调用者必须检查 getter 状态。
 
 ### 路径查询与 `Salts::QueryVM`
 
@@ -607,9 +624,9 @@ char *output = NULL;
 size_t output_len = 0;
 
 if (data_bind_create("order.schema", &codec, &error) != DATA_BIND_OK) return 1;
-if (data_bind_object_from_json(codec, "Order", input, input_len,
-                               &order, &error) != DATA_BIND_OK) return 1;
-if (data_bind_object_serialize_json(codec, order, &output,
+if (data_bind_object_from(codec, "Order", DATA_BIND_FORMAT_JSON, input, input_len,
+                             NULL, &order, &error) != DATA_BIND_OK) return 1;
+if (data_bind_object_serialize_text(codec, order, DATA_BIND_FORMAT_JSON, &output,
                                     &output_len, &error) != DATA_BIND_OK) return 1;
 
 data_bind_serialized_free(output);
@@ -732,7 +749,7 @@ if (data_bind_abi_version() != DATA_BIND_ABI_VERSION) {
 }
 ```
 
-DataBind 3.0 的 C ABI 版本为 10。历史 typed runtime 和动态 kind 到 CMeta kind
+DataBind 当前 C ABI 版本为 15。历史 typed runtime 和动态 kind 到 CMeta kind
 的迁移接口已删除，旧调用方必须迁移到 canonical native/schema API 后重新编译。
 Binary 计划要求 ABI 2 和完整的当前记录；旧 provider 必须重新生成，不提供 adapter。
 详细所有权与生成库边界见

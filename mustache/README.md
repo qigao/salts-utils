@@ -303,24 +303,19 @@ no escaping. A custom `MUSTACHE_DATAPROVIDER` must provide `dump`, `get_root`,
 - `examples/json_example.c`: JSON rendering
 - `examples/xml_example.c`: XML attributes, dotted names, and repeated elements
 
-The CMake targets are `mustache_json_example` and `mustache_xml_example`.
+Use `slate run --preset tests --target mustache_json_example` or select
+`mustache_xml_example` for the XML example.
 
 ## Tests
 
-With the repository presets configured, run the focused Release tests:
+Run the Mustache suites from the repository root.
 
-```powershell
-cmake --build --preset win-release-user --target `
-  test_mustache_json test_mustache_spec test_spec_runner test_scope `
-  test_mustache_runtime test_mustache_xml
-
-ctest --preset win-release-user `
-  -R "^(test_mustache_json|test_mustache_spec|test_spec_runner|test_scope|test_mustache_runtime|test_mustache_xml)$" `
-  --output-on-failure
+```sh
+slate test --preset tests --label mustache
 ```
 
-`win-dev-user` enables MSVC AddressSanitizer and can be substituted for
-`win-release-user` to exercise the same tests under ASan.
+Use `tests-msvc` for an MSVC build or `asan-ubsan` with the supported Linux
+Clang SDKs.
 
 The specification fixtures come from the official
 [Mustache specification](https://github.com/mustache/spec). Focused regressions

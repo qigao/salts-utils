@@ -16,8 +16,33 @@ provider lifecycle or allocator, and neither retains pointers. All control
 records and immutable descriptor storage must be disjoint from mutable storage.
 
 A caller allocates the probe, measures, frees the probe, and allocates the exact
-private workspace with the reported alignment. Every lifecycle/decode call still
-validates the graph; the measurement is not a cached admission bypass. Allocation
+private workspace with the reported alignment. One-shot lifecycle/decode calls still
+validate the graph; measurement alone is not cached admission. An immutable
+`DataBindNativePlan` instead retains measured descriptor requirements and
+checks runtime budgets without repeating descriptor admission. Compiled plans
+retain execution requirements only: traversal/lifecycle workspace bytes are
+zero, and the decode requirement is aligned root staging plus peak recursive
+scratch. Unaligned bases are admitted by the actual checked arena layout.
+MessagePlan compiles native root and field admission with its existing logical
+depth and field-capacity policy, then executes those plans with the caller's
+runtime budgets. Root initialization and rollback need no traversal workspace;
+the caller provides a field-seen bitmap followed by checked field staging and
+recursive scratch. The admitted root checks full destination/workspace/reader
+ranges and descriptor depth/item bounds before lifecycle or reader dispatch.
+Rollback uses the already-admitted root to restore reflected owners and state
+overlay bytes even after a field fails. Provider-backed object MessagePlan
+uses the same compiled field decode and cumulative item/owned-byte accounting.
+It admits logical root depth/node counts at compile time without requiring
+native offsets for the root. Each temporary is cleaned on every exit; the
+caller still discards the provider staging object on failure. BindingPlan
+borrows native admission from its owned request/response/error MessagePlans;
+ingress, client result and typed-error VALUE decode share the remaining-budget
+execution path. Projected transport entries have no synthetic MAP root charge.
+BindingPlan initialization also uses borrowed root/parameter admission and
+rollback uses admitted restore-zero. No descriptor traversal workspace is
+required by call lifecycle; cleanup errors are propagated. Canonical lifecycle
+already restores overlay bytes, so no separate state-reset traversal is needed.
+Allocation
 failure remains OOM, and callers can complete all preparation before opening a
 native cursor. Descriptor lifetime and immutability remain caller obligations.
 
@@ -68,6 +93,11 @@ Two three-byte values with aggregate six and per-value three succeed; a single
 four-byte value fails even when aggregate capacity remains. An aggregate of five
 still rejects two three-byte values. The tests exercise these separately,
 including zero-length payload and late-field rollback to semantic zero.
+D2a shares one admitted transaction between raw and compiled decode:
+semantic-zero destination admission, temporary initialization, reader dispatch,
+publication, rollback, cleanup and successful runtime usage accounting are
+implemented once. The distinct raw/compiled workspace admission contracts
+remain unchanged.
 
 ## ORM translation
 
@@ -108,17 +138,19 @@ root suite. Dynamic container/optional support is not added by this fix.
 
 ## Encode path
 
-The native writer uses the same `DataBindNativeOptions` graph and budget
-policy as the direct-reader path. `data_bind_native_encode()` calls the
-existing native measurement/preflight logic before the first CSerde writer
-callback, so descriptor validation is not duplicated.
-
-The encoder does not need staging storage because it never mutates the source.
-The configured workspace is still required for bounded descriptor traversal.
-`max_depth` and `max_items` bound the same canonical graph, while
-`max_owned_bytes` bounds the aggregate STRING/BYTES payload exposed through
-CMeta buffer read views.
+The standalone native encoder uses existing native measurement/admission before
+the first writer token, with caller-provided traversal scratch. Native and
+provider-backed MessagePlan encoders instead reuse their immutable field plans
+and cached root requirements. Both execute the same canonical value encoder.
+MessagePlan encoding needs no traversal or staging workspace; a NULL workspace
+with zero bytes is valid. Source size/alignment, supplied workspace disjointness
+and writer controls remain checked. Root descriptor admission applies before
+output; actual VALUE item and owned-byte usage is cumulative across fields,
+including the logical MAP root item. State-only ABSENT/NULL fields keep the
+existing decode usage policy. Owned-byte accounting covers logical STRING/BYTES
+payload, not provider allocation capacity.
 
 The CSerde writer remains caller-owned and is left READY on successful encode;
 the caller decides when outer framing is complete and when to call
-`cserde_writer_finish()`.
+`cserde_writer_finish()`. A failure may occur after earlier tokens were accepted;
+MessagePlan does not provide transport output rollback.

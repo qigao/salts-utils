@@ -182,7 +182,8 @@ spec("data_bind dynamic CSTL storage") {
       decoded = NULL;
       wire = NULL;
       check_equal(data_bind_create_from_text(schema, sizeof(schema) - 1u, &codec, NULL), DATA_BIND_OK);
-      check_equal(data_bind_object_from_json(codec, type, json, sizeof(json) - 1u, &source, NULL), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, type, DATA_BIND_FORMAT_JSON, json, sizeof(json) - 1u,
+                             NULL, &source, NULL), DATA_BIND_OK);
     }
     after_each() {
       data_bind_binary_free(wire);
@@ -201,13 +202,35 @@ spec("data_bind dynamic CSTL storage") {
                                                      &length, NULL), DATA_BIND_OK);
       check_equal(length, sizeof(expected));
       check_equal(bounded, expected, sizeof(expected));
-      check_equal(data_bind_object_from_bin(codec, type, expected, sizeof(expected), &decoded, NULL), DATA_BIND_OK);
+      check_equal(data_bind_object_from(codec, type, DATA_BIND_FORMAT_BINARY, expected, sizeof(expected),
+                             NULL, &decoded, NULL), DATA_BIND_OK);
       const DataBindValue *root = data_bind_object_value(decoded);
-      check_equal(data_bind_value_as_int(data_bind_value_get(root, "prefix")), 4660);
-      check_equal(data_bind_value_as_int(data_bind_value_get(root, "trailer")), -2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(root, "prefix"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 4660);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_get(root, "trailer"), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, -2);
+        }
+      }
       const DataBindValue *values = data_bind_value_get(root, "values");
       check_equal(data_bind_value_count(values), (size_t)2u);
-      check_equal(data_bind_value_as_int(data_bind_value_at(values, 1u)), 9);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(values, 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 9);
+        }
+      }
       const DataBindValue *labels = data_bind_value_get(root, "labels");
       check_equal(data_bind_value_count(labels), (size_t)2u);
       check_equal(data_bind_value_map_entry_at(labels, 0u).key, "z");
@@ -231,8 +254,8 @@ spec("data_bind dynamic CSTL storage") {
       check_equal(data_bind_object_serialize_bin_into(codec, source, bounded, sizeof(bounded),
                                                      &length, NULL), DATA_BIND_OK);
       check_equal(bounded, expected, sizeof(expected));
-      check_equal(data_bind_object_from_bin(codec, type, expected, sizeof(expected) - 1u,
-                                           &decoded, NULL), DATA_BIND_ERR_PARSE);
+      check_equal(data_bind_object_from(codec, type, DATA_BIND_FORMAT_BINARY, expected, sizeof(expected) - 1u,
+                             NULL, &decoded, NULL), DATA_BIND_ERR_PARSE);
       check_null(decoded);
     }
   }
@@ -369,9 +392,23 @@ spec("data_bind dynamic CSTL storage") {
       first = data_bind_value_map_entry_at(attrs, 0u);
       second = data_bind_value_map_entry_at(attrs, 1u);
       check_equal(first.key, "z");
-      check_equal(data_bind_value_as_int(first.value), 1);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(first.value, &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 1);
+        }
+      }
       check_equal(second.key, "a");
-      check_equal(data_bind_value_as_int(second.value), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(second.value, &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
     }
 
     data_bind_value_free(root);
@@ -396,8 +433,8 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_bin(codec, "Attributes", wire,
-                                            sizeof(wire), &object, &error),
+      check_equal(data_bind_object_from(codec, "Attributes", DATA_BIND_FORMAT_BINARY, wire, sizeof(wire),
+                             NULL, &object, &error),
                   DATA_BIND_OK);
 
     if (object != NULL)
@@ -408,9 +445,23 @@ spec("data_bind dynamic CSTL storage") {
       first = data_bind_value_map_entry_at(attrs, 0u);
       second = data_bind_value_map_entry_at(attrs, 1u);
       check_equal(first.key, "z");
-      check_equal(data_bind_value_as_int(first.value), 9);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(first.value, &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 9);
+        }
+      }
       check_equal(second.key, "a");
-      check_equal(data_bind_value_as_int(second.value), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(second.value, &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
       check_equal(data_bind_internal_storage_kind(attrs),
                   DB_INTERNAL_STORAGE_ORDERED_MAP);
     }
@@ -451,9 +502,23 @@ spec("data_bind dynamic CSTL storage") {
       first = data_bind_value_map_entry_at(attrs, 0u);
       second = data_bind_value_map_entry_at(attrs, 1u);
       check_equal(first.key, "z");
-      check_equal(data_bind_value_as_int(first.value), 1);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(first.value, &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 1);
+        }
+      }
       check_equal(second.key, "a");
-      check_equal(data_bind_value_as_int(second.value), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(second.value, &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
     }
 
     data_bind_value_free(clone);
@@ -479,13 +544,11 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_json(codec, "Attributes",
-                                             DATA_BIND_MAP_JSON,
-                                             strlen(DATA_BIND_MAP_JSON),
-                                             &source, &error),
+      check_equal(data_bind_object_from(codec, "Attributes", DATA_BIND_FORMAT_JSON, DATA_BIND_MAP_JSON, strlen(DATA_BIND_MAP_JSON),
+                             NULL, &source, &error),
                   DATA_BIND_OK);
     if (source != NULL)
-      check_equal(data_bind_object_serialize_json(codec, source, &json,
+      check_equal(data_bind_object_serialize_text(codec, source, DATA_BIND_FORMAT_JSON, &json,
                                                   &json_len, &error),
                   DATA_BIND_OK);
     check_not_null(json);
@@ -498,8 +561,8 @@ spec("data_bind dynamic CSTL storage") {
                                                  &wire_len, &error),
                   DATA_BIND_OK);
     if (wire != NULL)
-      check_equal(data_bind_object_from_bin(codec, "Attributes", wire,
-                                            wire_len, &roundtrip, &error),
+      check_equal(data_bind_object_from(codec, "Attributes", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             NULL, &roundtrip, &error),
                   DATA_BIND_OK);
 
     if (roundtrip != NULL)
@@ -509,9 +572,23 @@ spec("data_bind dynamic CSTL storage") {
       first = data_bind_value_map_entry_at(attrs, 0u);
       second = data_bind_value_map_entry_at(attrs, 1u);
       check_equal(first.key, "z");
-      check_equal(data_bind_value_as_int(first.value), 1);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(first.value, &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 1);
+        }
+      }
       check_equal(second.key, "a");
-      check_equal(data_bind_value_as_int(second.value), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(second.value, &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
     }
 
     data_bind_object_free(roundtrip);
@@ -544,9 +621,30 @@ spec("data_bind dynamic CSTL storage") {
     if (ids != NULL) {
       check_equal(data_bind_value_kind(ids), DATA_BIND_VALUE_SET);
       check_equal(data_bind_value_count(ids), (size_t)3u);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 0u)), 3);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 1u)), 1);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 2u)), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 0u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 3);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 1);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 2u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
       check_equal(data_bind_internal_storage_kind(ids),
                   DB_INTERNAL_STORAGE_ORDERED_SET);
     }
@@ -577,10 +675,22 @@ spec("data_bind dynamic CSTL storage") {
     check_not_null(tags);
     if (tags != NULL) {
       check_equal(data_bind_value_count(tags), (size_t)2u);
-      check_equal(data_bind_value_as_string(data_bind_value_at(tags, 0u)),
-                  "alpha");
-      check_equal(data_bind_value_as_string(data_bind_value_at(tags, 1u)),
-                  "beta");
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_at(tags, 0u), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "alpha");
+        }
+      }
+      {
+        const char *actual = NULL;
+        DataBindStatus read_status = data_bind_value_get_string(data_bind_value_at(tags, 1u), &actual, NULL);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, "beta");
+        }
+      }
     }
 
     data_bind_value_free(root);
@@ -618,9 +728,30 @@ spec("data_bind dynamic CSTL storage") {
       check_equal(data_bind_internal_storage_kind(ids),
                   DB_INTERNAL_STORAGE_ORDERED_SET);
       check_equal(data_bind_value_count(ids), (size_t)3u);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 0u)), 3);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 1u)), 1);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 2u)), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 0u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 3);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 1);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 2u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
     }
 
     data_bind_value_free(clone);
@@ -642,22 +773,20 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_json(codec, "NumberSet",
-                                             DATA_BIND_SET_INT_DUPLICATES_JSON,
-                                             strlen(DATA_BIND_SET_INT_DUPLICATES_JSON),
-                                             &source, &error),
+      check_equal(data_bind_object_from(codec, "NumberSet", DATA_BIND_FORMAT_JSON, DATA_BIND_SET_INT_DUPLICATES_JSON, strlen(DATA_BIND_SET_INT_DUPLICATES_JSON),
+                             NULL, &source, &error),
                   DATA_BIND_OK);
     check_not_null(source);
     if (source != NULL)
-      check_equal(data_bind_object_serialize_json(codec, source, &serialized,
+      check_equal(data_bind_object_serialize_text(codec, source, DATA_BIND_FORMAT_JSON, &serialized,
                                                   &serialized_len, &error),
                   DATA_BIND_OK);
     check_not_null(serialized);
     if (serialized != NULL) {
       check_equal(serialized_len, strlen(expected_json));
       check_equal(serialized, expected_json);
-      check_equal(data_bind_object_from_json(codec, "NumberSet", serialized,
-                                             serialized_len, &roundtrip, &error),
+      check_equal(data_bind_object_from(codec, "NumberSet", DATA_BIND_FORMAT_JSON, serialized, serialized_len,
+                             NULL, &roundtrip, &error),
                   DATA_BIND_OK);
     }
 
@@ -666,9 +795,30 @@ spec("data_bind dynamic CSTL storage") {
     check_not_null(ids);
     if (ids != NULL) {
       check_equal(data_bind_value_count(ids), (size_t)3u);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 0u)), 3);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 1u)), 1);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 2u)), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 0u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 3);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 1);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 2u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
     }
 
     data_bind_object_free(roundtrip);
@@ -691,10 +841,8 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_json(codec, "NumberSet",
-                                             DATA_BIND_SET_INT_DUPLICATES_JSON,
-                                             strlen(DATA_BIND_SET_INT_DUPLICATES_JSON),
-                                             &source, &error),
+      check_equal(data_bind_object_from(codec, "NumberSet", DATA_BIND_FORMAT_JSON, DATA_BIND_SET_INT_DUPLICATES_JSON, strlen(DATA_BIND_SET_INT_DUPLICATES_JSON),
+                             NULL, &source, &error),
                   DATA_BIND_OK);
     check_not_null(source);
     if (source != NULL)
@@ -703,8 +851,8 @@ spec("data_bind dynamic CSTL storage") {
                   DATA_BIND_OK);
     check_not_null(wire);
     if (wire != NULL)
-      check_equal(data_bind_object_from_bin(codec, "NumberSet", wire, wire_len,
-                                            &roundtrip, &error),
+      check_equal(data_bind_object_from(codec, "NumberSet", DATA_BIND_FORMAT_BINARY, wire, wire_len,
+                             NULL, &roundtrip, &error),
                   DATA_BIND_OK);
 
     if (roundtrip != NULL)
@@ -712,9 +860,30 @@ spec("data_bind dynamic CSTL storage") {
     check_not_null(ids);
     if (ids != NULL) {
       check_equal(data_bind_value_count(ids), (size_t)3u);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 0u)), 3);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 1u)), 1);
-      check_equal(data_bind_value_as_int(data_bind_value_at(ids, 2u)), 2);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 0u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 3);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 1);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(ids, 2u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 2);
+        }
+      }
     }
 
     data_bind_object_free(roundtrip);
@@ -753,12 +922,33 @@ spec("data_bind dynamic CSTL storage") {
     check((range.flags & CMETA_RANGE_ORDERED) != 0u);
     check_equal(cmeta_range_size(&range), (size_t)3u);
     check_equal(cmeta_range_next(&range, &cursor, &ref), CMETA_GEN_VALUE);
-    check_equal(data_bind_value_as_int(ref.value), 3);
+    {
+      int32_t actual = 0;
+      DataBindStatus read_status = data_bind_value_get_int32(ref.value, &actual);
+      check_equal(read_status, DATA_BIND_OK);
+      if (read_status == DATA_BIND_OK) {
+        check_equal(actual, 3);
+      }
+    }
     check_equal(cmeta_range_next(&range, &cursor, &ref), CMETA_GEN_VALUE);
-    check_equal(data_bind_value_as_int(ref.value), 1);
+    {
+      int32_t actual = 0;
+      DataBindStatus read_status = data_bind_value_get_int32(ref.value, &actual);
+      check_equal(read_status, DATA_BIND_OK);
+      if (read_status == DATA_BIND_OK) {
+        check_equal(actual, 1);
+      }
+    }
     check_equal(cmeta_range_next(&range, &cursor, &ref),
                 CMETA_GEN_VALUE_AND_DONE);
-    check_equal(data_bind_value_as_int(ref.value), 2);
+    {
+      int32_t actual = 0;
+      DataBindStatus read_status = data_bind_value_get_int32(ref.value, &actual);
+      check_equal(read_status, DATA_BIND_OK);
+      if (read_status == DATA_BIND_OK) {
+        check_equal(actual, 2);
+      }
+    }
 
     data_bind_value_free(root);
     data_bind_free(codec);
@@ -802,9 +992,30 @@ spec("data_bind dynamic CSTL storage") {
     if (list != NULL) {
       check_equal(data_bind_internal_storage_kind(list), DB_INTERNAL_STORAGE_VEC);
       check_equal(data_bind_value_count(list), (size_t)3u);
-      check_equal(data_bind_value_as_int(data_bind_value_at(list, 0u)), 10);
-      check_equal(data_bind_value_as_int(data_bind_value_at(list, 1u)), 20);
-      check_equal(data_bind_value_as_int(data_bind_value_at(list, 2u)), 30);
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(list, 0u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 10);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(list, 1u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 20);
+        }
+      }
+      {
+        int32_t actual = 0;
+        DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(list, 2u), &actual);
+        check_equal(read_status, DATA_BIND_OK);
+        if (read_status == DATA_BIND_OK) {
+          check_equal(actual, 30);
+        }
+      }
     }
 
     data_bind_value_free(holder);
@@ -848,9 +1059,30 @@ spec("data_bind dynamic CSTL storage") {
       if (list != NULL) {
         check_equal(data_bind_internal_storage_kind(list), DB_INTERNAL_STORAGE_VEC);
         check_equal(data_bind_value_count(list), (size_t)3u);
-        check_equal(data_bind_value_as_int(data_bind_value_at(list, 0u)), 10);
-        check_equal(data_bind_value_as_int(data_bind_value_at(list, 1u)), 20);
-        check_equal(data_bind_value_as_int(data_bind_value_at(list, 2u)), 30);
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(list, 0u), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 10);
+          }
+        }
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(list, 1u), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 20);
+          }
+        }
+        {
+          int32_t actual = 0;
+          DataBindStatus read_status = data_bind_value_get_int32(data_bind_value_at(list, 2u), &actual);
+          check_equal(read_status, DATA_BIND_OK);
+          if (read_status == DATA_BIND_OK) {
+            check_equal(actual, 30);
+          }
+        }
       }
     }
 
@@ -870,7 +1102,14 @@ spec("data_bind dynamic CSTL storage") {
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_json_all_create(codec, "Item", &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Item";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       limits.max_result_count = 1u;
@@ -898,7 +1137,14 @@ spec("data_bind dynamic CSTL storage") {
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_json_all_create(codec, "Item", &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Item";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       context.stream = stream;
@@ -931,7 +1177,14 @@ spec("data_bind dynamic CSTL storage") {
     check_equal(data_bind_create_from_text(schema, strlen(schema), &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_csv_all_create(codec, "Item", &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "Item";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       context.stream = stream;
@@ -1055,8 +1308,8 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      check_equal(data_bind_object_from_json(codec, "RouteItem", json,
-                                             strlen(json), &object, &error),
+      check_equal(data_bind_object_from(codec, "RouteItem", DATA_BIND_FORMAT_JSON, json, strlen(json),
+                             NULL, &object, &error),
                   DATA_BIND_OK);
     if (object != NULL)
       check_equal(data_bind_object_serialize_bin(codec, object, &wire, &wire_len,
@@ -1175,8 +1428,14 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_json_all_create(codec, "RouteItem", &result,
-                                                &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "RouteItem";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_set_record_callback(stream,
@@ -1209,7 +1468,14 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_json_all_create(codec, "StreamItem", &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_JSON;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "StreamItem";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_feed(stream, json, strlen(json)), DATA_BIND_OK);
@@ -1222,8 +1488,15 @@ spec("data_bind dynamic CSTL storage") {
     stream = NULL;
 
     if (codec != NULL)
-      stream = data_bind_stream_xml_path_all_create(codec, "StreamItem", "//StreamItem",
-                                                     &result, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_XML;
+        config.selection = DATA_BIND_STREAM_SELECT_PATH_ALL;
+        config.type_name = "StreamItem";
+        config.path = "//StreamItem";
+        config.out_value = &result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_feed(stream, xml, strlen(xml)), DATA_BIND_OK);
@@ -1252,7 +1525,14 @@ spec("data_bind dynamic CSTL storage") {
                                            &codec, &error),
                 DATA_BIND_OK);
     if (codec != NULL)
-      stream = data_bind_stream_csv_all_create(codec, "StreamItem", &source, &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "StreamItem";
+        config.out_value = &source;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_feed(stream, csv, strlen(csv)), DATA_BIND_OK);
@@ -1273,8 +1553,14 @@ spec("data_bind dynamic CSTL storage") {
     check(identities_are_semantically_equal(clone, fresh));
 
     if (codec != NULL)
-      stream = data_bind_stream_csv_all_create(codec, "StreamItem", &callback_result,
-                                                &error);
+      {
+        DataBindStreamConfig config = DATA_BIND_STREAM_CONFIG_INIT;
+        config.format = DATA_BIND_FORMAT_CSV;
+        config.selection = DATA_BIND_STREAM_SELECT_ALL;
+        config.type_name = "StreamItem";
+        config.out_value = &callback_result;
+        check_equal(data_bind_stream_create(codec, &config, &stream, &error), DATA_BIND_OK);
+      }
     check_not_null(stream);
     if (stream != NULL) {
       check_equal(data_bind_stream_set_record_callback(stream, inspect_stream_identity,

@@ -331,6 +331,99 @@ spec("DataBind canonical ownership admission") {
     check_true(value == 0.0);
   }
 
+  it("shares transactional owner publication and rollback across raw and compiled decode") {
+    static const unsigned char a_key[] = "a", b_key[] = "b";
+    static const unsigned char first[] = "one", second[] = "two";
+    NativeReaderProbeStep steps[] = {
+        native_reader_probe_token(CSERDE_MAP_BEGIN),
+        native_reader_probe_slice(CSERDE_STRING, a_key, sizeof(a_key) - 1u,
+                                  CSERDE_VIEW_STABLE),
+        native_reader_probe_slice(CSERDE_STRING, first, sizeof(first) - 1u,
+                                  CSERDE_VIEW_TRANSIENT),
+        native_reader_probe_slice(CSERDE_STRING, b_key, sizeof(b_key) - 1u,
+                                  CSERDE_VIEW_STABLE),
+        native_reader_probe_slice(CSERDE_STRING, second, sizeof(second) - 1u,
+                                  CSERDE_VIEW_TRANSIENT),
+        native_reader_probe_token(CSERDE_MAP_END)};
+    OwnerGraph graph;
+    DataBindNativePlan *plan = NULL;
+    bind_owner_graph(&graph);
+    check_equal(data_bind_native_plan_compile(&options, &graph.data, &plan,
+                                              &diagnostic), DATA_BIND_OK);
+    if (plan == NULL) return;
+    {
+      const DataBindNativeRequirements *requirements =
+          data_bind_native_plan_requirements(plan);
+      check_equal(requirements->traversal_bytes, 0u);
+      check_equal(requirements->lifecycle_bytes, 0u);
+      check(requirements->decode_bytes < sizeof(workspace.bytes));
+    }
+    for (size_t mode = 0u; mode < 2u; ++mode) {
+      AdjacentOwners object;
+      DataBindStatus status = mode == 0u
+          ? data_bind_native_init(&options, &graph.data, &object,
+                                  sizeof(object), &diagnostic)
+          : data_bind_native_plan_init(plan, &options, &object,
+                                       sizeof(object), &diagnostic);
+      check_equal(status, DATA_BIND_OK);
+      if (status != DATA_BIND_OK) continue;
+      /* Use exact admitted decode capacity for the compiled path, proving
+       * no runtime descriptor traversal scratch is required. */
+      if (mode == 1u) {
+        const DataBindNativeRequirements *requirements =
+            data_bind_native_plan_requirements(plan);
+        uintptr_t base = (uintptr_t)workspace.bytes;
+        size_t padding = (size_t)(base % requirements->workspace_alignment);
+        if (padding != 0u) padding = requirements->workspace_alignment - padding;
+        options.workspace = workspace.bytes + padding;
+        options.workspace_bytes = requirements->decode_bytes;
+      }
+      for (size_t scenario = 0u; scenario < 3u; ++scenario) {
+        NativeReaderProbe probe;
+        cserde_reader reader = {0};
+        const size_t bound = 3u;
+        DataBindStatus expected = scenario == 0u ? DATA_BIND_OK :
+            scenario == 1u ? DATA_BIND_ERR_LIMIT : DATA_BIND_ERR_TYPE_MISMATCH;
+        steps[4] = scenario == 2u
+            ? native_reader_probe_sint(7)
+            : native_reader_probe_slice(CSERDE_STRING, second, sizeof(second) - 1u,
+                                        CSERDE_VIEW_TRANSIENT);
+        /* A late aggregate-limit failure must release the first owned string.
+         * In the same way a wrong second token must leave the root zero. */
+        options.max_owned_bytes = scenario == 1u ? 5u : 6u;
+        check_equal(native_reader_probe_open(
+            &probe, steps, sizeof(steps) / sizeof(steps[0]), &reader), CSERDE_OK);
+        status = mode == 0u
+            ? data_bind_native_decode_bounded(&options, &graph.data, &reader,
+                  &object, sizeof(object), bound, &diagnostic)
+            : data_bind_native_plan_decode_bounded(plan, &options, &reader,
+                  &object, sizeof(object), bound, &diagnostic);
+        check_equal(status, expected);
+        if (scenario == 0u && status == DATA_BIND_OK) {
+          check_equal(object.a, "one");
+          check_equal(object.b, "two");
+          check_equal(probe.delivered, 6u);
+        } else if (scenario != 0u) {
+          check_null(object.a);
+          check_null(object.b);
+          check(probe.delivered >= 5u);
+        }
+        check_equal(object.presence, 0u);
+        check_equal(object.nulls, 0u);
+        status = mode == 0u
+            ? data_bind_native_clear(&options, &graph.data, &object,
+                                     sizeof(object), &diagnostic)
+            : data_bind_native_plan_clear(plan, &options, &object,
+                                          sizeof(object), &diagnostic);
+        check_equal(status, DATA_BIND_OK);
+        if (status != DATA_BIND_OK) break;
+      }
+    }
+    options.workspace = workspace.bytes;
+    options.workspace_bytes = sizeof(workspace.bytes);
+    data_bind_native_plan_free(plan);
+  }
+
   it("retains both live owners on a lifecycle budget failure and permits retry") {
     OwnerGraph graph;
     AdjacentOwners object;

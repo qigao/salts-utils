@@ -6,7 +6,7 @@ DataBind 使用纯 C schema parser、动态值树和 canonical CMeta/native bind
 ## 版本边界
 
 - library version: `3.0.0`
-- C ABI: `10`
+- C ABI: `15` (D1d.2: status-returning reads, explicit scalar formatting)
 - schema codec provider ABI: `tbe_schema_codec_v1_t`
 - public datetime/query diagnostic types are DataBind-owned and do not expose SaltsUtils parser/query headers
 - concrete parser/query implementations remain private implementation dependencies of the SaltsUtils DataBind component
@@ -16,7 +16,7 @@ DataBind 使用纯 C schema parser、动态值树和 canonical CMeta/native bind
   canonical CMeta descriptor，不再从动态值标签推导原生类型
 - BinaryLayoutPlan 只接受 ABI `2` 与完整的当前记录，旧 provider 必须重新生成
 - opaque codec/object 持有解析后 schema fingerprint。对象序列化拒绝不同 schema，
-  `DataBindRecord` 文本构造器拒绝非 object 根
+  `DATA_BIND_OBJECT_REQUIRE_RECORD` 拒绝非 object 根
 
 调用方必须在加载动态库后检查 `data_bind_abi_version()`。ABI 不等于
 `DATA_BIND_ABI_VERSION` 时应立即拒绝使用，不能继续解析或释放跨 ABI 对象。
@@ -24,11 +24,17 @@ DataBind 使用纯 C schema parser、动态值树和 canonical CMeta/native bind
 ## 对象与所有权
 
 - `DataBind` 持有解析后的 schema AST；`data_bind_free()` 释放它。
-- `DataBindValue`、`DataBindObject` 和 `DataBindRecord` 是拥有型结果，不借用
-  schema AST；按各自的 `*_free()` API 释放。
+- `DataBindValue` 与 `DataBindObject` 是拥有型结果，不借用 schema AST。
+  `data_bind_object_from()` 统一构造并显式选择格式；可选 `DataBindObjectOptions`
+  控制 record-root、JSON 精确 token/未知字段及 CSV 行号。普通与严格 JSON 均发布 canonical
+  dynamic CMeta identity graph。typed getter 与借用 view 不变。统一调用 object release、
+  type name 和 serializer。旧构造、Record alias 及重复导出删除；调用方直接迁移并重新编译。
+  不改变数据格式或对象生命周期。
 - `DataBindFieldView` 等 view 只借用所属 record；record 释放后 view 立即失效。
-- 文本和二进制序列化结果必须使用 DataBind 对应的释放函数，不跨 CRT 直接
-  `free()`。
+- 文本统一使用 `data_bind_object_serialize_text()` 或 `data_bind_object_write_text()`，显式选择 JSON/YAML/XML/CSV。二进制 owned/bounded 输出契约暂不变。
+  文本和二进制序列化结果必须使用 DataBind 对应的释放函数，不跨 CRT 直接 `free()`。
+
+- 值读取只使用 `data_bind_value_get_*` 状态返回接口；旧 `as_*` 兼容转换删除。标量格式化独立使用 `data_bind_value_format_*`，时间戳转换复用 temporal adapter。
 
 ## 两条强类型路线
 

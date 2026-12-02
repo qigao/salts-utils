@@ -3438,14 +3438,10 @@ static DataBindValue *bind_json_typed_value(Node *schema_root, const char *type_
 
 
 #define DATA_BIND_JSON_MAX_DEPTH 64u
-#define DATA_BIND_JSON_KNOWN_FLAGS \
-  (DATA_BIND_JSON_BIND_EXACT_SCALAR_TOKENS | DATA_BIND_JSON_BIND_REJECT_UNKNOWN_FIELDS)
-
-static int db_json_options_valid(const DataBindJsonOptions *options) {
-  return options == NULL ||
-         (options->size >= sizeof(*options) &&
-          (options->flags & ~DATA_BIND_JSON_KNOWN_FLAGS) == 0u);
-}
+#define DATA_BIND_OBJECT_JSON_FLAGS \
+  (DATA_BIND_OBJECT_JSON_EXACT_SCALAR_TOKENS | DATA_BIND_OBJECT_JSON_REJECT_UNKNOWN_FIELDS)
+#define DATA_BIND_OBJECT_KNOWN_FLAGS \
+  (DATA_BIND_OBJECT_REQUIRE_RECORD | DATA_BIND_OBJECT_JSON_FLAGS)
 
 static int db_json_preflight_typed(Node *schema_root, const char *type_name,
                                    const json_value_t *value, uint32_t flags,
@@ -3494,7 +3490,7 @@ static int db_json_exact_scalar_token(Node *schema_root, const char *type_name,
         json_type(amount) != JSON_STRING ||
         json_type(currency) != JSON_STRING)
       return 0;
-    if ((flags & DATA_BIND_JSON_BIND_REJECT_UNKNOWN_FIELDS) != 0u &&
+    if ((flags & DATA_BIND_OBJECT_JSON_REJECT_UNKNOWN_FIELDS) != 0u &&
         json_object_size(value) != 2u)
       return 0;
     return 1;
@@ -3585,7 +3581,7 @@ static int db_json_preflight_record(Node *schema_root, Node *record,
   fields = fields_node_for_record(record);
   if (fields == NULL) return 0;
 
-  if ((flags & DATA_BIND_JSON_BIND_REJECT_UNKNOWN_FIELDS) != 0u) {
+  if ((flags & DATA_BIND_OBJECT_JSON_REJECT_UNKNOWN_FIELDS) != 0u) {
     for (i = 0; i < json_object_size(object); ++i) {
       const char *key = json_object_key(object, i);
       if (key == NULL || db_json_record_field_for_key(record, key) == NULL)
@@ -3642,7 +3638,7 @@ static int db_json_preflight_typed(Node *schema_root, const char *type_name,
   if (union_node != NULL)
     return db_json_preflight_union(schema_root, union_node, value, flags, depth);
   kind = bind_type_kind(schema_root, type_name);
-  if ((flags & DATA_BIND_JSON_BIND_EXACT_SCALAR_TOKENS) == 0u)
+  if ((flags & DATA_BIND_OBJECT_JSON_EXACT_SCALAR_TOKENS) == 0u)
     return kind != DB_TEXT_UNSUPPORTED;
   return db_json_exact_scalar_token(schema_root, type_name, kind, value, flags,
                                     depth);
@@ -7865,152 +7861,6 @@ static DataBindStatus data_bind_stream_bind_xml_path_all(DataBind *codec, const 
                                                  out_value, error);
 }
 
-data_bind_stream_t *data_bind_stream_json_create(DataBind *codec, const char *type_name,
-                                                 DataBindValue **out_value, DataBindError *error) {
-  return data_bind_stream_create_common(codec, type_name, NULL, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
-                                        data_bind_stream_bind_json, 0, 0,
-                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_json_all_create(DataBind *codec, const char *type_name,
-                                                     DataBindValue **out_value,
-                                                     DataBindError *error) {
-  return data_bind_stream_create_common(codec, type_name, NULL, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
-                                        data_bind_stream_bind_json_all, 0, 1,
-                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_json_path_create(DataBind *codec, const char *type_name,
-                                                      const char *json_path,
-                                                      DataBindValue **out_value,
-                                                      DataBindError *error) {
-  if (json_path == NULL || json_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_json_path_create", -1, -1,
-                 "JSONPath is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(codec, type_name, json_path, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
-                                        data_bind_stream_bind_json_path, 0, 0,
-                                        DATA_BIND_JSON_PATH_STREAM_FIRST, 0);
-}
-
-data_bind_stream_t *data_bind_stream_json_path_all_create(DataBind *codec, const char *type_name,
-                                                          const char *json_path,
-                                                          DataBindValue **out_value,
-                                                          DataBindError *error) {
-  if (json_path == NULL || json_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_json_path_all_create", -1, -1,
-                 "JSONPath is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(codec, type_name, json_path, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
-                                        data_bind_stream_bind_json_path_all, 0,
-                                        strcmp(json_path, "$[*]") == 0 ? 1 : 0,
-                                        strcmp(json_path, "$[*]") == 0
-                                            ? DATA_BIND_JSON_PATH_STREAM_NONE
-                                            : (data_bind_stream_json_path_is_bounded(json_path)
-                                                   ? DATA_BIND_JSON_PATH_STREAM_ALL
-                                                   : DATA_BIND_JSON_PATH_STREAM_NONE),
-                                        0);
-}
-
-data_bind_stream_t *data_bind_stream_yaml_create(DataBind *codec, const char *type_name,
-                                                 DataBindValue **out_value, DataBindError *error) {
-  return data_bind_stream_create_common(
-      codec, type_name, NULL, out_value, error, data_bind_stream_text_feed,
-      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml, 0, 0,
-      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_yaml_all_create(DataBind *codec, const char *type_name,
-                                                     DataBindValue **out_value,
-                                                     DataBindError *error) {
-  return data_bind_stream_create_common(
-      codec, type_name, NULL, out_value, error, data_bind_stream_text_feed,
-      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_all, 0, 0,
-      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_yaml_path_create(DataBind *codec, const char *type_name,
-                                                      const char *yaml_path,
-                                                      DataBindValue **out_value,
-                                                      DataBindError *error) {
-  if (yaml_path == NULL || yaml_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_yaml_path_create", -1, -1,
-                 "YPATH is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(
-      codec, type_name, yaml_path, out_value, error, data_bind_stream_text_feed,
-      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_path, 0, 0,
-      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_yaml_path_all_create(DataBind *codec, const char *type_name,
-                                                          const char *yaml_path,
-                                                          DataBindValue **out_value,
-                                                          DataBindError *error) {
-  if (yaml_path == NULL || yaml_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_yaml_path_all_create", -1, -1,
-                 "YPATH is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(
-      codec, type_name, yaml_path, out_value, error, data_bind_stream_text_feed,
-      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_path_all, 0, 0,
-      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_csv_all_create(DataBind *codec, const char *type_name,
-                                                    DataBindValue **out_value,
-                                                    DataBindError *error) {
-  return data_bind_stream_create_common(codec, type_name, NULL, out_value, error,
-                                        data_bind_stream_csv_feed, data_bind_stream_csv_finish,
-                                        NULL, 1, 0, DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_csv_path_create(DataBind *codec, const char *type_name,
-                                                     const char *csv_path,
-                                                     DataBindValue **out_value,
-                                                     DataBindError *error) {
-  if (csv_path == NULL || csv_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_csv_path_create", -1, -1,
-                 "CSVPath is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(codec, type_name, csv_path, out_value, error,
-                                        data_bind_stream_csv_feed, data_bind_stream_csv_finish,
-                                        NULL, 1, 0, DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_xml_create(DataBind *codec, const char *type_name,
-                                                DataBindValue **out_value, DataBindError *error) {
-  return data_bind_stream_create_common(codec, type_name, NULL, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_xml_finish,
-                                        data_bind_stream_bind_xml, 0, 0,
-                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
-}
-
-data_bind_stream_t *data_bind_stream_xml_path_all_create(DataBind *codec, const char *type_name,
-                                                         const char *xml_path,
-                                                         DataBindValue **out_value,
-                                                         DataBindError *error) {
-  if (xml_path == NULL || xml_path[0] == '\0') {
-    db_error_set(error, DATA_BIND_ERR_INVALID_ARG, "data_bind_stream_xml_path_all_create", -1, -1,
-                 "XMLPath is required");
-    return NULL;
-  }
-  return data_bind_stream_create_common(codec, type_name, xml_path, out_value, error,
-                                        data_bind_stream_text_feed, data_bind_stream_xml_finish,
-                                        data_bind_stream_bind_xml_path_all, 0, 0,
-                                        DATA_BIND_JSON_PATH_STREAM_NONE,
-                                        data_bind_stream_xml_can_bind_incrementally(xml_path));
-}
-
 static int data_bind_stream_supports(DataBindFormat format, DataBindStreamSelection selection) {
   switch (format) {
   case DATA_BIND_FORMAT_JSON:
@@ -8086,18 +7936,34 @@ DataBindStatus data_bind_stream_create(DataBind *codec, const DataBindStreamConf
   case DATA_BIND_FORMAT_JSON:
     switch (config->selection) {
     case DATA_BIND_STREAM_SELECT_ROOT:
-      stream = data_bind_stream_json_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, NULL, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
+                                        data_bind_stream_bind_json, 0, 0,
+                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_ALL:
-      stream = data_bind_stream_json_all_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, NULL, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
+                                        data_bind_stream_bind_json_all, 0, 1,
+                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_PATH_FIRST:
-      stream = data_bind_stream_json_path_create(codec, config->type_name, config->path, output,
-                                                 &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, config->path, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
+                                        data_bind_stream_bind_json_path, 0, 0,
+                                        DATA_BIND_JSON_PATH_STREAM_FIRST, 0);
       break;
     case DATA_BIND_STREAM_SELECT_PATH_ALL:
-      stream = data_bind_stream_json_path_all_create(codec, config->type_name, config->path, output,
-                                                     &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, config->path, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_json_finish,
+                                        data_bind_stream_bind_json_path_all, 0,
+                                        strcmp(config->path, "$[*]") == 0 ? 1 : 0,
+                                        strcmp(config->path, "$[*]") == 0
+                                            ? DATA_BIND_JSON_PATH_STREAM_NONE
+                                            : (data_bind_stream_json_path_is_bounded(config->path)
+                                                   ? DATA_BIND_JSON_PATH_STREAM_ALL
+                                                   : DATA_BIND_JSON_PATH_STREAM_NONE),
+                                        0);
       break;
     default: break;
     }
@@ -8105,35 +7971,54 @@ DataBindStatus data_bind_stream_create(DataBind *codec, const DataBindStreamConf
   case DATA_BIND_FORMAT_YAML:
     switch (config->selection) {
     case DATA_BIND_STREAM_SELECT_ROOT:
-      stream = data_bind_stream_yaml_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(
+      codec, config->type_name, NULL, output, &create_error, data_bind_stream_text_feed,
+      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml, 0, 0,
+      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_ALL:
-      stream = data_bind_stream_yaml_all_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(
+      codec, config->type_name, NULL, output, &create_error, data_bind_stream_text_feed,
+      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_all, 0, 0,
+      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_PATH_FIRST:
-      stream = data_bind_stream_yaml_path_create(codec, config->type_name, config->path, output,
-                                                 &create_error);
+      stream = data_bind_stream_create_common(
+      codec, config->type_name, config->path, output, &create_error, data_bind_stream_text_feed,
+      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_path, 0, 0,
+      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     case DATA_BIND_STREAM_SELECT_PATH_ALL:
-      stream = data_bind_stream_yaml_path_all_create(codec, config->type_name, config->path, output,
-                                                     &create_error);
+      stream = data_bind_stream_create_common(
+      codec, config->type_name, config->path, output, &create_error, data_bind_stream_text_feed,
+      data_bind_stream_buffered_finish, data_bind_stream_bind_yaml_path_all, 0, 0,
+      DATA_BIND_JSON_PATH_STREAM_NONE, 0);
       break;
     default: break;
     }
     break;
   case DATA_BIND_FORMAT_CSV:
     if (config->selection == DATA_BIND_STREAM_SELECT_ALL)
-      stream = data_bind_stream_csv_all_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, NULL, output, &create_error,
+                                        data_bind_stream_csv_feed, data_bind_stream_csv_finish,
+                                        NULL, 1, 0, DATA_BIND_JSON_PATH_STREAM_NONE, 0);
     else if (config->selection == DATA_BIND_STREAM_SELECT_PATH_ALL)
-      stream = data_bind_stream_csv_path_create(codec, config->type_name, config->path, output,
-                                                &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, config->path, output, &create_error,
+                                        data_bind_stream_csv_feed, data_bind_stream_csv_finish,
+                                        NULL, 1, 0, DATA_BIND_JSON_PATH_STREAM_NONE, 0);
     break;
   case DATA_BIND_FORMAT_XML:
     if (config->selection == DATA_BIND_STREAM_SELECT_ROOT)
-      stream = data_bind_stream_xml_create(codec, config->type_name, output, &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, NULL, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_xml_finish,
+                                        data_bind_stream_bind_xml, 0, 0,
+                                        DATA_BIND_JSON_PATH_STREAM_NONE, 0);
     else if (config->selection == DATA_BIND_STREAM_SELECT_PATH_ALL)
-      stream = data_bind_stream_xml_path_all_create(codec, config->type_name, config->path, output,
-                                                    &create_error);
+      stream = data_bind_stream_create_common(codec, config->type_name, config->path, output, &create_error,
+                                        data_bind_stream_text_feed, data_bind_stream_xml_finish,
+                                        data_bind_stream_bind_xml_path_all, 0, 0,
+                                        DATA_BIND_JSON_PATH_STREAM_NONE,
+                                        data_bind_stream_xml_can_bind_incrementally(config->path));
     break;
   case DATA_BIND_FORMAT_BINARY:
   default:
@@ -8711,7 +8596,7 @@ static DataBindStatus data_bind_json_root_to_value(DataBind *codec, const char *
 }
 
 static DataBindStatus data_bind_parse_json_without_dynamic_identity(DataBind *codec, const char *type_name, const char *json,
-                                    size_t len, DataBindValue **out_value, DataBindError *error) {
+                                    size_t len, uint32_t flags, DataBindValue **out_value, DataBindError *error) {
   json_value_t *root = NULL;
   DataBindStatus status;
   char error_path[128];
@@ -8728,15 +8613,23 @@ static DataBindStatus data_bind_parse_json_without_dynamic_identity(DataBind *co
     db_error_format_path(error_path, sizeof(error_path), "json", NULL);
     return db_error_set(error, DATA_BIND_ERR_PARSE, error_path, -1, -1, "JSON parse failed");
   }
+  if ((flags & DATA_BIND_OBJECT_JSON_FLAGS) != 0u &&
+      !db_json_preflight_typed(codec->schema_root, type_name, root, flags, 0u)) {
+    json_free(root);
+    db_error_format_path(error_path, sizeof(error_path), "json", "$");
+    return db_error_set(error, DATA_BIND_ERR_TYPE_MISMATCH, error_path, -1, -1,
+                        "JSON failed exact binding preflight for type: %s", type_name);
+  }
   status = data_bind_json_root_to_value(codec, type_name, root, out_value, error);
-  (json_free(root), root = NULL);
+  json_free(root);
   return status;
 }
 
-DataBindStatus data_bind_parse_json(DataBind *codec, const char *type_name, const char *json,
-                                    size_t len, DataBindValue **out_value, DataBindError *error) {
+static DataBindStatus data_bind_parse_json_policy(
+    DataBind *codec, const char *type_name, const char *json, size_t len,
+    uint32_t flags, DataBindValue **out_value, DataBindError *error) {
   DataBindStatus status = data_bind_parse_json_without_dynamic_identity(
-      codec, type_name, json, len, out_value, error);
+      codec, type_name, json, len, flags, out_value, error);
   if (status != DATA_BIND_OK || out_value == NULL || *out_value == NULL) return status;
   {
     DataBindValue *value = *out_value;
@@ -8746,6 +8639,10 @@ DataBindStatus data_bind_parse_json(DataBind *codec, const char *type_name, cons
   }
 }
 
+DataBindStatus data_bind_parse_json(DataBind *codec, const char *type_name, const char *json,
+                                    size_t len, DataBindValue **out_value, DataBindError *error) {
+  return data_bind_parse_json_policy(codec, type_name, json, len, 0u, out_value, error);
+}
 
 DataBindStatus data_bind_parse_json_all(DataBind *codec, const char *type_name, const char *json,
                                         size_t len, DataBindValue **out_value,
@@ -9697,66 +9594,6 @@ static DataBindStatus data_bind_object_take(
                       "Out of memory creating DataBind object");
 }
 
-DataBindStatus data_bind_record_from_json_ex(
-    DataBind *codec, const char *type_name, const char *json, size_t len,
-    const DataBindJsonOptions *options, DataBindRecord **out_record,
-    DataBindError *error) {
-  json_value_t *root = NULL;
-  DataBindValue *value = NULL;
-  uint32_t flags = options != NULL ? options->flags : 0u;
-  DataBindStatus status;
-  char error_path[128];
-
-  if (out_record != NULL) *out_record = NULL;
-  if (codec == NULL || codec->schema_root == NULL || type_name == NULL ||
-      json == NULL || out_record == NULL || !db_json_options_valid(options))
-    return db_codec_error(codec, error, DATA_BIND_ERR_INVALID_ARG,
-                          "Invalid exact JSON record bind arguments");
-  if (!bind_type_supported(codec->schema_root, type_name)) {
-    db_error_format_path(error_path, sizeof(error_path), "json", NULL);
-    return db_error_set(error, DATA_BIND_ERR_TYPE_NOT_FOUND, error_path, -1, -1,
-                        "Type not found: %s", type_name);
-  }
-  root = json_parse(json, len);
-  if (root == NULL) {
-    db_error_format_path(error_path, sizeof(error_path), "json", NULL);
-    return db_error_set(error, DATA_BIND_ERR_PARSE, error_path, -1, -1,
-                        "JSON parse failed");
-  }
-  if (flags != 0u &&
-      !db_json_preflight_typed(codec->schema_root, type_name, root, flags, 0u)) {
-    json_free(root);
-    db_error_format_path(error_path, sizeof(error_path), "json", "$");
-    return db_error_set(error, DATA_BIND_ERR_TYPE_MISMATCH, error_path, -1, -1,
-                        "JSON record failed exact binding preflight for type: %s",
-                        type_name);
-  }
-  status = data_bind_json_root_to_value(codec, type_name, root, &value, error);
-  json_free(root);
-  if (status != DATA_BIND_OK) return status;
-  if (value == NULL || data_bind_value_kind(value) != DATA_BIND_VALUE_OBJECT) {
-    data_bind_value_free(value);
-    return db_error_set(error, DATA_BIND_ERR_TYPE_MISMATCH, type_name, -1, -1,
-                        "Record root must be an object value");
-  }
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value,
-                               (DataBindObject **)out_record, error);
-}
-
-DataBindStatus data_bind_object_from_json(DataBind *codec, const char *type_name, const char *json,
-                                          size_t len, DataBindObject **out_object,
-                                          DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
-    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse_json(codec, type_name, json, len, &value, error);
-  if (status != DATA_BIND_OK) return status;
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
 DataBindStatus data_bind_object_from_json_value(DataBind *codec, const char *type_name,
                                                 json_value_t *json,
                                                 DataBindObject **out_object,
@@ -9779,78 +9616,55 @@ DataBindStatus data_bind_object_from_json_value(DataBind *codec, const char *typ
   return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
 }
 
-DataBindStatus data_bind_object_from_bin(DataBind *codec, const char *type_name,
-                                         const uint8_t *data, size_t len,
-                                         DataBindObject **out_object, DataBindError *error) {
+DataBindStatus data_bind_object_from(
+    DataBind *codec, const char *type_name, DataBindFormat format,
+    const void *data, size_t len, const DataBindObjectOptions *options,
+    DataBindObject **out_object, DataBindError *error) {
   DataBindValue *value = NULL;
   DataBindStatus status;
+  uint32_t flags = 0u;
+  size_t row = 0u;
   if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
+  if (out_object == NULL || (options != NULL && options->size < sizeof(*options)))
     return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse(codec, type_name, data, len, &value, error);
-  if (status != DATA_BIND_OK) return status;
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
-DataBindStatus data_bind_record_from_bin(DataBind *codec, const char *type_name,
-                                         const uint8_t *data, size_t len,
-                                         DataBindRecord **out_object, DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
+                        "Invalid DataBind object decode arguments");
+  if (options != NULL) {
+    flags = options->flags;
+    row = options->csv_row;
+  }
+  if ((flags & ~DATA_BIND_OBJECT_KNOWN_FLAGS) != 0u ||
+      (format != DATA_BIND_FORMAT_JSON && (flags & DATA_BIND_OBJECT_JSON_FLAGS) != 0u) ||
+      (format != DATA_BIND_FORMAT_CSV && row != 0u))
     return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind Record output");
-  status = data_bind_parse(codec, type_name, data, len, &value, error);
+                        "Invalid DataBind object format/options");
+  switch (format) {
+  case DATA_BIND_FORMAT_BINARY:
+    status = data_bind_parse(codec, type_name, (const uint8_t *)data, len, &value, error);
+    break;
+  case DATA_BIND_FORMAT_JSON:
+    status = data_bind_parse_json_policy(codec, type_name, (const char *)data, len,
+                                        flags, &value, error);
+    break;
+  case DATA_BIND_FORMAT_YAML:
+    status = data_bind_parse_yaml(codec, type_name, (const char *)data, len, &value, error);
+    break;
+  case DATA_BIND_FORMAT_XML:
+    status = data_bind_parse_xml(codec, type_name, (const char *)data, len, &value, error);
+    break;
+  case DATA_BIND_FORMAT_CSV:
+    status = data_bind_parse_csv(codec, type_name, (const char *)data, len, row, &value, error);
+    break;
+  default:
+    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
+                        "Invalid DataBind object format");
+  }
   if (status != DATA_BIND_OK) return status;
-  if (value == NULL || value->kind != DATA_BIND_VALUE_OBJECT) {
+  if ((flags & DATA_BIND_OBJECT_REQUIRE_RECORD) != 0u &&
+      data_bind_value_kind(value) != DATA_BIND_VALUE_OBJECT) {
     data_bind_value_free(value);
     return db_error_set(error, DATA_BIND_ERR_TYPE_MISMATCH, type_name, -1, -1,
                         "Record root must be an object value");
   }
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
-DataBindStatus data_bind_object_from_yaml(DataBind *codec, const char *type_name, const char *yaml,
-                                          size_t len, DataBindObject **out_object,
-                                          DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
-    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse_yaml(codec, type_name, yaml, len, &value, error);
-  if (status != DATA_BIND_OK) return status;
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
-DataBindStatus data_bind_object_from_xml(DataBind *codec, const char *type_name, const char *xml,
-                                         size_t len, DataBindObject **out_object,
-                                         DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
-    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse_xml(codec, type_name, xml, len, &value, error);
-  if (status != DATA_BIND_OK) return status;
-  return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
-}
-
-DataBindStatus data_bind_object_from_csv(DataBind *codec, const char *type_name, const char *csv,
-                                         size_t len, size_t row, DataBindObject **out_object,
-                                         DataBindError *error) {
-  DataBindValue *value = NULL;
-  DataBindStatus status;
-  if (out_object != NULL) *out_object = NULL;
-  if (out_object == NULL)
-    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid DataBind object output");
-  status = data_bind_parse_csv(codec, type_name, csv, len, row, &value, error);
-  if (status != DATA_BIND_OK) return status;
   return data_bind_object_take(codec->schema_fingerprint, type_name, value, out_object, error);
 }
 
@@ -10862,63 +10676,49 @@ static DataBindStatus data_bind_object_serialize_csv_canonical(
 typedef DataBindStatus (*data_bind_mapped_serialize_fn)(const DataBindObject *, char **, size_t *,
                                                         DataBindError *);
 
-static DataBindStatus data_bind_object_serialize_with_schema_names(
-    DataBind *codec, const DataBindObject *object, char **out, size_t *out_len,
-    DataBindError *error, data_bind_mapped_serialize_fn serialize) {
+DataBindStatus data_bind_object_serialize_text(
+    DataBind *codec, const DataBindObject *object, DataBindFormat format,
+    char **out_text, size_t *out_len, DataBindError *error) {
   DataBindObject mapped = {0};
   DataBindStatus status;
-  if (out != NULL) *out = NULL;
+  data_bind_mapped_serialize_fn serialize;
+  if (out_text != NULL) *out_text = NULL;
   if (out_len != NULL) *out_len = 0;
-  if (serialize == NULL)
+  if (out_text == NULL)
     return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
-                        "Invalid schema-aware serializer");
+                        "Invalid text serialization output");
+  switch (format) {
+  case DATA_BIND_FORMAT_JSON:
+    serialize = data_bind_object_serialize_json_canonical;
+    break;
+  case DATA_BIND_FORMAT_YAML:
+    serialize = data_bind_object_serialize_yaml_canonical;
+    break;
+  case DATA_BIND_FORMAT_XML:
+    serialize = data_bind_object_serialize_xml_canonical;
+    break;
+  case DATA_BIND_FORMAT_CSV:
+    serialize = data_bind_object_serialize_csv_canonical;
+    break;
+  default:
+    return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1,
+                        "Invalid text serialization format");
+  }
   status = create_mapped_object(codec, object, &mapped, error);
-  if (status == DATA_BIND_OK) status = serialize(&mapped, out, out_len, error);
+  if (status == DATA_BIND_OK) status = serialize(&mapped, out_text, out_len, error);
   data_bind_value_free(mapped.value);
   return status;
 }
 
-DataBindStatus data_bind_object_serialize_json(DataBind *codec, const DataBindObject *object,
-                                               char **out_json, size_t *out_len,
-                                               DataBindError *error) {
-  return data_bind_object_serialize_with_schema_names(
-      codec, object, out_json, out_len, error, data_bind_object_serialize_json_canonical);
-}
-
-DataBindStatus data_bind_object_serialize_yaml(DataBind *codec, const DataBindObject *object,
-                                               char **out_yaml, size_t *out_len,
-                                               DataBindError *error) {
-  return data_bind_object_serialize_with_schema_names(
-      codec, object, out_yaml, out_len, error, data_bind_object_serialize_yaml_canonical);
-}
-
-DataBindStatus data_bind_object_serialize_xml(DataBind *codec, const DataBindObject *object,
-                                              char **out_xml, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_with_schema_names(
-      codec, object, out_xml, out_len, error, data_bind_object_serialize_xml_canonical);
-}
-
-DataBindStatus data_bind_object_serialize_csv(DataBind *codec, const DataBindObject *object,
-                                              char **out_csv, size_t *out_len,
-                                              DataBindError *error) {
-  return data_bind_object_serialize_with_schema_names(
-      codec, object, out_csv, out_len, error, data_bind_object_serialize_csv_canonical);
-}
-
-typedef DataBindStatus (*data_bind_object_serialize_fn)(DataBind *, const DataBindObject *, char **,
-                                                        size_t *, DataBindError *);
-
-static DataBindStatus data_bind_object_write(DataBind *codec, const DataBindObject *object,
-                                             DataBindWriteFn write, void *user,
-                                             DataBindError *error,
-                                             data_bind_object_serialize_fn serialize) {
+DataBindStatus data_bind_object_write_text(
+    DataBind *codec, const DataBindObject *object, DataBindFormat format,
+    DataBindWriteFn write, void *user, DataBindError *error) {
   char *text = NULL;
   size_t len = 0;
   DataBindStatus status;
   if (!write)
     return db_error_set(error, DATA_BIND_ERR_INVALID_ARG, NULL, -1, -1, "Invalid serialize writer");
-  status = serialize(codec, object, &text, &len, error);
+  status = data_bind_object_serialize_text(codec, object, format, &text, &len, error);
   if (status != DATA_BIND_OK) return status;
   if (write(text, len, user) != 0) {
     data_bind_serialized_free(text);
@@ -10927,34 +10727,6 @@ static DataBindStatus data_bind_object_write(DataBind *codec, const DataBindObje
   data_bind_serialized_free(text);
   db_error_clear(error);
   return DATA_BIND_OK;
-}
-
-DataBindStatus data_bind_object_write_json(DataBind *codec, const DataBindObject *object,
-                                           DataBindWriteFn write, void *user,
-                                           DataBindError *error) {
-  return data_bind_object_write(codec, object, write, user, error,
-                                data_bind_object_serialize_json);
-}
-
-DataBindStatus data_bind_object_write_yaml(DataBind *codec, const DataBindObject *object,
-                                           DataBindWriteFn write, void *user,
-                                           DataBindError *error) {
-  return data_bind_object_write(codec, object, write, user, error,
-                                data_bind_object_serialize_yaml);
-}
-
-DataBindStatus data_bind_object_write_xml(DataBind *codec, const DataBindObject *object,
-                                          DataBindWriteFn write, void *user,
-                                          DataBindError *error) {
-  return data_bind_object_write(codec, object, write, user, error,
-                                data_bind_object_serialize_xml);
-}
-
-DataBindStatus data_bind_object_write_csv(DataBind *codec, const DataBindObject *object,
-                                          DataBindWriteFn write, void *user,
-                                          DataBindError *error) {
-  return data_bind_object_write(codec, object, write, user, error,
-                                data_bind_object_serialize_csv);
 }
 
 void data_bind_serialized_free(char *data) { json_serialize_free(data); }
@@ -11058,105 +10830,14 @@ DataBindMapEntry data_bind_value_map_entry_at(const DataBindValue *value, size_t
   return entry;
 }
 
-int32_t data_bind_value_as_int(const DataBindValue *value) {
-  if (value == NULL) return 0;
-  if (value->kind == DATA_BIND_VALUE_INT) return value->data.int_val;
-  if (value->kind == DATA_BIND_VALUE_INT64 && value->data.int64_val >= INT32_MIN &&
-      value->data.int64_val <= INT32_MAX)
-    return (int32_t)value->data.int64_val;
-  if (value->kind == DATA_BIND_VALUE_UINT64 && value->data.uint64_val <= INT32_MAX)
-    return (int32_t)value->data.uint64_val;
-  if (value->kind == DATA_BIND_VALUE_DOUBLE && isfinite(value->data.double_val) &&
-      value->data.double_val >= (double)INT32_MIN && value->data.double_val <= (double)INT32_MAX)
-    return (int32_t)value->data.double_val;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val ? 1 : 0;
-  return 0;
-}
-
-int64_t data_bind_value_as_int64(const DataBindValue *value) {
-  if (value == NULL) return 0;
-  if (value->kind == DATA_BIND_VALUE_INT64) return value->data.int64_val;
-  if (value->kind == DATA_BIND_VALUE_INT) return value->data.int_val;
-  if (value->kind == DATA_BIND_VALUE_UINT64 && value->data.uint64_val <= INT64_MAX)
-    return (int64_t)value->data.uint64_val;
-  if (value->kind == DATA_BIND_VALUE_DOUBLE && isfinite(value->data.double_val) &&
-      value->data.double_val >= (double)INT64_MIN && value->data.double_val < 0x1p63)
-    return (int64_t)value->data.double_val;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val ? 1 : 0;
-  return 0;
-}
-
-uint64_t data_bind_value_as_uint64(const DataBindValue *value) {
-  if (value == NULL) return 0;
-  if (value->kind == DATA_BIND_VALUE_UINT64) return value->data.uint64_val;
-  if (value->kind == DATA_BIND_VALUE_INT64 && value->data.int64_val >= 0)
-    return (uint64_t)value->data.int64_val;
-  if (value->kind == DATA_BIND_VALUE_INT && value->data.int_val >= 0)
-    return (uint64_t)value->data.int_val;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val ? 1u : 0u;
-  return 0;
-}
-
-double data_bind_value_as_double(const DataBindValue *value) {
-  if (value == NULL) return 0.0;
-  if (value->kind == DATA_BIND_VALUE_DOUBLE) return value->data.double_val;
-  if (value->kind == DATA_BIND_VALUE_INT64) return (double)value->data.int64_val;
-  if (value->kind == DATA_BIND_VALUE_UINT64) return (double)value->data.uint64_val;
-  if (value->kind == DATA_BIND_VALUE_INT) return (double)value->data.int_val;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val ? 1.0 : 0.0;
-  return 0.0;
-}
-
-int data_bind_value_as_bool(const DataBindValue *value) {
-  if (value == NULL) return 0;
-  if (value->kind == DATA_BIND_VALUE_BOOL) return value->data.bool_val != 0;
-  if (value->kind == DATA_BIND_VALUE_INT) return value->data.int_val != 0;
-  if (value->kind == DATA_BIND_VALUE_INT64) return value->data.int64_val != 0;
-  if (value->kind == DATA_BIND_VALUE_UINT64) return value->data.uint64_val != 0;
-  if (value->kind == DATA_BIND_VALUE_DOUBLE) return value->data.double_val != 0.0;
-  return 0;
-}
-
-const char *data_bind_value_as_string(const DataBindValue *value) {
-  return value != NULL && value->kind == DATA_BIND_VALUE_STRING ? value->data.string_val.ptr : NULL;
-}
-
-const uint8_t *data_bind_value_as_bytes(const DataBindValue *value, size_t *len) {
-  if (len != NULL) *len = 0;
-  if (value == NULL || value->kind != DATA_BIND_VALUE_BYTES) return NULL;
-  if (len != NULL) *len = value->data.bytes_val.len;
-  return value->data.bytes_val.ptr;
-}
-
-int data_bind_value_as_uuid(const DataBindValue *value, uint8_t out[DATA_BIND_UUID_SIZE]) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_UUID || out == NULL) return 0;
-  memcpy(out, value->data.uuid_val, DATA_BIND_UUID_SIZE);
-  return 1;
-}
-
-const char *data_bind_value_as_uuid_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_uuid(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_UUID || out == NULL ||
       len < SALTS_UUID_STRING_SIZE)
     return NULL;
   return uuid_format(value->data.uuid_val, out, len) == SALTS_OK ? out : NULL;
 }
 
-int data_bind_value_as_datetime(const DataBindValue *value, DataBindDateTime *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_DATETIME || out == NULL) return 0;
-  *out = value->data.datetime_val;
-  return 1;
-}
-
-double data_bind_value_as_datetime_timestamp(const DataBindValue *value) {
-  int64_t seconds;
-  if (value == NULL || value->kind != DATA_BIND_VALUE_DATETIME) return -1.0;
-  if (data_bind_temporal_to_unix_seconds(
-          &value->data.datetime_val, &seconds) != DATA_BIND_OK)
-    return -1.0;
-  return (double)seconds;
-}
-
-const char *data_bind_value_as_datetime_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_datetime(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_DATETIME || out == NULL || len < 32)
     return NULL;
   return data_bind_temporal_format_rfc822(
@@ -11165,59 +10846,27 @@ const char *data_bind_value_as_datetime_string(const DataBindValue *value, char 
              : NULL;
 }
 
-int data_bind_value_as_date(const DataBindValue *value, DataBindDate *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_DATE || out == NULL) return 0;
-  *out = value->data.date_val;
-  return 1;
-}
-
-const char *data_bind_value_as_date_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_date(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_DATE) return NULL;
   return db_date_to_text(value->data.date_val, out, len) ? out : NULL;
 }
 
-int data_bind_value_as_time(const DataBindValue *value, DataBindTime *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_TIME || out == NULL) return 0;
-  *out = value->data.time_val;
-  return 1;
-}
-
-const char *data_bind_value_as_time_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_time(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_TIME) return NULL;
   return db_time_to_text(value->data.time_val, out, len) ? out : NULL;
 }
 
-int64_t data_bind_value_as_duration_milliseconds(const DataBindValue *value) {
-  return value != NULL && value->kind == DATA_BIND_VALUE_DURATION ? value->data.duration_ms : 0;
-}
-
-const char *data_bind_value_as_duration_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_duration(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_DURATION) return NULL;
   return db_duration_to_text(value->data.duration_ms, out, len) ? out : NULL;
 }
 
-int data_bind_value_as_decimal(const DataBindValue *value, DataBindDecimal *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_DECIMAL || out == NULL) return 0;
-  *out = value->data.decimal_val;
-  return 1;
-}
-
-const char *data_bind_value_as_decimal_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_decimal(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_DECIMAL) return NULL;
   return db_decimal_to_text(value->data.decimal_val, out, len) ? out : NULL;
 }
 
-const char *data_bind_value_as_bigint_string(const DataBindValue *value) {
-  return value != NULL && value->kind == DATA_BIND_VALUE_BIGINT ? value->data.bigint_val.ptr : NULL;
-}
-
-int data_bind_value_as_money(const DataBindValue *value, DataBindMoney *out) {
-  if (value == NULL || value->kind != DATA_BIND_VALUE_MONEY || out == NULL) return 0;
-  *out = value->data.money_val;
-  return 1;
-}
-
-const char *data_bind_value_as_money_string(const DataBindValue *value, char *out, size_t len) {
+const char *data_bind_value_format_money(const DataBindValue *value, char *out, size_t len) {
   if (value == NULL || value->kind != DATA_BIND_VALUE_MONEY) return NULL;
   return db_money_to_text(value->data.money_val, out, len) ? out : NULL;
 }
