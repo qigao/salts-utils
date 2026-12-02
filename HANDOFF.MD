@@ -31,8 +31,8 @@
   package directly so the linker uses the installed file. The GCC ARM64
   failure showed that a runtime alias alone can start staging too late.
   [CI diagnostics](https://github.com/qigao/salts-utils/actions/runs/46835244342)
-- Slate 0.1.23 derives the Lua and QuickJS SDK development files from the
-  installed vcpkg triplet. Use an empty `install` record on each port target.
+- Slate 0.1.23 derives the Lua and QuickJS development files from the
+  installed vcpkg triplet when it exports the binding SDKs.
   Keep POSIX `-lm` in `linkFlags` so it follows the static archives.
   Windows x64 LLVM-MinGW passed all 188 test targets with the automatic
   mappings. Windows x64 MSVC and Android x64 built and installed SDKs with

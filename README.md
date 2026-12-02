@@ -128,8 +128,8 @@ files to one path. Keep a separate prefix for each version and toolchain.
 The version in `slate.json` identifies the SDK. The manifests build C11 and
 C++17, keep Unix library code position-independent and declare the POSIX
 APIs used by strict C sources. Slate's vcpkg provider resolves Lua and QuickJS
-from the selected triplet. An empty `install` record lets the provider stage
-the headers, link libraries and licenses for the SaltsUtils SDK.
+from the selected triplet. The provider stages their headers, link libraries
+and licenses when exporting the binding SDKs.
 
 ## Repository ownership
 

@@ -12,8 +12,7 @@
           "when": { "os": ["linux", "macos", "android"] },
           "public": { "linkFlags": ["-lm"] }
         }
-      ],
-      "install": {}
+      ]
     },
     "vcpkg_qjs": {
       "kind": "external",
@@ -23,8 +22,7 @@
           "when": { "os": ["linux", "macos", "android"] },
           "public": { "linkFlags": ["-lm"] }
         }
-      ],
-      "install": {}
+      ]
     }
   }
 }
