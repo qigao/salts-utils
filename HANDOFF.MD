@@ -1,3 +1,10 @@
+## Android shared-library alignment
+
+The 0.1.11 Android DataBind library had 4 KiB ELF LOAD alignment in both
+published archives. The Android link options now request 16 KiB pages.
+CI inspects every installed shared library with the NDK's llvm-readelf before
+archiving the SDK. This check applies to the target artifact on the build host.
+
 # Root CMake ownership and dependency isolation
 
 - All modules belong to the root `SaltsUtils` project. Its C11/C++17,

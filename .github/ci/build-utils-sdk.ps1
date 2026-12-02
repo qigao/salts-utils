@@ -20,8 +20,10 @@ slate install @selectors --components runtime,dev --prefix $stage
 
 if ($env:SLATE_PLATFORM.StartsWith('android-')) {
   $readelf = Join-Path $env:ANDROID_NDK_TOOLCHAIN_DIR 'bin/llvm-readelf'
-  foreach ($library in @('libdata_bind.so', 'libjinja_cmeta.so')) {
-    $headers = & $readelf --program-headers --wide "$stage/lib/$library"
+  $libraries = @(Get-ChildItem -LiteralPath $stage -Filter *.so -File -Recurse)
+  if (!$libraries.Count) { throw 'Android SDK has no shared libraries' }
+  foreach ($library in $libraries) {
+    $headers = & $readelf --program-headers --wide $library.FullName
     $loads = $headers | Select-String '^\s*LOAD\s+.+\s0x([0-9a-fA-F]+)\s*$'
     if (!$loads) { throw "No ELF LOAD segments in $library" }
     foreach ($load in $loads) {

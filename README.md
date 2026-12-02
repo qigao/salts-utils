@@ -235,7 +235,7 @@ CI resolves exact Base/cache releases once and shares verified inputs across
 the twelve published Base profiles, including native ARM64, MSVC and TSan.
 `CMETA_REF` explicitly selects the source-built CMeta product SDK while
 `CMETA_VERSION` checks its installed version. Native lanes run the full Slate test
-suite. Android lanes cross-build, install and verify ELF load alignment.
+suite. Android lanes cross-build, install and verify that every installed shared library has at least 16 KiB ELF LOAD alignment.
 
 Each qualified SDK TAR records source, upstream versions/refs and Base producer
 provenance. The historical NuGet publisher remains for historical immutable
