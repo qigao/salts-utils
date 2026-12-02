@@ -57,7 +57,7 @@ the primary output or the DSL output. An existing output is preserved on failure
 
 ## Regression commands
 
-The normal schema CTest set includes `test_schema_enum_conformance`, checking
+The schema's Slate suite includes `test_schema_enum_conformance`, checking
 canonical metadata, range rejection and unchanged caller roots. The enum CI builds
 the real compiler and runs the complete TBE tests with ASan and UBSan, then runs:
 

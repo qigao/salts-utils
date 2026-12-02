@@ -164,3 +164,81 @@
   tree with SaltsBase 0.1.8 and the pinned CMeta 0.1.8 source built in Debug.
   This resolved both the missing triplet and the CRT mismatch from Release
   SDKs. The MSVC build and the six Lua, QuickJS, and Mustache suites passed.
+
+# Slate producer cutover
+
+- SaltsUtils now uses the published Slate 0.1.21 for build, test, install and
+  CI. The SDK also installs the CMake `Salts::` targets and `IDL.cmake` for
+  existing consumers. CI builds the pinned CMeta SDK through its upstream
+  product presets and keeps the lock paths required by its input helper.
+- A clean build with the released CLI reproduced Windows error `0xc0000135`
+  in a DataBind generator. Slate's task edge depends on the executable file.
+  The module alias stages the DLL, so the executable alone can become ready
+  first. In `third_party/module.json`, the Core import library and DLL now
+  share one task output edge. Unix links to the staged Core shared library.
+  The content-only ComponentProvider test declares its code generator as a
+  `runtimeDeps` entry, which makes the filtered test build the fixture.
+  Verified the filtered test from a clean LLVM-MinGW directory with other
+  `libsalts.dll` directories removed from the process PATH.
+- The released CLI validates the development package at install time. Base,
+  CMeta, Lua and QuickJS mappings satisfy the exported link and header paths.
+  The artifact naming template preserves the LLVM-MinGW `lib` DLL prefix.
+- Windows x64 LLVM-MinGW and MSVC full Slate suites each passed 188/188.
+  `slate test --list` matches the CMake reference's 188 test names. The
+  benchmark preset matches all 191 names in the prior benchmark configuration,
+  and the three registered benchmarks passed with the matching MinGW SDKs.
+- Android ARM64 and x64 built and installed with NDK 28.2.13676358. Both
+  DataBind and Jinja have 16 KiB ELF LOAD alignment. The x64 run also used
+  `.github/ci/build-utils-sdk.ps1` to produce the SDK TAR.
+- The LLVM-MinGW SDK contains all 67 original header and runtime paths.
+  The DataBind and Jinja DLL export names and ordinals matched the CMake
+  reference for 288 and 30 symbols respectively. The existing Slate project
+  rebuilt and ran against the relocated SDK. TurboDB configured against
+  `SaltsUtils 0.1.11 EXACT` and linked `turbo_orm` using the same SDK.
+  The installed `salts-idlc` passed the CLI gates. Verification artifacts
+  are in `out/slate-migration-*` and `build/slate-migration*`.
+- In PR #794's third CI attempt, the macOS job requested the attempt-3
+  shared-inputs artifact. Only the successful preparation job's attempt-1
+  artifact existed. The Slate workflow passes the artifact name through the
+  preparation job output so a lane rerun can retrieve the verified inputs.
+
+## CMeta 0.1.13 SDK
+
+- CMeta v0.1.13 at `6ff225143afee9beb66270c0dcf7992cbf895a5d` uses the
+  selected SaltsBase 0.1.11 and vcpkg-cache 0.1.9 releases. Its preparation
+  helper supplies the twelve CI profiles and their Slate selectors. The
+  CMeta SDK build inherits the upstream preset with tests disabled in the
+  CI checkout. It keeps the compiler and TSan settings while dropping the
+  CNet test dependency. [CMeta release](https://github.com/qigao/cmeta/releases/tag/v0.1.13)
+- Slate 0.1.21 passes the archive command through a response file. The Linux
+  GCC and macOS presets use `llvm-ar` like CMeta. On macOS the workflow adds
+  the archiver alone to PATH so the graph selects Apple Clang.
+- A long Windows build directory reproduced a failure in the FlowMQ and
+  socket projection fixtures. The backend appends a temporary suffix to the
+  compiler's staged filename. The failed FlowMQ path was 261 characters.
+  The same command succeeded with a shorter directory. The CI product graph
+  uses `build/<preset>/slate` to keep the generated paths short.
+- Windows x64 LLVM-MinGW and MSVC passed all 188 tests and installed
+  `runtime,dev` with Slate 0.1.21. The MinGW run used the published CMeta SDK,
+  then passed again through the CI preparation, source SDK and packaging
+  scripts. MSVC used the matching source SDK. The MinGW DataBind and Jinja
+  DLLs retain the previous 288 and 30 named ordinal exports.
+- Android ARM64 and x64 cross-built with NDK 28.2.13676358 and produced SDK
+  archives. Every DataBind and Jinja ELF LOAD segment had 16 KiB alignment.
+- The first Slate matrix passed Linux Clang/GCC on both architectures,
+  Linux x64 TSan, Windows LLVM-MinGW on both architectures, Windows MSVC x64
+  and both Android cross-builds. The TSan diagnostics recorded
+  `-fsanitize=thread` for all 106 CMeta and 660 SaltsUtils compile commands.
+  [Slate CI #1100](https://github.com/qigao/salts-utils/actions/runs/46750662725)
+- The Windows MSVC ARM64 job in CI #1100 reported 164 passed and 24 failed.
+  The shared `tests-msvc` preset compiled SaltsUtils with `/O2`. The prior
+  CMake job used the same MSVC version with `/Od /DNDEBUG` and passed all 188
+  tests. The `release-msvc-arm64` preset restores that Release setting and
+  `tests-msvc-arm64` inherits it for CI. The follow-up native ARM64 job
+  passed 188 tests with `/Od /DNDEBUG /MD` in the generated compile commands.
+  [ARM64 follow-up](https://github.com/qigao/salts-utils/actions/runs/46753219926/job/143022492272)
+- The Linux Clang x64 SDK from the first Slate run exported 45
+  `databind_private_crypto_*` symbols beyond the original CMake export
+  table. The Monocypher target uses Slate's `symbolVisibility: hidden` option
+  to carry over CMake's private visibility setting. A rebuilt Android ARM64
+  DataBind library removed those 45 exports and retained all other symbols.

@@ -13,6 +13,7 @@
         ]
       },
       "when": {
+        "config": "benchmark",
         "native": true
       },
       "private": {

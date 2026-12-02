@@ -11,6 +11,11 @@
             "requiredIncludeDirs": [
               "${envPath:SALTS_BASE_ROOT_MSVC}/include"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT_MSVC}/include", "to": "include/salts-base" }
+            ]
           }
         },
         {
@@ -24,6 +29,11 @@
           "public": {
             "requiredIncludeDirs": [
               "${envPath:SALTS_BASE_ROOT}/include"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT}/include", "to": "include/salts-base" }
             ]
           }
         }
@@ -40,6 +50,11 @@
             "requiredIncludeDirs": [
               "${envPath:CMETA_ROOT_MSVC}/include"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT_MSVC}/include", "to": "include/cmeta-sdk" }
+            ]
           }
         },
         {
@@ -53,6 +68,11 @@
           "public": {
             "requiredIncludeDirs": [
               "${envPath:CMETA_ROOT}/include"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT}/include", "to": "include/cmeta-sdk" }
             ]
           }
         }
@@ -76,11 +96,38 @@
           },
           "public": {
             "libs": [
-              "${envPath:SALTS_BASE_ROOT}/lib/libsalts.dll.a"
+              "$builddir/sdk/salts-base/libsalts.dll.a"
             ]
           },
           "runtimeBins": [
-            "${envPath:SALTS_BASE_ROOT}/bin/libsalts.dll"
+            "$builddir/bin/libsalts.dll"
+          ],
+          "install": {
+            "headers": [
+              { "from": "$builddir/sdk/salts-base/libsalts.dll.a", "to": "lib/salts-base" }
+            ]
+          },
+          "preTasks": [
+            {
+              "name": "stage_core_link_and_runtime",
+              "tool": "python",
+              "args": [
+                "$root/slates/stage-windows-library.py",
+                "${envPath:SALTS_BASE_ROOT}/lib/libsalts.dll.a",
+                "$builddir/sdk/salts-base/libsalts.dll.a",
+                "${envPath:SALTS_BASE_ROOT}/bin/libsalts.dll",
+                "$builddir/bin/libsalts.dll"
+              ],
+              "inputs": [
+                "$root/slates/stage-windows-library.py",
+                "${envPath:SALTS_BASE_ROOT}/lib/libsalts.dll.a",
+                "${envPath:SALTS_BASE_ROOT}/bin/libsalts.dll"
+              ],
+              "outputs": [
+                "$builddir/sdk/salts-base/libsalts.dll.a",
+                "$builddir/bin/libsalts.dll"
+              ]
+            }
           ]
         },
         {
@@ -90,11 +137,38 @@
           },
           "public": {
             "libs": [
-              "${envPath:SALTS_BASE_ROOT_MSVC}/lib/salts.lib"
+              "$builddir/sdk/salts-base/salts.lib"
             ]
           },
           "runtimeBins": [
-            "${envPath:SALTS_BASE_ROOT_MSVC}/bin/salts.dll"
+            "$builddir/bin/salts.dll"
+          ],
+          "install": {
+            "headers": [
+              { "from": "$builddir/sdk/salts-base/salts.lib", "to": "lib/salts-base" }
+            ]
+          },
+          "preTasks": [
+            {
+              "name": "stage_core_link_and_runtime",
+              "tool": "python",
+              "args": [
+                "$root/slates/stage-windows-library.py",
+                "${envPath:SALTS_BASE_ROOT_MSVC}/lib/salts.lib",
+                "$builddir/sdk/salts-base/salts.lib",
+                "${envPath:SALTS_BASE_ROOT_MSVC}/bin/salts.dll",
+                "$builddir/bin/salts.dll"
+              ],
+              "inputs": [
+                "$root/slates/stage-windows-library.py",
+                "${envPath:SALTS_BASE_ROOT_MSVC}/lib/salts.lib",
+                "${envPath:SALTS_BASE_ROOT_MSVC}/bin/salts.dll"
+              ],
+              "outputs": [
+                "$builddir/sdk/salts-base/salts.lib",
+                "$builddir/bin/salts.dll"
+              ]
+            }
           ]
         },
         {
@@ -106,11 +180,28 @@
           },
           "public": {
             "libs": [
-              "${envPath:SALTS_BASE_ROOT}/lib/libsalts.so"
+              "$builddir/lib/libsalts.so"
             ]
           },
           "runtimeBins": [
-            "${envPath:SALTS_BASE_ROOT}/lib/libsalts.so"
+            "$builddir/lib/libsalts.so"
+          ],
+          "install": {
+            "headers": [
+              { "from": "$builddir/lib/libsalts.so", "to": "lib" }
+            ]
+          },
+          "preTasks": [
+            {
+              "name": "stage_core_runtime",
+              "builtin": "copy_if_different",
+              "inputs": [
+                "${envPath:SALTS_BASE_ROOT}/lib/libsalts.so"
+              ],
+              "outputs": [
+                "$builddir/lib/libsalts.so"
+              ]
+            }
           ]
         },
         {
@@ -119,12 +210,40 @@
           },
           "public": {
             "libs": [
-              "${envPath:SALTS_BASE_ROOT}/lib/libsalts.dylib"
+              "$builddir/lib/libsalts.dylib"
             ]
           },
           "runtimeBins": [
-            "${envPath:SALTS_BASE_ROOT}/lib/libsalts.dylib"
+            "$builddir/lib/libsalts.dylib"
+          ],
+          "install": {
+            "headers": [
+              { "from": "$builddir/lib/libsalts.dylib", "to": "lib" }
+            ]
+          },
+          "preTasks": [
+            {
+              "name": "stage_core_runtime",
+              "builtin": "copy_if_different",
+              "inputs": [
+                "${envPath:SALTS_BASE_ROOT}/lib/libsalts.dylib"
+              ],
+              "outputs": [
+                "$builddir/lib/libsalts.dylib"
+              ]
+            }
           ]
+        },
+        {
+          "when": {
+            "os": "android"
+          },
+          "private": {
+            "linkFlags": [
+              "-Wl,-z,max-page-size=16384",
+              "-Wl,-z,common-page-size=16384"
+            ]
+          }
         }
       ]
     },
@@ -249,6 +368,11 @@
             "libs": [
               "${envPath:SALTS_BASE_ROOT_MSVC}/lib/saltscore_cserde.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT_MSVC}/lib/saltscore_cserde.lib", "to": "lib/salts-base" }
+            ]
           }
         },
         {
@@ -262,6 +386,11 @@
           "public": {
             "libs": [
               "${envPath:SALTS_BASE_ROOT}/lib/libsaltscore_cserde.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT}/lib/libsaltscore_cserde.a", "to": "lib/salts-base" }
             ]
           }
         }
@@ -496,6 +625,11 @@
             "libs": [
               "${envPath:SALTS_BASE_ROOT_MSVC}/lib/json_parser.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT_MSVC}/lib/json_parser.lib", "to": "lib/salts-base" }
+            ]
           }
         },
         {
@@ -509,6 +643,11 @@
           "public": {
             "libs": [
               "${envPath:SALTS_BASE_ROOT}/lib/libjson_parser.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT}/lib/libjson_parser.a", "to": "lib/salts-base" }
             ]
           }
         }
@@ -568,6 +707,11 @@
             "libs": [
               "${envPath:SALTS_BASE_ROOT_MSVC}/lib/native_io.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT_MSVC}/lib/native_io.lib", "to": "lib/salts-base" }
+            ]
           }
         },
         {
@@ -582,6 +726,11 @@
             "libs": [
               "${envPath:SALTS_BASE_ROOT}/lib/libnative_io.a"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT}/lib/libnative_io.a", "to": "lib/salts-base" }
+            ]
           }
         },
         {
@@ -589,6 +738,16 @@
             "os": "windows"
           },
           "public": {
+            "libs": [
+              "ws2_32"
+            ]
+          }
+        },
+        {
+          "when": {
+            "os": "windows"
+          },
+          "private": {
             "libs": [
               "ws2_32"
             ]
@@ -613,6 +772,11 @@
             "libs": [
               "${envPath:SALTS_BASE_ROOT_MSVC}/lib/coroutine.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT_MSVC}/lib/coroutine.lib", "to": "lib/salts-base" }
+            ]
           }
         },
         {
@@ -626,6 +790,11 @@
           "public": {
             "libs": [
               "${envPath:SALTS_BASE_ROOT}/lib/libcoroutine.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT}/lib/libcoroutine.a", "to": "lib/salts-base" }
             ]
           }
         }
@@ -648,6 +817,11 @@
             "libs": [
               "${envPath:SALTS_BASE_ROOT_MSVC}/lib/query_vm.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT_MSVC}/lib/query_vm.lib", "to": "lib/salts-base" }
+            ]
           }
         },
         {
@@ -661,6 +835,11 @@
           "public": {
             "libs": [
               "${envPath:SALTS_BASE_ROOT}/lib/libquery_vm.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT}/lib/libquery_vm.a", "to": "lib/salts-base" }
             ]
           }
         }
@@ -684,6 +863,11 @@
             "libs": [
               "${envPath:SALTS_BASE_ROOT_MSVC}/lib/xml_parser.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT_MSVC}/lib/xml_parser.lib", "to": "lib/salts-base" }
+            ]
           }
         },
         {
@@ -697,6 +881,11 @@
           "public": {
             "libs": [
               "${envPath:SALTS_BASE_ROOT}/lib/libxml_parser.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:SALTS_BASE_ROOT}/lib/libxml_parser.a", "to": "lib/salts-base" }
             ]
           }
         }
@@ -719,6 +908,11 @@
             "libs": [
               "${envPath:CMETA_ROOT_MSVC}/lib/cmeta_cmeta.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT_MSVC}/lib/cmeta_cmeta.lib", "to": "lib/cmeta" }
+            ]
           }
         },
         {
@@ -732,6 +926,11 @@
           "public": {
             "libs": [
               "${envPath:CMETA_ROOT}/lib/libcmeta_cmeta.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT}/lib/libcmeta_cmeta.a", "to": "lib/cmeta" }
             ]
           }
         }
@@ -754,6 +953,11 @@
             "libs": [
               "${envPath:CMETA_ROOT_MSVC}/lib/cmeta_cstl.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT_MSVC}/lib/cmeta_cstl.lib", "to": "lib/cmeta" }
+            ]
           }
         },
         {
@@ -767,6 +971,11 @@
           "public": {
             "libs": [
               "${envPath:CMETA_ROOT}/lib/libcmeta_cstl.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT}/lib/libcmeta_cstl.a", "to": "lib/cmeta" }
             ]
           }
         }
@@ -800,6 +1009,11 @@
             "libs": [
               "${envPath:CMETA_ROOT_MSVC}/lib/cmeta_cflow.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT_MSVC}/lib/cmeta_cflow.lib", "to": "lib/cmeta" }
+            ]
           }
         },
         {
@@ -813,6 +1027,11 @@
           "public": {
             "libs": [
               "${envPath:CMETA_ROOT}/lib/libcmeta_cflow.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT}/lib/libcmeta_cflow.a", "to": "lib/cmeta" }
             ]
           }
         },
@@ -846,6 +1065,11 @@
             "libs": [
               "${envPath:CMETA_ROOT_MSVC}/lib/cmeta_plugin.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT_MSVC}/lib/cmeta_plugin.lib", "to": "lib/cmeta" }
+            ]
           }
         },
         {
@@ -859,6 +1083,24 @@
           "public": {
             "libs": [
               "${envPath:CMETA_ROOT}/lib/libcmeta_plugin.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "${envPath:CMETA_ROOT}/lib/libcmeta_plugin.a", "to": "lib/cmeta" }
+            ]
+          }
+        },
+        {
+          "when": {
+            "os": [
+              "linux",
+              "android"
+            ]
+          },
+          "private": {
+            "libs": [
+              "dl"
             ]
           }
         }
@@ -887,7 +1129,12 @@
           },
           "runtimeBins": [
             "$vcpkgConfig/bin/liblua.dll"
-          ]
+          ],
+          "install": {
+            "headers": [
+              { "from": "$vcpkgConfig/lib/liblua.dll.a", "to": "lib" }
+            ]
+          }
         },
         {
           "when": {
@@ -904,7 +1151,12 @@
           },
           "runtimeBins": [
             "$vcpkgConfig/bin/lua.dll"
-          ]
+          ],
+          "install": {
+            "headers": [
+              { "from": "$vcpkgConfig/lib/lua.lib", "to": "lib" }
+            ]
+          }
         },
         {
           "when": {
@@ -921,9 +1173,22 @@
             "linkFlags": [
               "-lm"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "$vcpkgConfig/lib/liblua.a", "to": "lib" }
+            ]
           }
         }
-      ]
+      ],
+      "install": {
+        "headers": [
+          { "from": "$vcpkg/include/lua*.h", "to": "include" },
+          { "from": "$vcpkg/include/lua.hpp", "to": "include" },
+          { "from": "$vcpkg/include/lauxlib.h", "to": "include" },
+          { "from": "$vcpkg/share/lua/copyright", "to": "share/licenses/lua" }
+        ]
+      }
     },
     "vcpkg_qjs": {
       "kind": "prebuilt",
@@ -941,6 +1206,11 @@
             "libs": [
               "$vcpkgConfig/lib/qjs.lib"
             ]
+          },
+          "install": {
+            "headers": [
+              { "from": "$vcpkgConfig/lib/qjs.lib", "to": "lib" }
+            ]
           }
         },
         {
@@ -954,6 +1224,11 @@
           "public": {
             "libs": [
               "$vcpkgConfig/lib/libqjs.a"
+            ]
+          },
+          "install": {
+            "headers": [
+              { "from": "$vcpkgConfig/lib/libqjs.a", "to": "lib" }
             ]
           }
         },
@@ -971,7 +1246,13 @@
             ]
           }
         }
-      ]
+      ],
+      "install": {
+        "headers": [
+          { "from": "$vcpkg/include/quickjs.h", "to": "include" },
+          { "from": "$vcpkg/share/quickjs-ng/copyright", "to": "share/licenses/quickjs-ng" }
+        ]
+      }
     }
   }
 }

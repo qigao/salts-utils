@@ -57,7 +57,12 @@ IDL source
        +-> artifact compiler         -> Native / Plugin / WASM / OpenAPI / Mock
 ```
 
-The CMake frontend is `cmake/IDL.cmake`.
+Slate builds `salts-idlc` from `databind/compiler/module.json`. Use it as a
+`preTasks[].tool` in a native graph or point the consuming manifest at a native
+SDK compiler for a cross build. List the schema and any projection config as
+inputs and declare each generated file as an output.
+
+CMake consumers use the installed `IDL.cmake` frontend.
 
 `salts_idl_target()` accepts an optional `FOLDER` argument for IDE grouping:
 
@@ -120,15 +125,14 @@ a value is a configuration error. It affects only IDE organization, not output
 paths, target names, dependencies, or generated content. IDE folders require
 `set_property(GLOBAL PROPERTY USE_FOLDERS ON)` in the consuming project.
 
-Physical directories are managed through `add_subdirectory()`: `databind/idl`
-contains `core`, `contract`, `frontend`, and `parser`, each with its own
-`CMakeLists.txt` contributing sources to `Salts::IDL`. Compiler tests and their
-`salts_idl_target()` fixtures belong to `databind/compiler/tests/<category>`.
+The `databind/idl` manifest builds sources from `core`, `contract`, `frontend`
+and `parser`. The parser manifest owns the grammar generation tasks. Compiler
+tests and generated fixtures belong to `databind/compiler/tests/<category>`.
 
 Built-in templates live in `databind/compiler/templates/<category>`, with
 categories `c`, `cpp`, `go`, `python`, `rust`, `typescript`, `reflection`, and
-`sql`. Each category registers its files and installation rules in its own
-`CMakeLists.txt`. Build and installed resources retain this hierarchy under
+`sql`. The compiler manifest declares the resource copies and installation.
+Build and installed resources retain this hierarchy under
 `bin/templates`; for example, the C header template is now
 `templates/c/c_structs.mustache`. Built-in language selection uses these paths
 automatically; explicit `--template` paths must use the new locations.

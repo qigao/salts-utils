@@ -130,9 +130,6 @@
           "saltsbase_coroutine",
           "saltsbase_core",
           "databind_compiler_tests_socket_codegen"
-        ],
-        "libs": [
-          "ws2_32"
         ]
       },
       "variants": [

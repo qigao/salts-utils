@@ -18,7 +18,7 @@ The API documentation currently promises that codec creation parses schema direc
 
 ## 2. Production implementation dependency path
 
-`databind/runtime/CMakeLists.txt` currently links the production `data_bind` target privately to `Salts::Schema`, `Salts::IDL`, and `databind_binary_contract`.
+`databind/runtime/module.json` links the production `data_bind` target privately to `databind_schema`, `databind_idl`, and `databind_binary_contract`.
 
 `databind/runtime/data_bind.c` directly includes `node_tree.h`, `schema_cmeta.h`, `idl.h`, `binary_contract_overlay.h`, and `binary_layout_lowering.h`. The schema creation path:
 

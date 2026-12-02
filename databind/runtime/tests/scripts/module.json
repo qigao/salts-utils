@@ -6,17 +6,13 @@
         "native": true
       },
       "test": {
-        "tool": "cmake",
+        "tool": "python",
         "args": [
-          "-DTBE_COMPILER=$builddir/bin/salts-idlc${host:exe}",
-          "-DWORK_DIR=$builddir/databind/runtime/cmeta_cli_gates",
-          "-P",
-          "$root/databind/runtime/test_cmeta_cli_gates.cmake"
+          "$moduledir/test_cmeta_cli_gates.py",
+          "${artifact:salts-idlc}",
+          "$builddir/databind/runtime/cmeta_cli_gates"
         ]
-      },
-      "runtimeDeps": [
-        "salts-idlc"
-      ]
+      }
     }
   }
 }
