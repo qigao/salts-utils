@@ -50,6 +50,7 @@
           "$builddir/jinja"
         ],
         "deps": [
+          "unicode",
           "cmeta_cstl",
           "jinja_codegen"
         ],
@@ -58,14 +59,6 @@
         }
       },
       "variants": [
-        {
-          "when": {"os": "linux"},
-          "public": {"deps": ["unicode"]}
-        },
-        {
-          "when": {"os": ["windows", "macos", "android"]},
-          "private": {"deps": ["unicode"]}
-        },
         {
           "when": {"os": "android"},
           "private": {"linkFlags": ["-Wl,-z,max-page-size=16384"]}

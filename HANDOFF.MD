@@ -24,13 +24,13 @@
   and `slate install --components runtime,dev` also passed with Slate 0.1.22
   using the same presets. Both toolchains passed 188 test targets.
 
-> On Linux the linker resolves the shared libraries needed by
-> `libjinja_cmeta.so` when it links a Jinja executable. Slate 0.1.22
-> can copy an indirect runtime file after that link starts. Declaring the
-> Base `unicode` package in Jinja's Linux link interface puts the installed
-> library on the executable's link edge. The failing GCC ARM64 graph had
-> `libunicode.so` under the runtime alias only.
-> [CI diagnostics](https://github.com/qigao/salts-utils/actions/runs/46835244342)
+- On ELF targets, the linker can resolve the shared libraries needed by
+  `libjinja_cmeta.so` during linking. Slate 0.1.22 stops dependency traversal
+  at shared libraries and stages their indirect runtime files on separate
+  edges. Jinja's tests, fixtures and benchmark declare Base's `unicode`
+  package directly so the linker uses the installed file. The GCC ARM64
+  failure showed that a runtime alias alone can start staging too late.
+  [CI diagnostics](https://github.com/qigao/salts-utils/actions/runs/46835244342)
 
 ## Android shared-library alignment
 

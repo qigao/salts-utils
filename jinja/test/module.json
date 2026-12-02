@@ -97,6 +97,7 @@
           ],
           "deps": [
             "jinja_cmeta",
+            "unicode",
             "tinytest",
             "cmeta_cmeta",
             "salts"
@@ -263,6 +264,7 @@
         ],
         "deps": [
           "jinja_cmeta",
+          "unicode",
           "tinytest",
           "cmeta_cmeta",
           "salts"
@@ -319,6 +321,7 @@
         ],
         "deps": [
           "jinja_cmeta",
+          "unicode",
           "tinytest",
           "cmeta_cstl",
           "cmeta_cmeta",
@@ -377,6 +380,7 @@
         ],
         "deps": [
           "jinja_cmeta",
+          "unicode",
           "cmeta_cstl",
           "tinytest",
           "cmeta_cmeta",
@@ -434,6 +438,7 @@
         ],
         "deps": [
           "jinja_cmeta",
+          "unicode",
           "tinytest",
           "cmeta_cmeta",
           "salts"
@@ -463,6 +468,7 @@
         ],
         "deps": [
           "jinja_cmeta",
+          "unicode",
           "tinytest",
           "cmeta_cmeta",
           "salts"
@@ -615,6 +621,7 @@
         ],
         "deps": [
           "jinja_cmeta",
+          "unicode",
           "tinytest",
           "cmeta_cmeta",
           "salts"
@@ -805,6 +812,7 @@
         ],
         "deps": [
           "jinja_cmeta",
+          "unicode",
           "cmeta_cstl",
           "tinytest",
           "cmeta_cmeta",
@@ -863,6 +871,7 @@
         ],
         "deps": [
           "jinja_cmeta",
+          "unicode",
           "cmeta_cstl",
           "tinytest",
           "cmeta_cmeta",
