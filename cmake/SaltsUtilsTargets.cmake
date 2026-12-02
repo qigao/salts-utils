@@ -26,7 +26,7 @@ function(_saltsutils_import name kind artifact)
 endfunction()
 
 _saltsutils_import(Mustache STATIC mustache)
-_saltsutils_import(JinjaCMeta SHARED jinja_cmeta)
+_saltsutils_import(JinjaCMeta SHARED jinja)
 _saltsutils_import(Schema STATIC databind_schema)
 _saltsutils_import(IDL STATIC databind_idl)
 _saltsutils_import(DataBindProducer STATIC data_bind_producer)

@@ -25,12 +25,19 @@
   using the same presets. Both toolchains passed 188 test targets.
 
 - On ELF targets, the linker can resolve the shared libraries needed by
-  `libjinja_cmeta.so` during linking. Slate 0.1.22 stops dependency traversal
+  `libjinja.so` during linking. Slate 0.1.22 stops dependency traversal
   at shared libraries and stages their indirect runtime files on separate
   edges. Jinja's tests, fixtures and benchmark declare Base's `unicode`
   package directly so the linker uses the installed file. The GCC ARM64
   failure showed that a runtime alias alone can start staging too late.
   [CI diagnostics](https://github.com/qigao/salts-utils/actions/runs/46835244342)
+- Slate 0.1.23 derives the Lua and QuickJS SDK development files from the
+  installed vcpkg triplet. Use an empty `install` record on each port target.
+  Keep POSIX `-lm` in `linkFlags` so it follows the static archives.
+  Windows x64 LLVM-MinGW passed all 188 test targets with the automatic
+  mappings. Windows x64 MSVC and Android x64 built and installed SDKs with
+  matching Lua and QuickJS package metadata. On Slate 0.1.22 the same
+  manifests fail during development SDK export with `SDK export has no install mapping`.
 
 ## Android shared-library alignment
 
@@ -38,6 +45,10 @@ The 0.1.11 Android DataBind library had 4 KiB ELF LOAD alignment in both
 published archives. The Android link options now request 16 KiB pages.
 CI inspects every installed shared library with the NDK's llvm-readelf before
 archiving the SDK. This check applies to the target artifact on the build host.
+On a Windows host, set `LLVM_MINGW_ROOT` in the process environment before
+building the pinned CMeta SDK for Android. Slate selects the host toolchain
+alongside the Android NDK toolchain. The Android x64 install passed the 16 KiB
+ELF LOAD check for all five shared libraries.
 
 # Root CMake ownership and dependency isolation
 

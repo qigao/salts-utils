@@ -582,9 +582,11 @@ follow the existing source-specific bounds: borrowed strings use
 The value traversal fields extend the public options structure. Recompile callers
 against the matching headers and library; there is no old-layout ABI adapter.
 
-For an installed Slate SDK, import `share/slate/jinja_cmeta/pkg.json` and
-depend on `jinja_cmeta`. The SDK also exports `Salts::JinjaCMeta` for CMake
+For an installed Slate SDK, import `share/slate/jinja/pkg.json` and
+depend on `jinja`. The SDK also exports `Salts::JinjaCMeta` for CMake
 consumers. See the [SDK installation instructions](../README.md#consume-the-installed-sdk).
+Relink applications built against the previous `jinja_cmeta` library filename
+when upgrading to this SDK.
 
 ## CMeta Data Contract
 

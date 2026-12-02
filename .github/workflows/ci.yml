@@ -9,7 +9,7 @@ env:
   SALTS_BASE_VERSION: ${{ inputs.salts_base_version || '0.1.15' }}
   CMETA_REF: ${{ inputs.cmeta_ref || 'dd605c8bd37381a93fdcb0fa38f2d00ae6ce614f' }}
   CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.13' }}
-  SLATE_VERSION: '0.1.22'
+  SLATE_VERSION: '0.1.23'
 jobs:
   prepare:
     name: Download shared SDK inputs once

@@ -27,7 +27,7 @@ your compiler and architecture. See [Upstream dependency versions](#upstream-dep
 
 ## Build with Slate
 
-The project uses [Slate 0.1.22](https://github.com/qigao/slates-build/releases/tag/v0.1.22),
+The project uses [Slate 0.1.23](https://github.com/qigao/slates-build/releases/tag/v0.1.23),
 Ninja and Python 3.12. Run commands from the repository root. Slate reads the
 declared settings from `.env`. A value in the parent process takes precedence.
 Linux and macOS builds also require `llvm-ar` on `PATH`.
@@ -127,8 +127,9 @@ files to one path. Keep a separate prefix for each version and toolchain.
 
 The version in `slate.json` identifies the SDK. The manifests build C11 and
 C++17, keep Unix library code position-independent and declare the POSIX
-APIs used by strict C sources. Lua and QuickJS resolve directly from the
-selected vcpkg triplet.
+APIs used by strict C sources. Slate's vcpkg provider resolves Lua and QuickJS
+from the selected triplet. An empty `install` record lets the provider stage
+the headers, link libraries and licenses for the SaltsUtils SDK.
 
 ## Repository ownership
 

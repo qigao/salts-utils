@@ -17,7 +17,7 @@
           "../../src"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "cmeta_cmeta",
           "salts"

@@ -24,7 +24,7 @@
           "../include"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "tinytest",
           "cmeta_cmeta",
