@@ -4,7 +4,7 @@
     "benchmarks/module.json"
   ],
   "targets": {
-    "jinja_cmeta": {
+    "jinja": {
       "kind": "shared",
       "sources": {
         "files": [

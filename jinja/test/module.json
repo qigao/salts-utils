@@ -96,7 +96,7 @@
             "../src"
           ],
           "deps": [
-            "jinja_cmeta",
+            "jinja",
             "unicode",
             "tinytest",
             "cmeta_cmeta",
@@ -263,7 +263,7 @@
           "../src"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "tinytest",
           "cmeta_cmeta",
@@ -320,7 +320,7 @@
           "../src"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "tinytest",
           "cmeta_cstl",
@@ -379,7 +379,7 @@
           "../src"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "cmeta_cstl",
           "tinytest",
@@ -437,7 +437,7 @@
           "../src"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "tinytest",
           "cmeta_cmeta",
@@ -467,7 +467,7 @@
           "../include"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "tinytest",
           "cmeta_cmeta",
@@ -620,7 +620,7 @@
           "../include"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "tinytest",
           "cmeta_cmeta",
@@ -811,7 +811,7 @@
           "../src"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "cmeta_cstl",
           "tinytest",
@@ -870,7 +870,7 @@
           "../src"
         ],
         "deps": [
-          "jinja_cmeta",
+          "jinja",
           "unicode",
           "cmeta_cstl",
           "tinytest",

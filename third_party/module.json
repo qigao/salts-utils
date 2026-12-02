@@ -1,152 +1,28 @@
 {
   "targets": {
     "vcpkg_lua": {
-      "kind": "prebuilt",
-      "public": {
-        "requiredIncludeDirs": [
-          "$vcpkg/include"
-        ]
-      },
+      "kind": "external",
+      "package": { "provider": "vcpkg", "name": "lua" },
       "variants": [
         {
-          "when": {
-            "os": "windows",
-            "driver": "llvm-mingw"
-          },
-          "public": {
-            "libs": [
-              "$vcpkgConfig/lib/liblua.dll.a"
-            ],
-            "defines": {
-              "LUA_BUILD_AS_DLL": null
-            }
-          },
-          "runtimeBins": [
-            "$vcpkgConfig/bin/liblua.dll"
-          ],
-          "install": {
-            "headers": [
-              { "from": "$vcpkgConfig/lib/liblua.dll.a", "to": "lib" }
-            ]
-          }
+          "when": { "os": "windows" },
+          "public": { "defines": { "LUA_BUILD_AS_DLL": null } }
         },
         {
-          "when": {
-            "os": "windows",
-            "driver": "msvc"
-          },
-          "public": {
-            "libs": [
-              "$vcpkgConfig/lib/lua.lib"
-            ],
-            "defines": {
-              "LUA_BUILD_AS_DLL": null
-            }
-          },
-          "runtimeBins": [
-            "$vcpkgConfig/bin/lua.dll"
-          ],
-          "install": {
-            "headers": [
-              { "from": "$vcpkgConfig/lib/lua.lib", "to": "lib" }
-            ]
-          }
-        },
-        {
-          "when": {
-            "os": [
-              "linux",
-              "macos",
-              "android"
-            ]
-          },
-          "public": {
-            "libs": [
-              "$vcpkgConfig/lib/liblua.a"
-            ],
-            "linkFlags": [
-              "-lm"
-            ]
-          },
-          "install": {
-            "headers": [
-              { "from": "$vcpkgConfig/lib/liblua.a", "to": "lib" }
-            ]
-          }
+          "when": { "os": ["linux", "macos", "android"] },
+          "public": { "linkFlags": ["-lm"] }
         }
-      ],
-      "install": {
-        "headers": [
-          { "from": "$vcpkg/include/lua*.h", "to": "include" },
-          { "from": "$vcpkg/include/lua.hpp", "to": "include" },
-          { "from": "$vcpkg/include/lauxlib.h", "to": "include" },
-          { "from": "$vcpkg/share/lua/copyright", "to": "share/licenses/lua" }
-        ]
-      }
+      ]
     },
     "vcpkg_qjs": {
-      "kind": "prebuilt",
-      "public": {
-        "requiredIncludeDirs": [
-          "$vcpkg/include"
-        ]
-      },
+      "kind": "external",
+      "package": { "provider": "vcpkg", "name": "quickjs-ng" },
       "variants": [
         {
-          "when": {
-            "driver": "msvc"
-          },
-          "public": {
-            "libs": [
-              "$vcpkgConfig/lib/qjs.lib"
-            ]
-          },
-          "install": {
-            "headers": [
-              { "from": "$vcpkgConfig/lib/qjs.lib", "to": "lib" }
-            ]
-          }
-        },
-        {
-          "when": {
-            "driver": [
-              "llvm-mingw",
-              "gcc",
-              "clang"
-            ]
-          },
-          "public": {
-            "libs": [
-              "$vcpkgConfig/lib/libqjs.a"
-            ]
-          },
-          "install": {
-            "headers": [
-              { "from": "$vcpkgConfig/lib/libqjs.a", "to": "lib" }
-            ]
-          }
-        },
-        {
-          "when": {
-            "os": [
-              "linux",
-              "macos",
-              "android"
-            ]
-          },
-          "public": {
-            "libs": [
-              "m"
-            ]
-          }
+          "when": { "os": ["linux", "macos", "android"] },
+          "public": { "linkFlags": ["-lm"] }
         }
-      ],
-      "install": {
-        "headers": [
-          { "from": "$vcpkg/include/quickjs.h", "to": "include" },
-          { "from": "$vcpkg/share/quickjs-ng/copyright", "to": "share/licenses/quickjs-ng" }
-        ]
-      }
+      ]
     }
   }
 }

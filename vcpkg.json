@@ -3,10 +3,7 @@
   "version-semver": "0.1.13",
   "dependencies": [
     "lua",
-    "quickjs-ng",
-    {
-      "name": "zstd"
-    }
+    "quickjs-ng"
   ],
   "builtin-baseline": "b1b19307e2d2ec1eefbdb7ea069de7d4bcd31f01"
 }
