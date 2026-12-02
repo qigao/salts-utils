@@ -21,11 +21,11 @@
           "salts_quickjs_binding",
           "cmeta_cstl",
           "data_bind_producer",
-          "saltsbase_tinytest",
+          "tinytest",
           "vcpkg_qjs",
           "salts_bindings",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [
@@ -73,11 +73,11 @@
         ],
         "deps": [
           "salts_quickjs_binding",
-          "saltsbase_tinytest",
+          "tinytest",
           "vcpkg_qjs",
           "salts_bindings",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [

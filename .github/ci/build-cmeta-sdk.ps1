@@ -16,12 +16,18 @@ $manifest.presets['salts-utils-sdk'] = @{ inherits = $env:CI_PRESET; tests = $fa
 $manifest | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath $manifestPath -Encoding utf8
 
 $output = [IO.Path]::GetFullPath("build/$env:SDK_PROFILE/cmeta")
-$prefix = "$output/stage"
+$versions = "$env:SALTS_BASE_VERSION-$env:CMETA_VERSION"
+$prefix = "$output/sdk-$versions"
+# Base and CMeta package manifests must resolve shared runtime files to one path.
+slate fs copy-dir $env:SALTS_BASE_ROOT $prefix
+
 slate install --root $root --preset salts-utils-sdk --platform $env:SLATE_PLATFORM `
-  --compiler $env:SLATE_COMPILER --build-dir "$output/slate" --components runtime,dev --prefix $prefix
+  --compiler $env:SLATE_COMPILER --build-dir "$output/slate-$versions" --components runtime,dev --prefix $prefix
 
 $package = Get-Content -LiteralPath "$prefix/share/slate/cmeta_cmeta/pkg.json" -Raw | ConvertFrom-Json
 if ($package.version -cne $env:CMETA_VERSION) {
   throw "Installed CMeta package version differs from CMETA_VERSION=$env:CMETA_VERSION"
 }
-"CMETA_ROOT=$($prefix.Replace('\', '/'))" >> $env:GITHUB_ENV
+$sdk = $prefix.Replace('\', '/')
+"SALTS_BASE_ROOT=$sdk" >> $env:GITHUB_ENV
+"CMETA_ROOT=$sdk" >> $env:GITHUB_ENV

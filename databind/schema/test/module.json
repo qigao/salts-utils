@@ -33,11 +33,11 @@
           "deps": [
             "databind_schema",
             "databind_binary_contract",
-            "saltsbase_tinytest",
+            "tinytest",
             "databind_idl",
             "cmeta_cmeta",
-            "saltsbase_cserde",
-            "saltsbase_core"
+            "cserde",
+            "salts"
           ]
         },
         "variants": [
@@ -92,11 +92,11 @@
           "deps": [
             "databind_schema",
             "databind_binary_contract",
-            "saltsbase_tinytest",
+            "tinytest",
             "databind_idl",
             "cmeta_cmeta",
-            "saltsbase_cserde",
-            "saltsbase_core",
+            "cserde",
+            "salts",
             "databind_schema_test_codegen"
           ]
         },
@@ -157,11 +157,11 @@
         "deps": [
           "databind_schema",
           "databind_binary_contract",
-          "saltsbase_tinytest",
+          "tinytest",
           "databind_idl",
           "cmeta_cmeta",
-          "saltsbase_cserde",
-          "saltsbase_core"
+          "cserde",
+          "salts"
         ]
       },
       "variants": [
@@ -210,7 +210,7 @@
         "deps": [
           "databind_schema",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       }
     },
@@ -236,11 +236,11 @@
         "deps": [
           "databind_schema",
           "databind_binary_contract",
-          "saltsbase_tinytest",
+          "tinytest",
           "databind_idl",
           "cmeta_cmeta",
-          "saltsbase_cserde",
-          "saltsbase_core",
+          "cserde",
+          "salts",
           "databind_binary_format_objects"
         ]
       },
@@ -292,10 +292,10 @@
         "deps": [
           "databind_binary_contract",
           "databind_idl",
-          "saltsbase_cserde",
+          "cserde",
           "databind_schema",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "databind_binary_format_objects"
         ]
       },

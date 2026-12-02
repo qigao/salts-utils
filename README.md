@@ -27,7 +27,7 @@ your compiler and architecture. See [Upstream dependency versions](#upstream-dep
 
 ## Build with Slate
 
-The project uses [Slate 0.1.21](https://github.com/qigao/slates-build/releases/tag/v0.1.21),
+The project uses [Slate 0.1.22](https://github.com/qigao/slates-build/releases/tag/v0.1.22),
 Ninja and Python 3.12. Run commands from the repository root. Slate reads the
 declared settings from `.env`. A value in the parent process takes precedence.
 Linux and macOS builds also require `llvm-ar` on `PATH`.
@@ -48,8 +48,8 @@ explicit toolchain, for example `--platform linux-x64 --compiler clang`.
 Windows x64 MSVC uses the `release-msvc` and `tests-msvc` presets. MSVC ARM64
 uses `release-msvc-arm64` and `tests-msvc-arm64` with optimization disabled
 in the Release configuration. Point `VSDEVCMD_BAT`, `VCPKG_INSTALLED_DIR_MSVC`,
-`SALTS_BASE_ROOT_MSVC` and
-`CMETA_ROOT_MSVC` at the matching tools and SDKs. `debug-msvc` selects the x64
+`SALTS_BASE_ROOT` and `CMETA_ROOT` at the matching tools and SDKs. Select the
+SDK prefix for that compiler and architecture. `debug-msvc` selects the x64
 Debug CRT and requires Debug MSVC SDKs. `debug-mingw` selects LLVM-MinGW x64,
 and `debug-tests` enables tests for the selected debug toolchain.
 
@@ -101,8 +101,8 @@ version never overwrites an old SDK. The build consumes the selected SDKs
 and the exact host-tool package locks.
 
 CI selects local shared actions from the chosen infrastructure checkout.
-PR and master defaults pin vcpkg-cache 0.1.9, SaltsBase 0.1.11 and the
-immutable CMeta 0.1.13 source `6ff225143afee9beb66270c0dcf7992cbf895a5d`.
+PR and master defaults pin vcpkg-cache 0.1.9, SaltsBase 0.1.15 and the
+immutable CMeta 0.1.13 source `dd605c8bd37381a93fdcb0fa38f2d00ae6ce614f`.
 The existing prepare job distributes verified inputs to the full graph.
 Manual dispatch can explicitly select another matched input set. No stale
 repository variable or old SDK fallback.
@@ -113,19 +113,17 @@ release no longer requires editing a digest table for every platform. SDK
 manifests, compiler/ABI selection and product tests remain mandatory. To roll
 back, choose the previous exact release and restore into its own directory.
 
-`SALTS_BASE_VERSION` selects the exact installed SDK at `SALTS_BASE_ROOT`;
-`CMETA_VERSION` selects the installed SDK at `CMETA_ROOT`. CMeta must itself be
-built against the same Base version. Native platform/FS/process/parser/Unicode
-facilities come from Base. CMeta, CFlow, CSTL and Plugin come from CMeta. The
-product does not depend on the old monorepo SaltsCore SDK.
+`SALTS_BASE_VERSION` selects the exact Base SDK. Restore it for the chosen
+compiler, architecture and configuration. Use `CMETA_REF` to select the
+CMeta source that builds against that Base SDK. SaltsUtils imports the
+installed `share/slate/<target>/pkg.json` files emitted by the two producers.
 
-Use the published CMeta SDK for the matching compiler and architecture where
-available. For MSVC, build the v0.1.13 source with Slate against the matching
-SaltsBase 0.1.11 SDK and set `CMETA_ROOT_MSVC` to the install prefix.
-[CMeta v0.1.13 SDKs](https://github.com/qigao/cmeta/releases/tag/v0.1.13)
-
-In CI, `.github/ci/build-cmeta-sdk.ps1` builds CMeta from the pinned source using
-the corresponding Slate preset and installs the SDK at `CMETA_ROOT`.
+Copy the restored Base SDK into a fresh prefix with `slate fs copy-dir`.
+Build CMeta from the pinned source against the restored Base SDK and install
+its `runtime,dev` components into the new prefix. Set `SALTS_BASE_ROOT` and
+`CMETA_ROOT` to this prefix so both package manifests resolve shared runtime
+files to one path. Keep a separate prefix for each version and toolchain.
+`.github/ci/build-cmeta-sdk.ps1` performs these steps for each CI profile.
 
 The version in `slate.json` identifies the SDK. The manifests build C11 and
 C++17, keep Unix library code position-independent and declare the POSIX

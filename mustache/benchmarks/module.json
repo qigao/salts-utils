@@ -23,11 +23,11 @@
         ],
         "deps": [
           "mustache",
-          "saltsbase_json",
-          "saltsbase_tinytest",
-          "saltsbase_xml",
-          "saltsbase_query",
-          "saltsbase_core"
+          "json_parser",
+          "tinytest",
+          "xml_parser",
+          "query_vm",
+          "salts"
         ]
       },
       "variants": [

@@ -22,7 +22,7 @@
           "data_bind",
           "databind_compiler_tests_socket_codegen",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "runtimeDeps": [

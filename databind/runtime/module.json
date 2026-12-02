@@ -42,10 +42,10 @@
           "../formats/binary/include"
         ],
         "deps": [
-          "saltsbase_core",
+          "salts",
           "cmeta_cmeta",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow"
         ]
       },
@@ -59,11 +59,12 @@
         ],
         "deps": [
           "databind_monocypher",
-          "saltsbase_json_cserde",
-          "saltsbase_yaml_json",
-          "saltsbase_csv",
-          "saltsbase_xml",
-          "saltsbase_datetime",
+          "json_cserde_adapter",
+          "cyaml_json_adapter",
+          "csv_parser",
+          "xml_parser",
+          "salts_parser_regex",
+          "datetime_parser",
           "databind_schema",
           "databind_idl",
           "databind_binary_contract"

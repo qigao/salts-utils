@@ -23,12 +23,12 @@
           "salts_lua_binding",
           "salts_quickjs_binding",
           "data_bind_producer",
-          "saltsbase_tinytest",
+          "tinytest",
           "vcpkg_lua",
           "vcpkg_qjs",
           "salts_bindings",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       }
     }

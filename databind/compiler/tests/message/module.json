@@ -30,14 +30,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_compiler_tests_message_codegen"
         ]
       },
@@ -110,19 +110,19 @@
         ],
         "deps": [
           "databind_idl",
-          "saltsbase_tinytest",
+          "tinytest",
           "databind_binding_compiler",
-          "saltsbase_cmd",
-          "saltsbase_dotenv",
+          "cmd_parser",
+          "dotenv_parser",
           "mustache",
-          "saltsbase_xml",
-          "saltsbase_json",
-          "saltsbase_query",
+          "xml_parser",
+          "json_parser",
+          "query_vm",
           "databind_binary_contract",
-          "saltsbase_cserde",
+          "cserde",
           "databind_schema",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "databind_compiler_tests_message_codegen"
         ],
         "defines": {
@@ -186,16 +186,16 @@
           "../../../formats/binary/include"
         ],
         "deps": [
-          "saltsbase_tinytest",
+          "tinytest",
           "databind_message_native_artifact_fixture_native",
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_compiler_tests_message_codegen"
         ]
       },
@@ -254,16 +254,16 @@
           "../../../formats/binary/include"
         ],
         "deps": [
-          "saltsbase_tinytest",
+          "tinytest",
           "databind_nested_native_generics_fixture_native",
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_compiler_tests_message_codegen"
         ]
       },
@@ -322,13 +322,13 @@
         "deps": [
           "data_bind",
           "cmeta_cflow",
-          "saltsbase_tinytest",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
+          "tinytest",
+          "native_io",
+          "coroutine",
           "cmeta_cstl",
           "cmeta_cmeta",
-          "saltsbase_core",
-          "saltsbase_cserde",
+          "salts",
+          "cserde",
           "databind_compiler_tests_message_codegen"
         ]
       },

@@ -37,12 +37,12 @@
             "$builddir/jinja/test/.."
           ],
           "deps": [
-            "saltsbase_unicode",
+            "unicode",
             "cmeta_cstl",
-            "saltsbase_tinytest",
-            "saltsbase_simd",
+            "tinytest",
+            "simd",
             "cmeta_cmeta",
-            "saltsbase_core",
+            "salts",
             "jinja_codegen"
           ]
         },
@@ -97,9 +97,9 @@
           ],
           "deps": [
             "jinja_cmeta",
-            "saltsbase_tinytest",
+            "tinytest",
             "cmeta_cmeta",
-            "saltsbase_core"
+            "salts"
           ]
         },
         "variants": [
@@ -187,10 +187,10 @@
           "deps": [
             "cmeta_cmeta",
             "cmeta_cstl",
-            "saltsbase_unicode",
-            "saltsbase_tinytest",
-            "saltsbase_core",
-            "saltsbase_simd",
+            "unicode",
+            "tinytest",
+            "salts",
+            "simd",
             "jinja_codegen"
           ]
         },
@@ -263,9 +263,9 @@
         ],
         "deps": [
           "jinja_cmeta",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [
@@ -319,10 +319,10 @@
         ],
         "deps": [
           "jinja_cmeta",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [
@@ -378,9 +378,9 @@
         "deps": [
           "jinja_cmeta",
           "cmeta_cstl",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [
@@ -434,9 +434,9 @@
         ],
         "deps": [
           "jinja_cmeta",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       }
     },
@@ -463,9 +463,9 @@
         ],
         "deps": [
           "jinja_cmeta",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [
@@ -544,10 +544,10 @@
         "deps": [
           "cmeta_cmeta",
           "cmeta_cstl",
-          "saltsbase_unicode",
-          "saltsbase_tinytest",
-          "saltsbase_core",
-          "saltsbase_simd",
+          "unicode",
+          "tinytest",
+          "salts",
+          "simd",
           "jinja_codegen"
         ]
       },
@@ -615,9 +615,9 @@
         ],
         "deps": [
           "jinja_cmeta",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [
@@ -678,12 +678,12 @@
           "$builddir/jinja/test/.."
         ],
         "deps": [
-          "saltsbase_unicode",
+          "unicode",
           "cmeta_cstl",
-          "saltsbase_tinytest",
-          "saltsbase_simd",
+          "tinytest",
+          "simd",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "jinja_codegen"
         ]
       },
@@ -745,12 +745,12 @@
           "$builddir/jinja/test/.."
         ],
         "deps": [
-          "saltsbase_unicode",
+          "unicode",
           "cmeta_cstl",
-          "saltsbase_tinytest",
-          "saltsbase_simd",
+          "tinytest",
+          "simd",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "jinja_codegen"
         ]
       },
@@ -806,9 +806,9 @@
         "deps": [
           "jinja_cmeta",
           "cmeta_cstl",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [
@@ -864,9 +864,9 @@
         "deps": [
           "jinja_cmeta",
           "cmeta_cstl",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [

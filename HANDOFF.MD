@@ -1,3 +1,29 @@
+## Composing the installed Slate SDKs
+
+- Base and CMeta package manifests resolve link inputs and runtime files
+  relative to their own install prefix. CMeta's package metadata includes
+  transitive Base runtime paths. Pointing each manifest at a separate copy
+  of the same Base DLL makes Slate report a runtime staging collision.
+- Copy the verified Base installation to a toolchain-specific prefix and
+  install CMeta there against that Base version. Use the new prefix for both
+  `SALTS_BASE_ROOT` and `CMETA_ROOT`. The CI helper applies this composition
+  and preserves the Base restore receipt. A local Windows x64 LLVM-MinGW run
+  of the helper verified the Base DLL hash and passed `test_mustache_xml`.
+- The root package imports also expose a build-order dependency for native
+  code generation. Slate's task tool edge must wait for the executable and
+  its staged DLLs. The focused `test_databind_component_candidate_codegen_content`
+  reproduced the missing-DLL startup failure on Slate 0.1.21 and passed with
+  [Slate #18](https://github.com/qigao/slates-build/pull/18).
+- With the composed Windows x64 SDKs, `slate test --filter test_mustache`,
+  `slate test --label jinja` and
+  `slate test --filter test_databind_component_candidate_codegen_content`
+  passed under `tests` with LLVM-MinGW and `tests-msvc` with MSVC.
+- DataBind imports the `salts_parser_regex` SDK from Base 0.1.15. The
+  `test_data_bind_validation_plan` suite passed on each Windows x64 toolchain
+  using `<salts_parser/regex.h>`. The complete `slate build`, `slate test`
+  and `slate install --components runtime,dev` also passed with Slate 0.1.22
+  using the same presets. Both toolchains passed 188 test targets.
+
 ## Android shared-library alignment
 
 The 0.1.11 Android DataBind library had 4 KiB ELF LOAD alignment in both

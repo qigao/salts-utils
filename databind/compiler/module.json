@@ -45,17 +45,17 @@
         "deps": [
           "databind_binding_compiler",
           "databind_idl",
-          "saltsbase_cmd",
-          "saltsbase_dotenv",
+          "cmd_parser",
+          "dotenv_parser",
           "mustache",
-          "saltsbase_xml",
-          "saltsbase_json",
-          "saltsbase_query",
+          "xml_parser",
+          "json_parser",
+          "query_vm",
           "databind_binary_contract",
           "databind_schema",
           "cmeta_cmeta",
-          "saltsbase_core",
-          "saltsbase_cserde"
+          "salts",
+          "cserde"
         ]
       },
       "preTasks": [
