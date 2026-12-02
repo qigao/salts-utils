@@ -18,7 +18,7 @@
           "include"
         ],
         "deps": [
-          "saltsbase_core"
+          "salts"
         ]
       },
       "private": {
@@ -26,8 +26,8 @@
           "src"
         ],
         "deps": [
-          "saltsbase_json",
-          "saltsbase_xml"
+          "json_parser",
+          "xml_parser"
         ]
       },
       "variants": [
@@ -79,10 +79,10 @@
         ],
         "deps": [
           "mustache",
-          "saltsbase_json",
-          "saltsbase_xml",
-          "saltsbase_query",
-          "saltsbase_core"
+          "json_parser",
+          "xml_parser",
+          "query_vm",
+          "salts"
         ]
       },
       "variants": [
@@ -126,10 +126,10 @@
         ],
         "deps": [
           "mustache",
-          "saltsbase_xml",
-          "saltsbase_json",
-          "saltsbase_query",
-          "saltsbase_core"
+          "xml_parser",
+          "json_parser",
+          "query_vm",
+          "salts"
         ]
       },
       "variants": [

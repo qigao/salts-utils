@@ -40,7 +40,7 @@
         ],
         "deps": [
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "private": {
@@ -50,7 +50,7 @@
           "$builddir/jinja"
         ],
         "deps": [
-          "saltsbase_unicode",
+          "unicode",
           "cmeta_cstl",
           "jinja_codegen"
         ],

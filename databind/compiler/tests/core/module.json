@@ -38,19 +38,19 @@
         ],
         "deps": [
           "databind_idl",
-          "saltsbase_tinytest",
+          "tinytest",
           "databind_binding_compiler",
-          "saltsbase_cmd",
-          "saltsbase_dotenv",
+          "cmd_parser",
+          "dotenv_parser",
           "mustache",
-          "saltsbase_xml",
-          "saltsbase_json",
-          "saltsbase_query",
+          "xml_parser",
+          "json_parser",
+          "query_vm",
           "databind_binary_contract",
-          "saltsbase_cserde",
+          "cserde",
           "databind_schema",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ],
         "defines": {
           "CPP_TYPES_TEMPLATE_FILE": "\"$root/databind/compiler/templates/cpp/cpp_types.mustache\"",
@@ -128,19 +128,19 @@
         ],
         "deps": [
           "databind_idl",
-          "saltsbase_tinytest",
+          "tinytest",
           "databind_binding_compiler",
-          "saltsbase_cmd",
-          "saltsbase_dotenv",
+          "cmd_parser",
+          "dotenv_parser",
           "mustache",
-          "saltsbase_xml",
-          "saltsbase_json",
-          "saltsbase_query",
+          "xml_parser",
+          "json_parser",
+          "query_vm",
           "databind_binary_contract",
-          "saltsbase_cserde",
+          "cserde",
           "databind_schema",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ],
         "defines": {
           "TBE_COMPILER_RESOURCE_DIR": "\"$root/databind/compiler\""

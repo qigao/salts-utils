@@ -18,7 +18,7 @@
         "deps": [
           "databind_compiler_tests_projection_codegen",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ],
         "defines": {
           "DATABIND_NATIVE_ENABLE_CMETA": null,
@@ -74,7 +74,7 @@
         "deps": [
           "databind_compiler_tests_projection_codegen",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ],
         "defines": {
           "DATABIND_NATIVE_ENABLE_CMETA": null,
@@ -130,7 +130,7 @@
         "deps": [
           "databind_compiler_tests_projection_codegen",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ],
         "defines": {
           "DATABIND_NATIVE_ENABLE_CMETA": null,
@@ -186,7 +186,7 @@
         "deps": [
           "databind_compiler_tests_projection_codegen",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ],
         "defines": {
           "DATABIND_NATIVE_ENABLE_CMETA": null,

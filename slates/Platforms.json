@@ -117,11 +117,7 @@
       "cc": "${envPath:LLVM_MINGW_ROOT}/bin/x86_64-w64-mingw32-clang.exe",
       "cxx": "${envPath:LLVM_MINGW_ROOT}/bin/x86_64-w64-mingw32-clang++.exe",
       "ar": "${envPath:LLVM_MINGW_ROOT}/bin/llvm-ar.exe",
-      "ld": "${envPath:LLVM_MINGW_ROOT}/bin/x86_64-w64-mingw32-clang++.exe",
-      "runtimeBins": [
-        "${envPath:LLVM_MINGW_ROOT}/x86_64-w64-mingw32/bin/libc++.dll",
-        "${envPath:LLVM_MINGW_ROOT}/x86_64-w64-mingw32/bin/libunwind.dll"
-      ]
+      "ld": "${envPath:LLVM_MINGW_ROOT}/bin/x86_64-w64-mingw32-clang++.exe"
     },
     "msvc-win64": {
       "driver": "msvc",
@@ -137,11 +133,7 @@
       "cc": "${envPath:LLVM_MINGW_ROOT}/bin/aarch64-w64-mingw32-clang.exe",
       "cxx": "${envPath:LLVM_MINGW_ROOT}/bin/aarch64-w64-mingw32-clang++.exe",
       "ar": "${envPath:LLVM_MINGW_ROOT}/bin/llvm-ar.exe",
-      "ld": "${envPath:LLVM_MINGW_ROOT}/bin/aarch64-w64-mingw32-clang++.exe",
-      "runtimeBins": [
-        "${envPath:LLVM_MINGW_ROOT}/aarch64-w64-mingw32/bin/libc++.dll",
-        "${envPath:LLVM_MINGW_ROOT}/aarch64-w64-mingw32/bin/libunwind.dll"
-      ]
+      "ld": "${envPath:LLVM_MINGW_ROOT}/bin/aarch64-w64-mingw32-clang++.exe"
     },
     "msvc-arm64": {
       "driver": "msvc",
@@ -184,10 +176,7 @@
       "ar": "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/bin/llvm-ar${host:exe}",
       "ld": "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/bin/clang++${host:exe}",
       "triple": "x86_64-linux-android26",
-      "sysroot": "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/sysroot",
-      "runtimeBins": [
-        "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so"
-      ]
+      "sysroot": "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/sysroot"
     },
     "gcc-linux-arm64": {
       "driver": "gcc",
@@ -223,10 +212,7 @@
       "ar": "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/bin/llvm-ar${host:exe}",
       "ld": "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/bin/clang++${host:exe}",
       "triple": "aarch64-linux-android26",
-      "sysroot": "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/sysroot",
-      "runtimeBins": [
-        "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
-      ]
+      "sysroot": "${envPath:ANDROID_NDK_TOOLCHAIN_DIR}/sysroot"
     }
   }
 }

@@ -25,9 +25,9 @@
         ],
         "deps": [
           "jinja_cmeta",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [

@@ -17,7 +17,7 @@
         ],
         "deps": [
           "databind_idl",
-          "saltsbase_cserde"
+          "cserde"
         ]
       },
       "private": {
@@ -30,7 +30,7 @@
         ],
         "deps": [
           "databind_schema",
-          "saltsbase_core",
+          "salts",
           "cmeta_cmeta"
         ]
       },

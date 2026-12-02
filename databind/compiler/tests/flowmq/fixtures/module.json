@@ -22,7 +22,7 @@
           "data_bind",
           "databind_compiler_tests_flowmq_codegen",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "runtimeDeps": [
@@ -77,7 +77,7 @@
           "data_bind",
           "databind_compiler_tests_flowmq_codegen",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "runtimeDeps": [

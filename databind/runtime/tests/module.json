@@ -32,14 +32,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -92,14 +92,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -149,14 +149,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       }
@@ -188,14 +188,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -251,14 +251,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -314,14 +314,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -371,14 +371,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -434,14 +434,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -492,12 +492,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       }
@@ -523,14 +523,14 @@
         "deps": [
           "data_bind",
           "databind_schema",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
+          "native_io",
+          "coroutine",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -581,12 +581,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -637,12 +637,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       }
@@ -666,14 +666,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -729,14 +729,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -787,12 +787,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       }
@@ -817,12 +817,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -879,17 +879,17 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
-          "saltsbase_csv",
-          "saltsbase_json",
+          "tinytest",
+          "csv_parser",
+          "json_parser",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
-          "saltsbase_query",
+          "native_io",
+          "coroutine",
+          "salts",
+          "query_vm",
           "databind_runtime_codegen"
         ]
       },
@@ -947,12 +947,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       }
@@ -977,12 +977,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1033,12 +1033,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1097,14 +1097,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1161,14 +1161,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1228,12 +1228,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       }
@@ -1263,14 +1263,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1329,13 +1329,13 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
+          "native_io",
+          "coroutine",
           "cmeta_plugin",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "databind_runtime_codegen"
         ]
       }
@@ -1359,14 +1359,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1423,14 +1423,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1480,14 +1480,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1538,12 +1538,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1593,14 +1593,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1650,14 +1650,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1714,14 +1714,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1779,12 +1779,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       }
@@ -1809,12 +1809,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1870,14 +1870,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1927,14 +1927,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -1985,12 +1985,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -2041,12 +2041,12 @@
         "deps": [
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -2098,14 +2098,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -2160,14 +2160,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -2222,17 +2222,17 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
-          "saltsbase_json",
-          "saltsbase_json_cserde",
+          "tinytest",
+          "json_parser",
+          "json_cserde_adapter",
           "cmeta_cstl",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
-          "saltsbase_query",
-          "saltsbase_cserde",
+          "native_io",
+          "coroutine",
+          "salts",
+          "query_vm",
+          "cserde",
           "databind_runtime_codegen"
         ]
       },
@@ -2298,14 +2298,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -2369,14 +2369,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -2438,14 +2438,14 @@
         ],
         "deps": [
           "data_bind",
-          "saltsbase_tinytest",
+          "tinytest",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
           "cmeta_cmeta",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
-          "saltsbase_core",
+          "native_io",
+          "coroutine",
+          "salts",
           "databind_runtime_codegen"
         ]
       },
@@ -2501,15 +2501,15 @@
         "deps": [
           "tbe_cmeta_graph_public_fixture",
           "databind_schema",
-          "saltsbase_tinytest",
+          "tinytest",
           "data_bind",
           "cmeta_cstl",
-          "saltsbase_cserde",
+          "cserde",
           "cmeta_cflow",
-          "saltsbase_native_io",
-          "saltsbase_coroutine",
+          "native_io",
+          "coroutine",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "databind_runtime_codegen"
         ]
       },

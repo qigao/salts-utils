@@ -27,7 +27,7 @@
           "data_bind_producer",
           "salts_bindings",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [

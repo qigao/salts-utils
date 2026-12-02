@@ -37,7 +37,7 @@
         ],
         "deps": [
           "databind_schema",
-          "saltsbase_core",
+          "salts",
           "databind_idl_parser_codegen",
           "cmeta_cmeta"
         ]

@@ -3,8 +3,6 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 if ($env:SLATE_COMPILER -eq 'msvc') {
   $env:VCPKG_INSTALLED_DIR_MSVC = $env:VCPKG_INSTALLED_DIR
-  $env:SALTS_BASE_ROOT_MSVC = $env:SALTS_BASE_ROOT
-  $env:CMETA_ROOT_MSVC = $env:CMETA_ROOT
 }
 
 $output = "build/$env:CI_PRESET"

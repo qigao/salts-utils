@@ -14,8 +14,8 @@
       },
       "private": {
         "deps": [
-          "saltsbase_tinytest",
-          "saltsbase_core"
+          "tinytest",
+          "salts"
         ]
       },
       "variants": [
@@ -68,11 +68,11 @@
         "deps": [
           "databind_schema",
           "databind_binary_contract",
-          "saltsbase_tinytest",
+          "tinytest",
           "databind_idl",
           "cmeta_cmeta",
-          "saltsbase_cserde",
-          "saltsbase_core"
+          "cserde",
+          "salts"
         ]
       },
       "variants": [

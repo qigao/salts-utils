@@ -11,7 +11,7 @@
 #include "core/fmt.h"
 #include <core/scan.h>
 #include "node_tree.h"
-#include "core/re.h"
+#include <salts_parser/regex.h>
 #include "binary_scalar_profile.h"
 #include "schema_cmeta.h"
 #include "idl.h"

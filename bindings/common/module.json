@@ -17,7 +17,7 @@
       },
       "private": {
         "deps": [
-          "saltsbase_core"
+          "salts"
         ]
       },
       "variants": [

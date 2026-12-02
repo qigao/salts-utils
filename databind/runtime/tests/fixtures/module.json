@@ -173,7 +173,7 @@
           "data_bind",
           "databind_runtime_codegen",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       },
       "runtimeDeps": [

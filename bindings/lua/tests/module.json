@@ -18,10 +18,10 @@
         ],
         "deps": [
           "salts_lua_binding",
-          "saltsbase_tinytest",
+          "tinytest",
           "salts_bindings",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "vcpkg_lua"
         ]
       },
@@ -70,10 +70,10 @@
         ],
         "deps": [
           "salts_lua_binding",
-          "saltsbase_tinytest",
+          "tinytest",
           "salts_bindings",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "vcpkg_lua"
         ]
       },
@@ -122,10 +122,10 @@
         ],
         "deps": [
           "salts_lua_binding",
-          "saltsbase_tinytest",
+          "tinytest",
           "salts_bindings",
           "cmeta_cmeta",
-          "saltsbase_core",
+          "salts",
           "vcpkg_lua"
         ]
       },

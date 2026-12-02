@@ -19,7 +19,7 @@
         "deps": [
           "jinja_cmeta",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ]
       }
     }

@@ -44,19 +44,19 @@
         ],
         "deps": [
           "databind_idl",
-          "saltsbase_tinytest",
+          "tinytest",
           "databind_binding_compiler",
-          "saltsbase_cmd",
-          "saltsbase_dotenv",
+          "cmd_parser",
+          "dotenv_parser",
           "mustache",
-          "saltsbase_xml",
-          "saltsbase_json",
-          "saltsbase_query",
+          "xml_parser",
+          "json_parser",
+          "query_vm",
           "databind_binary_contract",
-          "saltsbase_cserde",
+          "cserde",
           "databind_schema",
           "cmeta_cmeta",
-          "saltsbase_core"
+          "salts"
         ],
         "defines": {
           "OPENAPI_BYTES_SIZE_SCHEMA": "\"$root/databind/compiler/tests/openapi/test_openapi_bytes_size.schema\"",
