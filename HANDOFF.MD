@@ -24,6 +24,14 @@
   and `slate install --components runtime,dev` also passed with Slate 0.1.22
   using the same presets. Both toolchains passed 188 test targets.
 
+- On ELF targets, the linker can resolve the shared libraries needed by
+  `libjinja_cmeta.so` during linking. Slate 0.1.22 stops dependency traversal
+  at shared libraries and stages their indirect runtime files on separate
+  edges. Jinja's tests, fixtures and benchmark declare Base's `unicode`
+  package directly so the linker uses the installed file. The GCC ARM64
+  failure showed that a runtime alias alone can start staging too late.
+  [CI diagnostics](https://github.com/qigao/salts-utils/actions/runs/46835244342)
+
 ## Android shared-library alignment
 
 The 0.1.11 Android DataBind library had 4 KiB ELF LOAD alignment in both

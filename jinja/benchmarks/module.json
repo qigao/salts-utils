@@ -25,6 +25,7 @@
         ],
         "deps": [
           "jinja_cmeta",
+          "unicode",
           "tinytest",
           "cmeta_cmeta",
           "salts"
