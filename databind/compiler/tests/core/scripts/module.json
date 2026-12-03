@@ -5,19 +5,17 @@
       "when": {
         "native": true
       },
+      "runtimeDeps": ["salts-idlc"],
       "test": {
-        "tool": "cmake",
+        "tool": "python",
         "args": [
-          "-DDATABIND_SOURCE_ROOT=$root/databind",
-          "-P",
-          "$root/databind/compiler/tests/core/test_idl_host_command.cmake"
+          "$root/databind/compiler/tests/core/test_idl_host_command.py",
+          "${artifact:salts-idlc}",
+          "$root/databind/compiler/tests/core/example.schema"
         ],
         "labels": [
-          "cmake",
           "compiler",
-          "databind",
-          "installed",
-          "windows"
+          "databind"
         ]
       }
     }

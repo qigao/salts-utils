@@ -62,37 +62,23 @@ Slate builds `salts-idlc` from `databind/compiler/module.json`. Use it as a
 SDK compiler for a cross build. List the schema and any projection config as
 inputs and declare each generated file as an output.
 
-CMake consumers use the installed `IDL.cmake` frontend.
+For a message with a Binary codec, pass the generator these arguments:
 
-`salts_idl_target()` accepts an optional `FOLDER` argument for IDE grouping:
-
-```cmake
-salts_idl_target(
-  TARGET app_messages
-  IDL "${CMAKE_CURRENT_SOURCE_DIR}/messages.schema"
-  ARTIFACTS MESSAGE
-  BINARY_CODEC
-  FOLDER "generated/message")
+```sh
+salts-idlc messages.schema --lang c --binary-codec \
+  --output messages_native.h --source-output messages_native.c
 ```
 
-For Contract-only C data types, select `TYPES` alone. This built-in
-`salts_idl_target()` mode emits only a NativeSourceIR C11 header and exposes
-an INTERFACE target linked to canonical Salts CSTL; it does not generate a
-Binary `*_native.c`, admit BinaryFormatPlan, or invent wire offsets:
+For Contract-only C data types, generate a NativeSourceIR C11 header. Link
+the canonical CSTL package in the consuming target.
 
-```cmake
-salts_idl_target(
-  TARGET native_contract
-  IDL "${CMAKE_CURRENT_SOURCE_DIR}/native_contract.schema"
-  ARTIFACTS TYPES)
-target_link_libraries(app PRIVATE native_contract_types)
+```sh
+salts-idlc native_contract.schema --lang c \
+  --output native_contract.h
 ```
 
-The generated header path is available as
-`native_contract_TYPES_HEADER`, and the target as
-`native_contract_TYPES_TARGET`. `TYPES` cannot be combined with transport or
-other artifact selections because that would conflate the type representation
-with their separate execution/binding ABI. Optional/nullable fields
+This command produces only the type representation. Transport and executable
+artifacts use separate generation options. Optional/nullable fields
 retain exact per-field `has_*/is_null_*` C11 bool storage outside the CMeta
 value graph. Under `DATABIND_NATIVE_ENABLE_CMETA` and
 `DATABIND_NATIVE_ENABLE_DATABIND`, generated
@@ -104,26 +90,18 @@ metadata**, not an executable CMeta VALUE provider; stateful records remain
 VIEW-only pending full canonical lifecycle and native MessagePlan admission.
 Contract-only NATIVE Service
 and PLUGIN function exports now use the exact NativeSourceIR Record/FunctionDesc
-contract for admitted VALUE records. Their public CMake targets omit the
-Binary serializer source when no codec/transport is requested. The Wasm host
+contract for admitted VALUE records. The compiler omits the Binary serializer
+source when the selection excludes codec and transport artifacts. The Wasm host
 wire bridge, typed-error Service, and presence/null overlays remain separate
 explicit format/ABI work, not compatibility fallbacks.
 
-Executable MESSAGE/WASM and formatted SOCKET/FLOWMQ generation still
-requires explicit `BINARY_CODEC` where its wire/native source has not yet
+Binary message and formatted transport generation still
+requires `--binary-codec` where its wire/native source has not yet
 adopted NativeSourceIR. NATIVE-only Service and PLUGIN-only Function exports
 without a transport instead consume Contract-only VALUE records and do not
 generate `*_native.c`. Optional/null/typed-error and non-VALUE shapes are
 rejected before publication; mixed Plugin or Native with transports requires
-explicit Binary. `ARTIFACTS TYPES` never admits `BINARY_CODEC`.
-
-The folder applies to the aggregate target, its `_idl_codegen` target, and all
-generated native, Plugin, Plugin client, or WASM library targets. Callers can
-group different artifact and transport templates under separate folder paths.
-Omitting `FOLDER` preserves the caller's `CMAKE_FOLDER`; specifying it without
-a value is a configuration error. It affects only IDE organization, not output
-paths, target names, dependencies, or generated content. IDE folders require
-`set_property(GLOBAL PROPERTY USE_FOLDERS ON)` in the consuming project.
+explicit Binary.
 
 The `databind/idl` manifest builds sources from `core`, `contract`, `frontend`
 and `parser`. The parser manifest owns the grammar generation tasks. Compiler
@@ -197,15 +175,10 @@ the lease on close. It does **not** publish a Binary codec or a synthetic
 DataBind catalog interface. Use `BINARY_CODEC` explicitly to request the
 separate legacy wire/catalog artifact.
 
-```cmake
-salts_idl_target(
-  TARGET calculator
-  IDL "${CMAKE_CURRENT_SOURCE_DIR}/calculator.schema"
-  COMPONENT "Example.Calculator"
-  VERSION "1.0.0"
-  ARTIFACT_NAME "calculator"
-  ARTIFACTS PLUGIN
-  SOURCES calculator_business.c)
+```sh
+salts-idlc calculator.schema --lang c --output calculator_native.h \
+  --artifacts plugin --component Example.Calculator \
+  --artifact-version 1.0.0 --artifact-name calculator
 ```
 
 ### Contract-only Plugin and Wasm Component
@@ -230,7 +203,7 @@ Binary `Record_t`, `*_BLOCK_LENGTH`, wire views or builders.
 
 `ARTIFACTS PLUGIN WASM` can share the no-codec type header; a formatted
 transport still requires an independently explicit Binary admission. Public
-`salts_idl_target()` no-codec Plugin/Wasm sources must not include or link
+no-codec Plugin/Wasm sources must not include or link
 `*_native.c`. Installed TurboWasm::Component runtime qualification uses
 the published Core Wasm fixture to execute the same u32 Component envelope.
 
@@ -238,9 +211,8 @@ the published Core Wasm fixture to execute the same u32 Component envelope.
 
 `ARTIFACTS NATIVE` publishes the generated Service metadata and executable
 adapters on the generated native target. Business implementations remain normal
-native target inputs: a build may attach them to the generated NATIVE target
-with ordinary CMake target composition, while Plugin keeps its dedicated
-`SOURCES/LIBRARIES` convenience contract.
+native target inputs. List them with the generated sources on the owning Slate
+target and declare any libraries in its dependencies.
 
 One NATIVE Service artifact publishes the canonical operation identity and
 execution capability together:

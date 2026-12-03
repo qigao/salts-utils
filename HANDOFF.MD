@@ -315,3 +315,7 @@ ELF LOAD check for all five shared libraries.
   Windows x64 with LLVM-MinGW. The resulting DataBind and Jinja manifests
   carry their exact Base and CMeta dependency versions. The local archive is
   a candidate for qualification by CI from a clean release commit.
+
+## Slate SDK 与 IDL 前端
+
+- 发布版本取自目标提交的 `slate.json`。主机工具和 triplet 锁移到 `slates/dependencies`。`test_idl_host_command` 使用构建树中的 `salts-idlc`，在含空格的目录生成 Binary 头文件和源码。在 0.1.14 开发线上，使用当时 CI 固定的 Slate 0.1.23，本机 LLVM-MinGW 测试及 SDK 安装通过。

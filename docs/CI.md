@@ -17,7 +17,7 @@ lanes also run the formal Slate test suite. [Root workflow](../.github/workflows
 - `SLATE_VERSION` selects the Slate CLI release. Preparation downloads the
   release archives and verifies `SHA256SUMS`. Each lane installs its host CLI.
 - The cache release supplies the original re2c and Lemon NuGet archives named
-  by `cmake/*.lock.json`. `slate exec restore-build-tools` uses the shared
+  by `slates/dependencies/*.lock.json`. `slate exec restore-build-tools` uses the shared
   restore helper to verify package identities and the host tools' companion files.
 
 The preparation job invokes CMeta's exact-ref SDK input entry point. It uses
@@ -54,10 +54,8 @@ a new package version and qualified artifacts for the exact source.
 
 The project previously maintained parallel CMake and Slate graphs. Slate
 became the source for compilation, fixture generation, test registration and
-installation. This keeps one graph for all modules and adds relocatable
-Slate package metadata. The SDK still ships the `Salts::` imported targets
-and `IDL.cmake` used by existing CMake consumers. This allows downstream
-projects to change build systems independently.
+installation. The SDK uses relocatable Slate package metadata for downstream
+consumers. IDL generation uses the installed `salts-idlc` executable.
 
 The pre-migration revision remains the rollback point for the producer build.
 Use that revision with its matched SDK inputs in a separate worktree. Published

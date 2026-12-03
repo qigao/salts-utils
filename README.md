@@ -61,8 +61,7 @@ produce an Android `salts-idlc`; run the compiler from a native SDK when
 generating code on the host.
 
 The VS Code Slate extension can select `tests` to browse and run native
-suites. The CMake SDK compatibility check `test_idl_host_command` needs CMake
-3.27 or newer. Module manifests register all fixtures and tests.
+suites. Module manifests register all fixtures and tests.
 
 ## Salts ecosystem
 
@@ -79,14 +78,14 @@ for the `VCPKG_CACHE_REPOSITORY_ROOT` checkout. Values contain the version
 without the `v` prefix; missing variables fail rather than choosing `latest`.
 The shared `resolve-release` entry point is required (not present in v0.1.2).
 
-The per-triplet files in `cmake/dependencies/` are release descriptors. Their
+The per-triplet files in `slates/dependencies/` are release descriptors. Their
 historical `.lock.json` suffix is retained; `source.kind=github-release`
 distinguishes them from generated literal URL/hash locks. Resolve the selected
 release into the build directory before restoring it:
 
 ```sh
 python "$VCPKG_CACHE_REPOSITORY_ROOT/scripts/restore-native-dependency.py" resolve-release \
-  "cmake/dependencies/$VCPKG_TARGET_TRIPLET.lock.json" \
+  "slates/dependencies/$VCPKG_TARGET_TRIPLET.lock.json" \
   --output-lock "build/dependencies/$VCPKG_TARGET_TRIPLET.lock.json"
 python "$VCPKG_CACHE_REPOSITORY_ROOT/scripts/restore-native-dependency.py" locked \
   "build/dependencies/$VCPKG_TARGET_TRIPLET.lock.json" \
@@ -154,8 +153,8 @@ with the matching compiler and rebuild consumers after switching SDK headers.
 
 ## Host generators
 
-Restore re2c and Lemon from the versions pinned in `cmake/re2c.lock.json`
-and `cmake/lemon.lock.json`. `slate exec restore-build-tools` uses the shared
+Restore re2c and Lemon from the lock files in `slates/dependencies`.
+`slate exec restore-build-tools` uses the shared
 helper from `VCPKG_CACHE_REPOSITORY_ROOT` to verify the package identities,
 hashes and host files. To use the original archives from the selected
 vcpkg-cache release, pass `--re2c-archive` and `--lemon-archive` after `--`,
@@ -171,19 +170,8 @@ and add `${envPath:SALTS_UTILS_ROOT}/share/slate/data_bind/pkg.json` to
 `libraries`. Use `data_bind` in the consumer's manifest. Add the matching
 Base and CMeta targets when calling APIs owned by those libraries.
 
-CMake consumers can continue using the installed `SaltsUtils` package and
-`salts_idl_target()` helper. Resolve the matching Base, CMeta and any Lua or
-QuickJS targets used by the consumer before importing SaltsUtils. The CMeta
-release publishes Slate metadata, so CMake builds need to supply the matching `CMeta::`
-targets themselves.
-
-```cmake
-find_package(SaltsUtils CONFIG REQUIRED
-  PATHS "$ENV{SALTS_UTILS_ROOT}" NO_DEFAULT_PATH)
-target_link_libraries(app PRIVATE Salts::DataBind)
-```
-
-Both entry points use the same installed DataBind runtime and headers.
+Use the installed `salts-idlc` to generate sources for the selected runtime
+targets. [IDL compiler guide](docs/IDL.md)
 
 ## Selected modules
 

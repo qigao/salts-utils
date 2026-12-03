@@ -1,8 +1,5 @@
 {
   "tools": {
-    "cmake": {
-      "program": "cmake"
-    },
     "python": {
       "program": "python3",
       "variants": [

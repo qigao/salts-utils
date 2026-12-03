@@ -25,7 +25,7 @@ def main():
         "lemon": ("share/lemon/lempar.c",),
     }
     for name, files in required.items():
-        lock = Path("cmake") / f"{name}.lock.json"
+        lock = Path("slates/dependencies") / f"{name}.lock.json"
         version = json.loads(lock.read_text(encoding="utf-8"))["source"]["version"]
         command = [
             sys.executable, helper, "locked", lock,

@@ -122,10 +122,6 @@
       "install": {
         "packageDeps": true,
         "headers": [
-          { "from": "../../cmake/SaltsUtilsConfig.cmake", "to": "lib/cmake/SaltsUtils" },
-          { "from": "../../cmake/SaltsUtilsConfigVersion.cmake", "to": "lib/cmake/SaltsUtils" },
-          { "from": "../../cmake/SaltsUtilsTargets.cmake", "to": "lib/cmake/SaltsUtils" },
-          { "from": "../../cmake/IDL.cmake", "to": "lib/cmake/SaltsUtils" },
           {
             "from": "../formats/binary/include/*.h",
             "to": "include"
