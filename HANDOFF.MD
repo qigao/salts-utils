@@ -2,8 +2,10 @@
 
 The linked-SDK Slate build stages SaltsBase and CMeta in separate prefixes.
 DataBind exports `libdata_bind.dll` and carries exact package references to
-SaltsBase and CMeta. The LLVM-MinGW toolchain stages `libc++.dll` and
-`libunwind.dll` from its own sysroot. All 188 Windows x64 test targets passed.
+SaltsBase and CMeta. The platform manifests use SaltsBase's
+C++ runtime on LLVM-MinGW and Android. Base 0.1.17 also exposes these files
+through SDK metadata, so a separate toolchain path causes a Slate staging
+collision when DataBind imports the same runtime through the Base packages.
 
 ## Historical SDKs with flattened dependencies
 
