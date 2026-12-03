@@ -3475,7 +3475,7 @@ spec("tbe_compiler") {
       check_contains(output, "#include \"data_bind_binary_wire.h\"");
       check_contains(output, "enum { Market_WIRE_BIG_ENDIAN = 0 };");
       check_contains(output, "Header_t header;");
-      check_contains(output, "list<Level> bids;");
+      check_contains(output, "vec_t bids;");
       check_contains(output, "enum { Header_BLOCK_LENGTH = 12 };");
       check_contains(output, "enum { BookSnapshot_BLOCK_LENGTH = 12 };");
       check_contains(output, "enum { BookSnapshot_header_OFFSET = 0 };");

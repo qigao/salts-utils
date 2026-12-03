@@ -90,7 +90,7 @@ typedef struct DataBindBinaryArrayPlan {
 
 static inline unsigned data_bind_binary_array_element_flags(
     const DataBindBinaryArrayPlan *array) {
-  return array->element_flags;
+  return array != NULL ? array->element_flags : 0u;
 }
 
 #define DATA_BIND_BINARY_FIELD_PLAN_INIT \
@@ -130,8 +130,10 @@ typedef struct DataBindBinaryLayoutPlan {
 
 static inline const DataBindBinaryArrayPlan *data_bind_binary_array_plan_at(
     const DataBindBinaryLayoutPlan *plan, size_t field_index) {
-  return field_index < plan->field_count && plan->array_plans != NULL
-             ? plan->array_plans[field_index] : NULL;
+  return plan != NULL && field_index < plan->field_count &&
+                 plan->array_plans != NULL
+             ? plan->array_plans[field_index]
+             : NULL;
 }
 
 /*

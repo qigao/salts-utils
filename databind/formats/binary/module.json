@@ -2,6 +2,9 @@
   "targets": {
     "databind_binary_format_objects": {
       "kind": "static",
+      "options": {
+        "symbolVisibility": "hidden"
+      },
       "sources": {
         "files": [
           "src/data_bind_binary_version.c"

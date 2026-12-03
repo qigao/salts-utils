@@ -53,6 +53,9 @@ typedef uint8_t uuid_t[SALTS_UUID_SIZE];
 #include <string.h>
 #include <core/tstr.h>
 #include <cstl/byte_buffer.h>
+#include <cstl/vec.h>
+#include <cstl/set.h>
+#include <cstl/map.h>
 #include <core/uuid.h>
 #define TBE_GENERATED_MEMCPY memcpy
 #define TBE_GENERATED_STRCMP strcmp
@@ -419,7 +422,7 @@ typedef struct {{name}}_s {
 {{/typed_source_enabled}}
 {{^typed_source_enabled}}
     {{#is_group_field}}
-    list<{{group_type}}> {{name}};
+    vec_t {{name}};
     {{/is_group_field}}
     {{^is_group_field}}
     {{#is_bytes}}
@@ -427,8 +430,8 @@ typedef struct {{name}}_s {
     {{^is_fixed_size}}stl_byte_buffer {{name}};{{/is_fixed_size}}
     {{/is_bytes}}
     {{#is_collection}}
-    {{#is_fixed_size}}{{inner_type}} {{name}}[{{length_field}}];{{/is_fixed_size}}
-    {{^is_fixed_size}}list<{{inner_type}}> {{name}};{{/is_fixed_size}}
+    {{#is_fixed_size}}{{#collection_element_enum_c_type}}{{collection_element_enum_c_type}}{{/collection_element_enum_c_type}}{{^collection_element_enum_c_type}}{{#collection_element_host_type}}{{collection_element_host_type}}{{/collection_element_host_type}}{{^collection_element_host_type}}{{inner_type}}_t{{/collection_element_host_type}}{{/collection_element_enum_c_type}} {{name}}[{{length_field}}];{{/is_fixed_size}}
+    {{^is_fixed_size}}{{#is_map}}map_t{{/is_map}}{{^is_map}}{{#is_set}}set_t{{/is_set}}{{^is_set}}vec_t{{/is_set}}{{/is_map}} {{name}};{{/is_fixed_size}}
     {{/is_collection}}
     {{^is_bytes}}{{^is_collection}}
     {{#is_enum_ref}}
@@ -823,7 +826,7 @@ typedef struct {{name}}_s {
 {{/typed_source_enabled}}
 {{^typed_source_enabled}}
     {{#is_group_field}}
-    list<{{group_type}}> {{name}};
+    vec_t {{name}};
     {{/is_group_field}}
     {{^is_group_field}}
     {{#is_bytes}}
@@ -831,8 +834,8 @@ typedef struct {{name}}_s {
     {{^is_fixed_size}}stl_byte_buffer {{name}};{{/is_fixed_size}}
     {{/is_bytes}}
     {{#is_collection}}
-    {{#is_fixed_size}}{{inner_type}} {{name}}[{{length_field}}];{{/is_fixed_size}}
-    {{^is_fixed_size}}list<{{inner_type}}> {{name}};{{/is_fixed_size}}
+    {{#is_fixed_size}}{{#collection_element_enum_c_type}}{{collection_element_enum_c_type}}{{/collection_element_enum_c_type}}{{^collection_element_enum_c_type}}{{#collection_element_host_type}}{{collection_element_host_type}}{{/collection_element_host_type}}{{^collection_element_host_type}}{{inner_type}}_t{{/collection_element_host_type}}{{/collection_element_enum_c_type}} {{name}}[{{length_field}}];{{/is_fixed_size}}
+    {{^is_fixed_size}}{{#is_map}}map_t{{/is_map}}{{^is_map}}{{#is_set}}set_t{{/is_set}}{{^is_set}}vec_t{{/is_set}}{{/is_map}} {{name}};{{/is_fixed_size}}
     {{/is_collection}}
     {{^is_bytes}}{{^is_collection}}
     {{#is_enum_ref}}
@@ -1482,7 +1485,7 @@ typedef struct {{name}}_s {
 {{/typed_source_enabled}}
 {{^typed_source_enabled}}
     {{#is_group_field}}
-    list<{{group_type}}> {{name}};
+    vec_t {{name}};
     {{/is_group_field}}
     {{^is_group_field}}
     {{#is_bytes}}
@@ -1490,8 +1493,8 @@ typedef struct {{name}}_s {
     {{^is_fixed_size}}stl_byte_buffer {{name}};{{/is_fixed_size}}
     {{/is_bytes}}
     {{#is_collection}}
-    {{#is_fixed_size}}{{inner_type}} {{name}}[{{length_field}}];{{/is_fixed_size}}
-    {{^is_fixed_size}}list<{{inner_type}}> {{name}};{{/is_fixed_size}}
+    {{#is_fixed_size}}{{#collection_element_enum_c_type}}{{collection_element_enum_c_type}}{{/collection_element_enum_c_type}}{{^collection_element_enum_c_type}}{{#collection_element_host_type}}{{collection_element_host_type}}{{/collection_element_host_type}}{{^collection_element_host_type}}{{inner_type}}_t{{/collection_element_host_type}}{{/collection_element_enum_c_type}} {{name}}[{{length_field}}];{{/is_fixed_size}}
+    {{^is_fixed_size}}{{#is_map}}map_t{{/is_map}}{{^is_map}}{{#is_set}}set_t{{/is_set}}{{^is_set}}vec_t{{/is_set}}{{/is_map}} {{name}};{{/is_fixed_size}}
     {{/is_collection}}
     {{^is_bytes}}{{^is_collection}}
     {{#is_enum_ref}}

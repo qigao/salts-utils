@@ -6,6 +6,9 @@
   "targets": {
     "data_bind": {
       "kind": "shared",
+      "options": {
+        "symbolVisibility": "hidden"
+      },
       "sources": {
         "files": [
           "data_bind_format_provider.c",
@@ -51,7 +54,6 @@
       },
       "private": {
         "includeDirs": [
-          "../schema/parser",
           "../formats/binary/internal",
           "../compiler/binary/include",
           "../../vendor/monocypher",

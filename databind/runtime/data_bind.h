@@ -41,6 +41,8 @@ extern "C" {
 /* Shared-library export macro. */
 #if defined(_WIN32) && defined(DATA_BIND_BUILD_DLL)
   #define DATA_BIND_API __declspec(dllexport)
+#elif defined(__GNUC__) && __GNUC__ >= 4
+  #define DATA_BIND_API __attribute__((visibility("default")))
 #else
   #define DATA_BIND_API
 #endif

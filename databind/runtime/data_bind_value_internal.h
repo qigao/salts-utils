@@ -160,7 +160,7 @@ data_bind_internal_storage_kind(const DataBindValue *value) {
 #ifdef __cplusplus
 extern "C" {
 #endif
-DATA_BIND_API uint64_t data_bind_value_generation(const DataBindValue *value);
+uint64_t data_bind_value_generation(const DataBindValue *value);
 #ifdef __cplusplus
 }
 #endif

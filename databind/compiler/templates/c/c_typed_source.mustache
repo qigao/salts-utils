@@ -981,7 +981,7 @@ static DataBindStatus {{schema.schema_name}}_message_to_binary(
 
 cleanup:
     if (writer.provider != NULL)
-        (void)data_bind_format_writer_close(&writer, error);
+        (void)data_bind_format_writer_close(&writer, NULL);
     free(output.data);
     {{schema.schema_name}}_message_workspace_close(&workspace);
     return status;
@@ -1075,7 +1075,8 @@ static DataBindStatus {{schema.schema_name}}_message_to_text(
             error, status, type_name, &diagnostic);
     }
 
-    close_status = data_bind_format_writer_close(&writer, error);
+    close_status = data_bind_format_writer_close(
+        &writer, status == DATA_BIND_OK ? error : NULL);
     if (status == DATA_BIND_OK && close_status != DATA_BIND_OK)
         status = close_status;
 
@@ -1103,7 +1104,7 @@ static DataBindStatus {{schema.schema_name}}_message_to_text(
 
 cleanup:
     if (writer.provider != NULL)
-        (void)data_bind_format_writer_close(&writer, error);
+        (void)data_bind_format_writer_close(&writer, NULL);
     free(output.data);
     data_bind_format_plan_free(format_plan);
     {{schema.schema_name}}_message_workspace_close(&workspace);
@@ -1189,7 +1190,8 @@ static DataBindStatus {{schema.schema_name}}_message_to_xml(
             error, status, type_name, &diagnostic);
     }
 
-    close_status = data_bind_xml_writer_close(&writer, error);
+    close_status = data_bind_xml_writer_close(
+        &writer, status == DATA_BIND_OK ? error : NULL);
     if (status == DATA_BIND_OK && close_status != DATA_BIND_OK)
         status = close_status;
 
@@ -1217,7 +1219,7 @@ static DataBindStatus {{schema.schema_name}}_message_to_xml(
 
 cleanup:
     if (writer.owner != NULL)
-        (void)data_bind_xml_writer_close(&writer, error);
+        (void)data_bind_xml_writer_close(&writer, NULL);
     free(output.data);
     data_bind_format_plan_free(format_plan);
     {{schema.schema_name}}_message_workspace_close(&workspace);

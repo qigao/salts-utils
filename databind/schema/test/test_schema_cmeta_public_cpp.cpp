@@ -1,11 +1,19 @@
 #include "schema_cmeta.h"
 
+/* Verify standalone schema_cmeta.h declarations before including idl_contract.h. */
+static const cmeta_data_desc *standalone_probe(void) {
+    return schema_cmeta_builtin_data("int32");
+}
+
+#include "idl_contract.h"
+
 #include <cstring>
 
 int main() {
+    if (standalone_probe() != &cmeta_data_int32) return 4;
     const IdlContract contract = {
         sizeof(IdlContract), IDL_CONTRACT_ABI_VERSION,
-        "Typed", "1", 0u, nullptr, 0u, nullptr, 0u, nullptr, 0u, nullptr};
+        "Typed", "1", 0u, nullptr, 0u, nullptr, 0u, nullptr, 0u, nullptr, 0u, nullptr};
     const IdlField field = {
         "value", "int32", IDL_COLLECTION_NONE,
         nullptr, nullptr, nullptr, nullptr, nullptr,

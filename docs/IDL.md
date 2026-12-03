@@ -261,13 +261,17 @@ and typed-error/async shapes that are not admitted fail closed.
 ```text
 Salts::IDL
 Salts::Schema
+Salts::DataBindProducer
 Salts::DataBind
+Salts::DataBindPlugin
+Salts::Bindings
 Salts::BindingsCpp
 Salts::Lua       # optional
 Salts::QuickJS   # optional
 ```
 
 `CMeta::PluginABI` and `CMeta::Plugin` come from the exact CMeta SDK.
+`Salts::Schema` (`schema_cmeta.h`) depends publicly only on `CMeta::CMeta` (with link-only `Salts::Core`) and forward-declares `IdlContract` / `IdlField` rather than pulling `idl_contract.h` into pure schema-lowering consumers; callers that construct `IdlContract` / `IdlField` values include `idl_contract.h` explicitly.
 
 There is no `Salts::DataBindSchema`, `Salts::CBind`,
 `CMeta::PluginCFlow`, or `CMeta::PluginCFlowABI` compatibility target.

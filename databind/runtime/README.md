@@ -78,6 +78,17 @@ DataBind 是 SaltsUtils 中的 schema 驱动纯 C 运行时。它解析 schema�
 
 ## 设计边界
 
+运行时的 `data_bind_create()` / `data_bind_create_from_text()` 不再在创建阶段对全部声明强制执行
+Binary 固定字段排布门禁，且 `schema_fingerprint`（域 `"SaltsUtils.DataBind.Contract.v2"`）直接从规范
+`IdlContract` 计算，不依赖 legacy `Node` 树或 Binary 布局变更。备选方案是在创建阶段维护两份完整 AST
+或保留旧 `Node` 指纹；直接基于 `IdlContract` 计算可消除协议指纹对 Binary wire 注释的隐式耦合，并将
+Binary 字段顺序拒绝精确收敛到实际请求 Binary 执行计划的类型闭包（`databind_binary_format_plan_build_root`）。
+需要旧指纹字节或跨版本混合二进制的部署应整组升级，不支持新旧指纹混用；回滚时恢复对应版本库即可。
+
+运行时共享库及静态并入的内部目标均启用默认隐藏可见性（`-fvisibility=hidden`），仅导出显式标记
+`DATA_BIND_API` 的公开入口；动态树 generation/OOM 白盒测试钩子仅在专用测试静态目标中通过
+`DATA_BIND_WHITEBOX_TESTS` 编译，不进入生产动态库导出表。
+
 ### Runtime 链接边界
 
 运行时统一链接 `Salts::DataBind`，交付一个 `data_bind` 共享库。原 Core、JSON/YAML/CSV/XML、
@@ -318,12 +329,12 @@ builtin 元素必须与 IDL 描述具有相同 CMeta 语义身份，包括整数
 overlay 位不属于 CMeta 值图；调用方发布带状态位的 staging 时也须转移这些位。
 string/bytes 元素所需的独立 owned-buffer 契约尚未纳入 list 准入。
 
-D1b：动态对象只有 `DataBindObject` owner；使用 `data_bind_object_from()` 显式选择
-`DataBindFormat`。可选 `DataBindObjectOptions` 指定 record-root 约束、JSON 精确 token/
+D1b：动态 schema-bound envelope 只有 `DataBindObject` owner；使用 `data_bind_object_from()` 显式选择
+`DataBindFormat`（独立动态值树的 `data_bind_parse_*` / `data_bind_validate_*` 仍保留用于 `DataBindValue`）。可选 `DataBindObjectOptions` 指定 record-root 约束、JSON 精确 token/
 未知字段拒绝、CSV 行号。NULL 使用 schema 已准入的任意根和默认转换；不合法的格式/选项组合
 立即失败，未发布结果为 NULL。普通和严格 JSON 共用动态 CMeta identity graph 发布路径。
 typed getter 与借用 view 仍保留；统一使用 object release、type name 与 serializer。
-D1b 删除旧构造入口及 Record alias，不提供转发；D1c 删除十二个格式专用 stream 构造入口。D1d.2 更新 C ABI 至 15。调用方需直接迁移并重新编译，
+D1b 删除旧 `DataBindObject` 格式专用构造入口及 `DataBindRecord` alias，不提供转发；D1c 删除十二个格式专用 stream 构造入口。D1d.2 更新 C ABI 至 15。调用方需直接迁移并重新编译，
 不能混用旧二进制。schema、wire、fingerprint、根类型约束及字段访问语义不变。
 stream 创建统一使用 `DataBindStreamConfig` + `data_bind_stream_create()`，显式选择格式与 ROOT/ALL/PATH_FIRST/PATH_ALL；保留已有合法组合、增量/缓冲执行与 callback/容量语义。字符串格式参数暂未在此阶段改动。
 
@@ -465,7 +476,9 @@ message Order {
 
 动态对象的 `data_bind_object_serialize_*()` 与生成代码的文本输出入口均应用映射。
 手工绑定原生 struct 时，将 FormatPlan 的 canonical writer 传给 MessagePlan，
-由前者将 canonical 字段名转换为外部名称；alias 仅用于输入。
+由前者将 canonical 字段名转换为外部名称；alias 仅用于输入。当前 v1 `FormatPlan`
+名称/别名映射作用于根记录字段（CSV 限定扁平标量记录，XML 不准入集合字段）；
+嵌套记录重命名或完整集合树导出如需动态行为，应显式走 `DataBindObject` 路径而非假设 `FormatPlan` 隐式覆盖。
 
 ## 路线一：生成 `.h/.c`
 

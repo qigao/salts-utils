@@ -217,11 +217,18 @@ int databind_compiler_native_contract_admitted(
     const IdlContract *contract,
     const databind_compiler_service_native_ir *services) {
   databind_native_source_ir types = {0};
+  databind_native_source_diagnostic diag = {{0}};
   size_t i;
   int ok = 0;
-  if (!contract || !services ||
-      databind_native_source_ir_build(contract, &types) != 0)
+  if (!contract || !services) return 0;
+  if (databind_native_source_ir_build_diagnosed(contract, &types, &diag) != 0) {
+    fprintf(stderr,
+            "NativeSourceIR admission failed: record=%s field=%s %s\n",
+            diag.record_name[0] != '\0' ? diag.record_name : "<schema>",
+            diag.field_name[0] != '\0' ? diag.field_name : "<none>",
+            diag.reason[0] != '\0' ? diag.reason : "unadmitted native contract");
     return 0;
+  }
   ok = 1;
   for (i = 0u; i < services->operation_count; ++i) {
     const databind_compiler_service_native_operation *op =

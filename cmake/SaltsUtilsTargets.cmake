@@ -47,7 +47,8 @@ set_target_properties(Salts::Mustache PROPERTIES INTERFACE_LINK_LIBRARIES
 set_target_properties(Salts::JinjaCMeta PROPERTIES INTERFACE_LINK_LIBRARIES
   "CMeta::CMeta;Salts::Core")
 set_target_properties(Salts::Schema PROPERTIES
-  INTERFACE_LINK_LIBRARIES CMeta::CMeta INTERFACE_COMPILE_FEATURES c_std_11)
+  INTERFACE_LINK_LIBRARIES "CMeta::CMeta;$<LINK_ONLY:Salts::Core>"
+  INTERFACE_COMPILE_FEATURES c_std_11)
 set_target_properties(Salts::IDL PROPERTIES
   INTERFACE_LINK_LIBRARIES "$<LINK_ONLY:Salts::Schema>;$<LINK_ONLY:Salts::Core>"
   INTERFACE_COMPILE_FEATURES c_std_11)

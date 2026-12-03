@@ -5,6 +5,9 @@
   "targets": {
     "databind_idl": {
       "kind": "static",
+      "options": {
+        "symbolVisibility": "hidden"
+      },
       "sources": {
         "files": [
           "core/node_tree.c",

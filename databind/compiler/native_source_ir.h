@@ -55,17 +55,35 @@ typedef struct databind_native_source_ir {
   const char *schema_version; /* Optional Contract version, borrowed. */
 } databind_native_source_ir;
 
+typedef struct databind_native_source_diagnostic {
+  char record_name[96];
+  char field_name[96];
+  char reason[192];
+} databind_native_source_diagnostic;
+
 int databind_native_source_ir_build(
     const IdlContract *contract, databind_native_source_ir *out);
+int databind_native_source_ir_build_diagnosed(
+    const IdlContract *contract,
+    databind_native_source_ir *out,
+    databind_native_source_diagnostic *diagnostic);
 void databind_native_source_ir_destroy(databind_native_source_ir *ir);
 /* Render a self-contained native C header for admitted scalar and owning
  * layouts. Presence/null-state flags are native representation only, not
  * Binary wire layout. Unsupported storage shapes fail before output opens. */
 int databind_native_source_ir_write_header(
     const databind_native_source_ir *ir, const char *path);
+int databind_native_source_ir_write_header_diagnosed(
+    const databind_native_source_ir *ir,
+    const char *path,
+    databind_native_source_diagnostic *diagnostic);
 /* Render after complete admission to a borrowed FILE*. The stream is never
  * closed or deleted; stdout is an allowed destination for source-only C. */
 int databind_native_source_ir_write_stream(
     const databind_native_source_ir *ir, FILE *stream);
+int databind_native_source_ir_write_stream_diagnosed(
+    const databind_native_source_ir *ir,
+    FILE *stream,
+    databind_native_source_diagnostic *diagnostic);
 
 #endif

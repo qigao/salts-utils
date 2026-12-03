@@ -4861,12 +4861,24 @@ rollback:
   return -1;
 }
 
+static void tbe_compiler_report_native_source_diag(
+    const databind_native_source_diagnostic *diagnostic) {
+  if (diagnostic == NULL) return;
+  fprintf(stderr,
+          "NativeSourceIR admission failed: record=%s field=%s %s\n",
+          diagnostic->record_name[0] != '\0' ? diagnostic->record_name : "<schema>",
+          diagnostic->field_name[0] != '\0' ? diagnostic->field_name : "<none>",
+          diagnostic->reason[0] != '\0' ? diagnostic->reason
+                                        : "unadmitted native contract");
+}
+
 /* Contract-only Native headers share the existing staged-output coordinator.
  * The legacy C/Wire entry remains separately Binary-admitted. */
 int databind_compiler_generate_contract_native_header(
     const char *schema_path, const char *output_path) {
   tbe_compiler_output_transaction txn = {0};
   databind_native_source_ir ir = {0};
+  databind_native_source_diagnostic native_diag = {{0}};
   Node *tree = NULL;
   IdlContract *contract = NULL;
   char *source = NULL;
@@ -4876,19 +4888,27 @@ int databind_compiler_generate_contract_native_header(
   if (databind_compiler_parse_contract_only_file(
           schema_path, &tree, &contract, &source) != 0)
     goto done;
-  if (databind_native_source_ir_build(contract, &ir) != 0)
+  if (databind_native_source_ir_build_diagnosed(
+          contract, &ir, &native_diag) != 0) {
+    tbe_compiler_report_native_source_diag(&native_diag);
     goto done;
+  }
   /* Source-only stdout has no named filesystem transaction. Every output
    * path instead retains the rollback-aware staging/commit coordinator. */
   if (output_path == NULL) {
-    status = databind_native_source_ir_write_stream(&ir, stdout);
+    status = databind_native_source_ir_write_stream_diagnosed(
+        &ir, stdout, &native_diag);
+    if (status != 0)
+      tbe_compiler_report_native_source_diag(&native_diag);
     goto done;
   }
   if (tbe_compiler_txn_add(&txn, output_path) != 0)
     goto done;
-  if (databind_native_source_ir_write_header(
-          &ir, txn.items[0].staging_path) != 0)
+  if (databind_native_source_ir_write_header_diagnosed(
+          &ir, txn.items[0].staging_path, &native_diag) != 0) {
+    tbe_compiler_report_native_source_diag(&native_diag);
     goto done;
+  }
   status = tbe_compiler_txn_commit(&txn);
 done:
   if (txn.count != 0u && tbe_compiler_txn_abort(&txn) != 0)
@@ -4920,6 +4940,7 @@ static int databind_compiler_generate_contract_native_bundle(
     const tbe_compiler_options_t *options) {
   tbe_compiler_output_transaction txn = {0};
   databind_native_source_ir native = {0};
+  databind_native_source_diagnostic native_diag = {{0}};
   databind_compiler_projection_request *staged = NULL;
   databind_contract_artifact_stage *artifact_stages = NULL;
   databind_compiler_projection_input projection_input = {0};
@@ -4998,8 +5019,11 @@ static int databind_compiler_generate_contract_native_bundle(
   if (databind_compiler_parse_contract_only_file(options->schema_path, &tree,
                                                   &contract, &source) != 0)
     goto done;
-  if (databind_native_source_ir_build(contract, &native) != 0)
+  if (databind_native_source_ir_build_diagnosed(
+          contract, &native, &native_diag) != 0) {
+    tbe_compiler_report_native_source_diag(&native_diag);
     goto done;
+  }
   if (tbe_compiler_txn_add(&txn, options->output_path) != 0)
     goto done;
 
@@ -5055,9 +5079,11 @@ static int databind_compiler_generate_contract_native_bundle(
       staged[i].output = txn.items[entry->first_stage].staging_path;
   }
 
-  if (databind_native_source_ir_write_header(
-          &native, txn.items[0].staging_path) != 0)
+  if (databind_native_source_ir_write_header_diagnosed(
+          &native, txn.items[0].staging_path, &native_diag) != 0) {
+    tbe_compiler_report_native_source_diag(&native_diag);
     goto done;
+  }
 
   if (dsl_stage != NULL) {
     /* A render-only Node adapter is projected from the immutable Contract;

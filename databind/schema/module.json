@@ -6,6 +6,9 @@
   "targets": {
     "databind_schema": {
       "kind": "static",
+      "options": {
+        "symbolVisibility": "hidden"
+      },
       "sources": {
         "files": [
           "src/schema_cmeta.c",
@@ -14,8 +17,7 @@
       },
       "public": {
         "includeDirs": [
-          "include",
-          "../idl/include"
+          "include"
         ],
         "deps": [
           "cmeta_cmeta"
@@ -23,7 +25,8 @@
       },
       "private": {
         "includeDirs": [
-          "src"
+          "src",
+          "../idl/include"
         ],
         "deps": [
           "salts"

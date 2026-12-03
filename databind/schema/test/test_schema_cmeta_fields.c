@@ -1,5 +1,6 @@
 #include "tinytest.h"
 #include "schema_cmeta.h"
+#include "idl_contract.h"
 
 #include <cmeta/data.h>
 #include <cmeta/core_data.h>

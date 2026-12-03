@@ -853,6 +853,108 @@
         }
       ]
     },
+    "data_bind_whitebox": {
+      "kind": "static",
+      "testOnly": true,
+      "when": {
+        "native": true
+      },
+      "sources": {
+        "files": [
+          "../data_bind_format_provider.c",
+          "../data_bind_native.c",
+          "../data_bind_json_provider.c",
+          "../data_bind_yaml_provider.c",
+          "../data_bind_csv_provider.c",
+          "../data_bind_xml_provider.c",
+          "../data_bind_temporal_adapter.c",
+          "../data_bind_cmeta.c",
+          "../data_bind_cflow.c",
+          "../data_bind.c",
+          "../data_bind_contract_fingerprint.c",
+          "../data_bind_value_reader.c",
+          "../data_bind_record.c",
+          "../data_bind_builtin_format_provider.c",
+          "../data_bind_binary_reader.c",
+          "../data_bind_binary_writer.c",
+          "../data_bind_binding_plan.c",
+          "../data_bind_message_plan.c",
+          "../data_bind_opaque_plan.c",
+          "../data_bind_method_plan.c",
+          "../data_bind_projection_plan.c",
+          "../data_bind_socket_execution_plan.c",
+          "../data_bind_validation_plan.c",
+          "../data_bind_xml_writer.c",
+          "../data_bind_stream_format_state.c"
+        ]
+      },
+      "public": {
+        "includeDirs": [
+          "..",
+          "../../schema/include",
+          "../../formats/binary/include"
+        ],
+        "deps": [
+          "salts",
+          "cmeta_cmeta",
+          "cmeta_cstl",
+          "cserde",
+          "cmeta_cflow"
+        ],
+        "defines": {
+          "DATA_BIND_WHITEBOX_TESTS": null
+        }
+      },
+      "private": {
+        "includeDirs": [
+          "../../formats/binary/internal",
+          "../../compiler/binary/include",
+          "../../../vendor/monocypher",
+          "../../idl/include"
+        ],
+        "deps": [
+          "databind_monocypher",
+          "json_cserde_adapter",
+          "cyaml_json_adapter",
+          "csv_parser",
+          "xml_parser",
+          "salts_parser_regex",
+          "datetime_parser",
+          "databind_schema",
+          "databind_idl",
+          "databind_binary_contract"
+        ]
+      },
+      "variants": [
+        {
+          "when": {
+            "driver": "msvc"
+          },
+          "private": {
+            "flags": [
+              "/experimental:c11atomics"
+            ]
+          }
+        },
+        {
+          "when": {
+            "os": [
+              "linux",
+              "macos",
+              "android"
+            ]
+          },
+          "private": {
+            "libs": [
+              "m"
+            ],
+            "defines": {
+              "_POSIX_C_SOURCE": "200809L"
+            }
+          }
+        }
+      ]
+    },
     "test_data_bind_dynamic_cstl": {
       "kind": "executable",
       "sources": {
@@ -878,7 +980,7 @@
           "../../formats/binary/include"
         ],
         "deps": [
-          "data_bind",
+          "data_bind_whitebox",
           "tinytest",
           "csv_parser",
           "json_parser",

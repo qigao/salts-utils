@@ -1587,4 +1587,66 @@ spec("generated owned buffers use canonical Salts CMeta lifecycle") {
     data_bind_free(codec);
   }
 
+  it("preserves validation DataBindError across generated binary text and XML writer cleanup") {
+    DataBind *codec = NULL;
+    DataBindError error = DATA_BIND_ERROR_INIT;
+    NativeHeader_t invalid_header;
+    char *out = NULL;
+    uint8_t *bin_out = NULL;
+    size_t out_len = 0u;
+
+    check_equal(NativeOwnedBuffers_codec_create(&codec, &error), DATA_BIND_OK);
+    check_not_null(codec);
+    if (codec == NULL) return;
+
+    NativeHeader_init(&invalid_header);
+    invalid_header.name = tstr_dup("BAD_HEADER");
+    invalid_header.value = tstr_dup("ok");
+    check_not_null(invalid_header.name);
+    check_not_null(invalid_header.value);
+
+    error = (DataBindError)DATA_BIND_ERROR_INIT;
+    check_equal(
+        NativeHeader_to_json(codec, &invalid_header, &out, &out_len, &error),
+        DATA_BIND_ERR_VALIDATION);
+    check_null(out);
+    check_equal(out_len, (size_t)0u);
+    check_equal(error.code, DATA_BIND_ERR_VALIDATION);
+    check_not_null(strstr(error.path, "name"));
+    check_true(error.message[0] != '\0');
+
+    error = (DataBindError)DATA_BIND_ERROR_INIT;
+    check_equal(
+        NativeHeader_to_yaml(codec, &invalid_header, &out, &out_len, &error),
+        DATA_BIND_ERR_VALIDATION);
+    check_null(out);
+    check_equal(out_len, (size_t)0u);
+    check_equal(error.code, DATA_BIND_ERR_VALIDATION);
+    check_not_null(strstr(error.path, "name"));
+    check_true(error.message[0] != '\0');
+
+    error = (DataBindError)DATA_BIND_ERROR_INIT;
+    check_equal(
+        NativeHeader_to_xml(codec, &invalid_header, &out, &out_len, &error),
+        DATA_BIND_ERR_VALIDATION);
+    check_null(out);
+    check_equal(out_len, (size_t)0u);
+    check_equal(error.code, DATA_BIND_ERR_VALIDATION);
+    check_not_null(strstr(error.path, "name"));
+    check_true(error.message[0] != '\0');
+
+    error = (DataBindError)DATA_BIND_ERROR_INIT;
+    check_equal(
+        NativeHeader_to_bin(codec, &invalid_header, &bin_out, &out_len, &error),
+        DATA_BIND_ERR_VALIDATION);
+    check_null(bin_out);
+    check_equal(out_len, (size_t)0u);
+    check_equal(error.code, DATA_BIND_ERR_VALIDATION);
+    check_not_null(strstr(error.path, "name"));
+    check_true(error.message[0] != '\0');
+
+    NativeHeader_clear(&invalid_header);
+    data_bind_free(codec);
+  }
+
 }

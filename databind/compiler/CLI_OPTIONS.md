@@ -55,7 +55,7 @@ salts-idlc <schema_file> [options]
 - `--lang <language>` or `-l <language>`
   - Target source language
   - Options: `c`, `cpp`, `go`, `rust`, `python`, `py`, `ts`, `typescript`, `sqlite`, `postgresql`, `postgres`
-  - Default: `c`; without an explicitly selected Binary codec/transport, built-in C uses Contract-only NativeSourceIR
+  - Default: `c`; without an explicitly selected Binary codec/transport, built-in C uses Contract-only NativeSourceIR (emitting both `Record` and `Record_t` typedefs, canonical integer/float/bool aliases, and typed inline CSTL collection helpers `<Record>_<field>_*` without accessing private CSTL container fields)
   - Example: `--lang c --output order.h`
 
 - `--binary-codec`
@@ -152,7 +152,7 @@ are **not** a simultaneously visible cross-process filesystem snapshot, and
 ordinary stdout cannot be rolled back.
 
 Lua adapters are not a DataBind compiler output. Runtime Lua interoperability
-uses Salts `Salts::Lua` and `<salts/bindings/lua/cmeta.h>` against the canonical
+uses Salts `Salts::Lua` and `<bindings/lua/cmeta.h>` against the canonical
 CMeta descriptors emitted with the native C representation. DataBind does not
 generate schema-specific Lua metadata, ownership models, operation wrappers, or
 fallback adapters.

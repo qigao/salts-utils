@@ -38,15 +38,17 @@ int data_bind_internal_parse_integer_magnitude(
     const char *text, size_t len, uint64_t max_value, int allow_negative,
     uint64_t *out, int *negative);
 
+#ifdef DATA_BIND_WHITEBOX_TESTS
 /* Test-only seam: advances container generation without changing its contents. */
-DATA_BIND_API DataBindStatus
+DataBindStatus
 data_bind_internal_test_touch_generation(DataBindValue *value);
 
 /* Test-only seam: fail graph allocation after the requested successful calls.
  * Pass SIZE_MAX to restore normal allocation. */
-DATA_BIND_API DataBindStatus
+DataBindStatus
 data_bind_internal_test_set_dynamic_graph_allocation_failure(
     size_t successful_allocations);
+#endif
 
 #ifdef __cplusplus
 }

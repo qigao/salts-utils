@@ -3,11 +3,13 @@
 
 #include <cmeta/data.h>
 #include <cmeta/type_identity.h>
-#include "idl_contract.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef struct IdlContract IdlContract;
+typedef struct IdlField IdlField;
 
 /**
  * Resolve a schema builtin scalar name to the canonical Salts Core CMeta

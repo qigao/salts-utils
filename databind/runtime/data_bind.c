@@ -1379,6 +1379,7 @@ static int dbv_string_map_set(DataBindValue *map, const char *key,
   return 1;
 }
 
+#ifdef DATA_BIND_WHITEBOX_TESTS
 DataBindStatus data_bind_internal_test_touch_generation(DataBindValue *value) {
   if (value == NULL) return DATA_BIND_ERR_INVALID_ARG;
   switch (value->kind) {
@@ -1406,6 +1407,7 @@ DataBindStatus data_bind_internal_test_touch_generation(DataBindValue *value) {
     return DATA_BIND_ERR_INVALID_ARG;
   }
 }
+#endif
 
 static int dbv_map_has_key(const DataBindValue *map, const char *key) {
   DataBindValue *key_value;
@@ -4826,9 +4828,12 @@ static Node *items_node_for_enum(Node *record) {
   return items != NULL && items->type == NODE_LIST ? items : NULL;
 }
 
+#ifdef DATA_BIND_WHITEBOX_TESTS
 static atomic_size_t g_dynamic_graph_fail_after = SIZE_MAX;
+#endif
 
 static void *db_dynamic_graph_calloc(size_t count, size_t size) {
+#ifdef DATA_BIND_WHITEBOX_TESTS
   size_t remaining = atomic_load_explicit(&g_dynamic_graph_fail_after,
                                           memory_order_relaxed);
   while (remaining != SIZE_MAX) {
@@ -4838,6 +4843,7 @@ static void *db_dynamic_graph_calloc(size_t count, size_t size) {
             memory_order_relaxed, memory_order_relaxed))
       break;
   }
+#endif
   return calloc(count, size);
 }
 
@@ -5335,12 +5341,14 @@ static DataBindStatus db_dynamic_publish_result(
   return DATA_BIND_OK;
 }
 
+#ifdef DATA_BIND_WHITEBOX_TESTS
 DataBindStatus data_bind_internal_test_set_dynamic_graph_allocation_failure(
     size_t successful_allocations) {
   atomic_store_explicit(&g_dynamic_graph_fail_after, successful_allocations,
                         memory_order_relaxed);
   return DATA_BIND_OK;
 }
+#endif
 
 static size_t db_reflect_out_size(size_t requested, size_t full_size) {
   return requested != 0 && requested < full_size ? requested : full_size;
@@ -5647,12 +5655,12 @@ static Node *parse_schema_text_to_root(
     return NULL;
   }
 
-  if (databind_binary_contract_apply(root, &err) != 0) {
+  if (databind_binary_contract_annotate_runtime(root, &err) != 0) {
     if (error_buf != NULL && error_size > 0)
-      snprintf(error_buf, error_size, "Binary format error: %s", err.message);
+      snprintf(error_buf, error_size, "Schema error: %s", err.message);
     db_error_set(
         error, DATA_BIND_ERR_SCHEMA, path, err.line, err.column,
-        "Binary format error: %s", err.message);
+        "Schema error: %s", err.message);
     node_free(root);
     return NULL;
   }
@@ -5696,7 +5704,7 @@ static DataBindStatus data_bind_create_from_root(
   }
 
   if (!data_bind_contract_fingerprint(
-          schema_root, codec->schema_fingerprint)) {
+          contract, codec->schema_fingerprint)) {
     node_free(schema_root);
     idl_contract_destroy(contract);
     free(codec);

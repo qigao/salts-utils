@@ -1,5 +1,7 @@
 # DataBind CMeta / CFlow 适配层
 
+> 状态说明：本文档记录引入 CMeta / CFlow 动态树适配 API 时的设计决策与生命周期协议。后续在 DataBind 3.0 运行时合并中，适配源码（`data_bind_cmeta.c`、`data_bind_cflow.c`）已直接编入统一的 `Salts::DataBind` 共享库，不再维护独立适配二进制目标；下文“候选方案 1”仅反映合并前的阶段取舍，现行链接边界以 [`databind/runtime/README.md`](../../databind/runtime/README.md) 为准。
+
 ## 背景
 
 SaltsUtils 的 DataBind 组件以不可变 `DataBindValue` 树提供动态数据访问，并另有 callback 驱动的增量流接口。CMeta、CFlow 与 Reactive 提供类型描述、同步 range、流构造、按需拉取和取消协议；适配层将这些生命周期协议与格式解析实现分开。

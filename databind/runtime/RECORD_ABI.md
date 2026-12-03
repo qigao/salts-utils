@@ -15,8 +15,9 @@ DataBind 使用纯 C schema parser、动态值树和 canonical CMeta/native bind
   schema 语义直接读取 `DataBindSchemaField.cmeta_kind`，native 语义直接读取
   canonical CMeta descriptor，不再从动态值标签推导原生类型
 - BinaryLayoutPlan 只接受 ABI `2` 与完整的当前记录，旧 provider 必须重新生成
-- opaque codec/object 持有解析后 schema fingerprint。对象序列化拒绝不同 schema，
+- opaque codec/object 持有基于规范 `IdlContract` 计算的 `schema_fingerprint`（`SaltsUtils.DataBind.Contract.v2`），与 Binary 布局注释解耦。对象序列化拒绝不同 schema，
   `DATA_BIND_OBJECT_REQUIRE_RECORD` 拒绝非 object 根
+- `data_bind` 共享库默认隐藏内部符号，生产二进制不包含 `data_bind_internal_test_*` 白盒钩子导出
 
 调用方必须在加载动态库后检查 `data_bind_abi_version()`。ABI 不等于
 `DATA_BIND_ABI_VERSION` 时应立即拒绝使用，不能继续解析或释放跨 ABI 对象。
@@ -25,10 +26,11 @@ DataBind 使用纯 C schema parser、动态值树和 canonical CMeta/native bind
 
 - `DataBind` 持有解析后的 schema AST；`data_bind_free()` 释放它。
 - `DataBindValue` 与 `DataBindObject` 是拥有型结果，不借用 schema AST。
-  `data_bind_object_from()` 统一构造并显式选择格式；可选 `DataBindObjectOptions`
+  `data_bind_object_from()` 统一构造 `DataBindObject` 并显式选择格式（独立动态值树的
+  `data_bind_parse_*` / `data_bind_validate_*` 仍保留在 ABI `15` 中）；可选 `DataBindObjectOptions`
   控制 record-root、JSON 精确 token/未知字段及 CSV 行号。普通与严格 JSON 均发布 canonical
   dynamic CMeta identity graph。typed getter 与借用 view 不变。统一调用 object release、
-  type name 和 serializer。旧构造、Record alias 及重复导出删除；调用方直接迁移并重新编译。
+  type name 和 serializer。旧 `DataBindObject` 格式专用构造、`DataBindRecord` alias 及重复导出删除；调用方直接迁移并重新编译。
   不改变数据格式或对象生命周期。
 - `DataBindFieldView` 等 view 只借用所属 record；record 释放后 view 立即失效。
 - 文本统一使用 `data_bind_object_serialize_text()` 或 `data_bind_object_write_text()`，显式选择 JSON/YAML/XML/CSV。二进制 owned/bounded 输出契约暂不变。

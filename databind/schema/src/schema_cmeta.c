@@ -1,9 +1,12 @@
 #include "schema_cmeta.h"
+#include "idl_contract.h"
 
 #include <cmeta/core_data.h>
 #include <cmeta/data.h>
 #include <cmeta/pp.h>
 
+#include <limits.h>
+#include <stdatomic.h>
 #include <string.h>
 
 typedef struct schema_cmeta_builtin_entry {
@@ -64,22 +67,128 @@ typedef struct schema_cmeta_kind_entry {
 enum { SCHEMA_CMETA_BUILTIN_COUNT = 0u SCHEMA_CMETA_BUILTINS(SCHEMA_CMETA_COUNT) };
 #undef SCHEMA_CMETA_COUNT
 
-/* MSVC C cannot use DLL-imported object addresses in file-scope initializers. */
-static const schema_cmeta_builtin_entry_t *schema_cmeta_builtins(size_t *count) {
-  static _Thread_local schema_cmeta_builtin_entry_t builtins[SCHEMA_CMETA_BUILTIN_COUNT];
-  static _Thread_local int initialized;
-  if (!initialized) {
+_Static_assert(sizeof(long) <= sizeof(int64_t),
+               "schema_cmeta enum long adapter requires long <= 64 bits");
+
+#define SCHEMA_CMETA_DEFINE_ENUM_OPS(suffix_, ctype_, min_val_, max_val_) \
+  static bool schema_cmeta_enum_is_zero_##suffix_(const void *object) { \
+    ctype_ value = 0; \
+    return object != NULL && memcmp(object, &value, sizeof(value)) == 0; \
+  } \
+  static cmeta_status schema_cmeta_enum_read_##suffix_( \
+      const void *object, int64_t *out) { \
+    ctype_ value; \
+    if (object == NULL || out == NULL) return CMETA_INVALID_ARGUMENT; \
+    memcpy(&value, object, sizeof(value)); \
+    *out = (int64_t)value; \
+    return CMETA_OK; \
+  } \
+  static cmeta_status schema_cmeta_enum_assign_##suffix_( \
+      void *object, int64_t value) { \
+    ctype_ narrowed; \
+    if (object == NULL || value < (int64_t)(min_val_) || \
+        value > (int64_t)(max_val_)) \
+      return CMETA_INVALID_ARGUMENT; \
+    narrowed = (ctype_)value; \
+    memcpy(object, &narrowed, sizeof(narrowed)); \
+    return CMETA_OK; \
+  } \
+  static void schema_cmeta_enum_restore_zero_##suffix_(void *object) { \
+    ctype_ value = 0; \
+    if (object != NULL) memcpy(object, &value, sizeof(value)); \
+  }
+
+SCHEMA_CMETA_DEFINE_ENUM_OPS(i8, int8_t, INT8_MIN, INT8_MAX)
+SCHEMA_CMETA_DEFINE_ENUM_OPS(u8, uint8_t, 0, UINT8_MAX)
+SCHEMA_CMETA_DEFINE_ENUM_OPS(i16, int16_t, INT16_MIN, INT16_MAX)
+SCHEMA_CMETA_DEFINE_ENUM_OPS(u16, uint16_t, 0, UINT16_MAX)
+SCHEMA_CMETA_DEFINE_ENUM_OPS(i32, int32_t, INT32_MIN, INT32_MAX)
+SCHEMA_CMETA_DEFINE_ENUM_OPS(u32, uint32_t, 0, UINT32_MAX)
+SCHEMA_CMETA_DEFINE_ENUM_OPS(i64, int64_t, INT64_MIN, INT64_MAX)
+SCHEMA_CMETA_DEFINE_ENUM_OPS(c_int, int, INT_MIN, INT_MAX)
+SCHEMA_CMETA_DEFINE_ENUM_OPS(c_long, long, LONG_MIN, LONG_MAX)
+
+#undef SCHEMA_CMETA_DEFINE_ENUM_OPS
+
+#define SCHEMA_CMETA_ENUM_ADAPTERS(M) \
+  Schema(M, \
+    (i8, cmeta_type_int8), \
+    (u8, cmeta_type_uint8), \
+    (i16, cmeta_type_int16), \
+    (u16, cmeta_type_uint16), \
+    (i32, cmeta_type_int32), \
+    (u32, cmeta_type_uint32), \
+    (i64, cmeta_type_int64), \
+    (c_int, cmeta_type_int), \
+    (c_long, cmeta_type_long))
+#define SCHEMA_CMETA_ENUM_COUNT_STEP(suffix_, type_) + 1u
+enum {
+  SCHEMA_CMETA_ENUM_OPS_COUNT =
+      0u SCHEMA_CMETA_ENUM_ADAPTERS(SCHEMA_CMETA_ENUM_COUNT_STEP)
+};
+#undef SCHEMA_CMETA_ENUM_COUNT_STEP
+
+/* MSVC C cannot use DLL-imported object addresses in file-scope initializers.
+ * Publish one immutable process-wide table set so descriptors never borrow TLS. */
+static schema_cmeta_builtin_entry_t g_schema_cmeta_builtins[SCHEMA_CMETA_BUILTIN_COUNT];
+static cmeta_data_enum_ops g_schema_cmeta_enum_ops[SCHEMA_CMETA_ENUM_OPS_COUNT];
+static atomic_int g_schema_cmeta_init_state = 0;
+
+static void schema_cmeta_ensure_initialized(void) {
+  int expected = 0;
+  if (atomic_load_explicit(&g_schema_cmeta_init_state, memory_order_acquire) == 2)
+    return;
+  if (atomic_compare_exchange_strong_explicit(
+          &g_schema_cmeta_init_state, &expected, 1,
+          memory_order_acq_rel, memory_order_acquire)) {
     size_t index = 0u;
+    size_t enum_index = 0u;
 #define SCHEMA_CMETA_ENTRY(name_, data_) \
-    builtins[index++] = (schema_cmeta_builtin_entry_t){name_, &(data_)};
+    g_schema_cmeta_builtins[index++] = \
+        (schema_cmeta_builtin_entry_t){name_, &(data_)};
     SCHEMA_CMETA_BUILTINS(SCHEMA_CMETA_ENTRY)
 #undef SCHEMA_CMETA_ENTRY
-    initialized = 1;
+#define SCHEMA_CMETA_ENUM_OPS_ENTRY(suffix_, type_) \
+    g_schema_cmeta_enum_ops[enum_index++] = (cmeta_data_enum_ops){ \
+        sizeof(cmeta_data_enum_ops), \
+        CMETA_DATA_ENUM_OPS_ABI_VERSION, \
+        &(type_), \
+        schema_cmeta_enum_is_zero_##suffix_, \
+        schema_cmeta_enum_read_##suffix_, \
+        schema_cmeta_enum_assign_##suffix_, \
+        schema_cmeta_enum_restore_zero_##suffix_};
+    SCHEMA_CMETA_ENUM_ADAPTERS(SCHEMA_CMETA_ENUM_OPS_ENTRY)
+#undef SCHEMA_CMETA_ENUM_OPS_ENTRY
+    atomic_store_explicit(&g_schema_cmeta_init_state, 2, memory_order_release);
+    return;
   }
-  *count = SCHEMA_CMETA_BUILTIN_COUNT;
-  return builtins;
+  while (atomic_load_explicit(&g_schema_cmeta_init_state, memory_order_acquire) != 2) {
+  }
 }
 
+static const schema_cmeta_builtin_entry_t *schema_cmeta_builtins(size_t *count) {
+  schema_cmeta_ensure_initialized();
+  *count = SCHEMA_CMETA_BUILTIN_COUNT;
+  return g_schema_cmeta_builtins;
+}
+
+static const cmeta_data_enum_ops *schema_cmeta_find_enum_ops(
+    const cmeta_type_desc *storage_type) {
+  size_t i;
+  if (!cmeta_type_desc_valid(storage_type)) return NULL;
+  schema_cmeta_ensure_initialized();
+  for (i = 0u; i < SCHEMA_CMETA_ENUM_OPS_COUNT; ++i) {
+    const cmeta_data_enum_ops *ops = &g_schema_cmeta_enum_ops[i];
+    if (cmeta_type_equal(storage_type, ops->storage_type) &&
+        storage_type->kind == ops->storage_type->kind &&
+        storage_type->size == ops->storage_type->size &&
+        storage_type->align == ops->storage_type->align)
+      return ops;
+  }
+  return NULL;
+}
+
+#undef SCHEMA_CMETA_ENUM_ADAPTERS
 #undef SCHEMA_CMETA_BUILTINS
 #undef SCHEMA_CMETA_SIGNED_ALIASES
 #undef SCHEMA_CMETA_UNSIGNED_ALIASES
@@ -99,33 +208,6 @@ static const schema_cmeta_kind_entry_t SCHEMA_CMETA_KINDS[] = {
 };
 
 static int schema_cmeta_nonempty(const char *text) { return text != NULL && text[0] != '\0'; }
-
-static bool schema_cmeta_enum_is_zero(const void *object) {
-  int32_t value = 0;
-  return object != NULL && memcmp(object, &value, sizeof(value)) == 0;
-}
-
-static cmeta_status schema_cmeta_enum_read(const void *object, int64_t *out) {
-  int32_t value;
-  if (object == NULL || out == NULL) return CMETA_INVALID_ARGUMENT;
-  memcpy(&value, object, sizeof(value));
-  *out = value;
-  return CMETA_OK;
-}
-
-static cmeta_status schema_cmeta_enum_assign(void *object, int64_t value) {
-  int32_t narrowed;
-  if (object == NULL || value < INT32_MIN || value > INT32_MAX)
-    return CMETA_INVALID_ARGUMENT;
-  narrowed = (int32_t)value;
-  memcpy(object, &narrowed, sizeof(narrowed));
-  return CMETA_OK;
-}
-
-static void schema_cmeta_enum_restore_zero(void *object) {
-  int32_t value = 0;
-  if (object != NULL) memcpy(object, &value, sizeof(value));
-}
 
 const cmeta_data_desc *schema_cmeta_builtin_data(const char *name) {
   const schema_cmeta_builtin_entry_t *builtins;
@@ -329,7 +411,7 @@ int schema_cmeta_struct_data(cmeta_data_desc *out_data, cmeta_data_struct_shape 
 int schema_cmeta_enum_data(cmeta_data_desc *out_data, cmeta_data_enum_shape *out_shape,
                            const char *stable_id, const char *display_name,
                            const cmeta_type_desc *storage_type, const cmeta_enum_desc *meta) {
-  static _Thread_local cmeta_data_enum_ops enum_ops;
+  const cmeta_data_enum_ops *enum_ops;
   cmeta_data_enum_shape shape = {0};
   cmeta_data_desc data = {0};
 
@@ -337,10 +419,9 @@ int schema_cmeta_enum_data(cmeta_data_desc *out_data, cmeta_data_enum_shape *out
       !schema_cmeta_nonempty(display_name) || storage_type == NULL || meta == NULL)
     return 0;
 
-  enum_ops = (cmeta_data_enum_ops){
-      sizeof(cmeta_data_enum_ops), CMETA_DATA_ENUM_OPS_ABI_VERSION,
-      storage_type, schema_cmeta_enum_is_zero, schema_cmeta_enum_read,
-      schema_cmeta_enum_assign, schema_cmeta_enum_restore_zero};
+  enum_ops = schema_cmeta_find_enum_ops(storage_type);
+  if (enum_ops == NULL) return 0;
+
   shape.meta = meta;
   data.struct_size = sizeof(data);
   data.abi_version = CMETA_DATA_DESC_ABI_VERSION;
@@ -350,7 +431,7 @@ int schema_cmeta_enum_data(cmeta_data_desc *out_data, cmeta_data_enum_shape *out
   data.storage_type = storage_type;
   data.shape = &shape;
   data.buffer_ops = NULL;
-  data.enum_ops = &enum_ops;
+  data.enum_ops = enum_ops;
   data.variant_ops = NULL;
 
   if (!cmeta_data_desc_valid(&data)) return 0;

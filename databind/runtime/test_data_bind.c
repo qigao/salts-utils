@@ -1290,10 +1290,81 @@ suite("Data Bind") {
     }
 
     given("a schema with var-data followed by fixed field") {
-      write_schema("test_varstr_tail.tbe", "message Msg { string name; uint32 qty; }\n");
+      write_schema(
+          "test_varstr_tail.tbe",
+          "message Msg { string name; uint32 qty; }\n"
+          "message WireTick { uint32 price; uint32 qty; }\n");
       DataBind *codec = data_bind_create("test_varstr_tail.tbe");
-      then("codec creation should reject the invalid schema order") {
-        check_null(codec);
+      then("codec creation admits text formats and isolates Binary layout rejection to Msg") {
+        check_not_null(codec);
+        if (codec) {
+          const char *json = "{\"name\":\"Turbo\",\"qty\":42}";
+          DataBindValue *v = data_bind_parse_json(codec, "Msg", json, strlen(json));
+          DataBindObject *msg_obj = NULL;
+          DataBindValue *rejected_val = NULL;
+          DataBindError err = DATA_BIND_ERROR_INIT;
+          uint8_t dummy_wire[8] = {0};
+          uint8_t tick_wire[8] = {0};
+          uint8_t *bin_out = NULL;
+          size_t bin_len = 0u;
+          DataBindSchemaType msg_type = DATA_BIND_SCHEMA_TYPE_INIT;
+          DataBindSchemaType tick_type = DATA_BIND_SCHEMA_TYPE_INIT;
+
+          check_not_null(v);
+          if (v) {
+            const char *actual_name = NULL;
+            int32_t actual_qty = 0;
+            check_equal(data_bind_value_get_string(require_field(v, "name"), &actual_name, NULL),
+                        DATA_BIND_OK);
+            if (actual_name) check_equal(actual_name, "Turbo");
+            check_equal(data_bind_value_get_int32(require_field(v, "qty"), &actual_qty),
+                        DATA_BIND_OK);
+            check_equal(actual_qty, 42);
+            data_bind_value_free(v);
+          }
+
+          check_equal(
+              data_bind_object_from(codec, "Msg", DATA_BIND_FORMAT_JSON,
+                                    json, strlen(json), NULL, &msg_obj, &err),
+              DATA_BIND_OK);
+          check_not_null(msg_obj);
+
+          err = (DataBindError)DATA_BIND_ERROR_INIT;
+          check_equal(
+              test_data_bind_parse_status(codec, "Msg", dummy_wire, sizeof(dummy_wire),
+                                          &rejected_val, &err),
+              DATA_BIND_ERR_SCHEMA);
+          check_null(rejected_val);
+          check_not_null(strstr(err.message, "order"));
+
+          if (msg_obj) {
+            err = (DataBindError)DATA_BIND_ERROR_INIT;
+            check_equal(
+                data_bind_object_serialize_bin(codec, msg_obj, &bin_out, &bin_len, &err),
+                DATA_BIND_ERR_SCHEMA);
+            check_null(bin_out);
+            data_bind_object_free(msg_obj);
+          }
+
+          write_u32_le(tick_wire, 0, 100u);
+          write_u32_le(tick_wire, 4, 7u);
+          v = data_bind_parse(codec, "WireTick", tick_wire, sizeof(tick_wire));
+          check_not_null(v);
+          if (v) {
+            int32_t price = 0, qty = 0;
+            check_equal(data_bind_value_get_int32(require_field(v, "price"), &price), DATA_BIND_OK);
+            check_equal(data_bind_value_get_int32(require_field(v, "qty"), &qty), DATA_BIND_OK);
+            check_equal(price, 100);
+            check_equal(qty, 7);
+            data_bind_value_free(v);
+          }
+
+          check(data_bind_schema_find_type(codec, "Msg", &msg_type) == 1);
+          check_equal(msg_type.has_fixed_block_size, 0);
+          check(data_bind_schema_find_type(codec, "WireTick", &tick_type) == 1);
+          check_equal(tick_type.has_fixed_block_size, 1);
+          check_equal(tick_type.fixed_block_size, (size_t)8u);
+        }
       }
       data_bind_free(codec);
       remove("test_varstr_tail.tbe");

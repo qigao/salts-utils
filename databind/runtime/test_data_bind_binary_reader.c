@@ -843,4 +843,9 @@ spec("DataBind canonical Binary reader") {
         DATA_BIND_ERR_SCHEMA);
     check_equal(error.path, "delta");
   }
+
+  it("handles NULL pointers in public binary array plan inline helpers") {
+    check_equal(data_bind_binary_array_element_flags(NULL), 0u);
+    check_null(data_bind_binary_array_plan_at(NULL, 0u));
+  }
 }

@@ -3,28 +3,25 @@
 #include <stdio.h>
 #define FAIL(code) do { fprintf(stderr, "native assoc stage %d failed\n", (code)); return (code); } while (0)
 int main(void) {
-  AssocPacket a, b, moved;
+  AssocPacket_t a, b, moved;
   const uint32_t k1 = 7u, k2 = 11u;
   const int32_t v1 = 19, v2 = 23;
   AssocPacket_init(&a); AssocPacket_init(&b); AssocPacket_init(&moved);
-  a.lookup.key_type = &cmeta_type_uint32;
-  a.lookup.value_type = &cmeta_type_int32;
-  a.unique.element_type = &cmeta_type_uint32;
-  if (map_init(&a.lookup, 32u) != STL_OK ||
-      set_init(&a.unique, 32u) != STL_OK ||
-      map_put(&a.lookup, &k1, &v1) != STL_OK ||
-      map_put(&a.lookup, &k2, &v2) != STL_OK ||
-      set_add(&a.unique, &k1) != STL_OK ||
-      set_add(&a.unique, &k2) != STL_OK) FAIL(1);
+  if (AssocPacket_lookup_init(&a, 32u) != STL_OK ||
+      AssocPacket_unique_init(&a, 32u) != STL_OK ||
+      AssocPacket_lookup_put(&a, &k1, &v1) != STL_OK ||
+      AssocPacket_lookup_put(&a, &k2, &v2) != STL_OK ||
+      AssocPacket_unique_add(&a, &k1) != STL_OK ||
+      AssocPacket_unique_add(&a, &k2) != STL_OK) FAIL(1);
   if (AssocPacket_clone(&b, &a) != 0) FAIL(20);
-  if (map_size(&b.lookup) != 2u) FAIL(21);
-  if (set_size(&b.unique) != 2u) FAIL(22);
+  if (AssocPacket_lookup_size(&b) != 2u) FAIL(21);
+  if (AssocPacket_unique_size(&b) != 2u) FAIL(22);
   if (b.lookup.impl == a.lookup.impl) FAIL(23);
   if (b.unique.map.impl == a.unique.map.impl) FAIL(24);
-  if (!map_contains(&b.lookup, &k1)) FAIL(25);
-  if (!set_contains(&b.unique, &k2)) FAIL(26);
-  if (map_get_const(&b.lookup, &k2) == NULL ||
-      *(const int32_t *)map_get_const(&b.lookup, &k2) != v2) FAIL(27);
+  if (!AssocPacket_lookup_contains(&b, &k1)) FAIL(25);
+  if (!AssocPacket_unique_contains(&b, &k2)) FAIL(26);
+  if (AssocPacket_lookup_get_const(&b, &k2) == NULL ||
+      *AssocPacket_lookup_get_const(&b, &k2) != v2) FAIL(27);
   if (AssocPacket_move(&moved, &b) != 0 ||
       b.lookup.impl || b.unique.map.impl ||
       !set_contains(&moved.unique, &k2) ||

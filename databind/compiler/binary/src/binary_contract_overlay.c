@@ -1149,21 +1149,37 @@ static int annotate_type_references(Node *root) {
     return 0;
 }
 
+static int binary_validate_record_fields(
+    const Node *record, int composite, tbe_error_t *error);
+
 static int annotate_layouts(Node *root) {
-    static const char *record_lists[] = { "composites", "groups", "messages" };
+    static const struct {
+        const char *list;
+        int composite;
+    } record_lists[] = {
+        { "composites", 1 },
+        { "groups", 0 },
+        { "messages", 0 }
+    };
 
     while (1) {
         int changed = 0;
 
         for (size_t list_index = 0; list_index < sizeof(record_lists) / sizeof(record_lists[0]);
              ++list_index) {
-            Node *list = map_find_named_child(root, record_lists[list_index]);
+            Node *list = map_find_named_child(root, record_lists[list_index].list);
             if (!list || list->type != NODE_LIST) {
                 continue;
             }
 
             for (size_t i = 0; i < list->data.list.count; ++i) {
-                int result = annotate_record_layout(root, list->data.list.items[i]);
+                int result;
+                if (!binary_validate_record_fields(
+                        list->data.list.items[i],
+                        record_lists[list_index].composite, NULL)) {
+                    continue;
+                }
+                result = annotate_record_layout(root, list->data.list.items[i]);
                 if (result < 0) return -1;
                 changed |= result;
             }
@@ -1522,6 +1538,23 @@ int databind_binary_contract_apply(Node *root, tbe_error_t *error) {
   return 0;
 }
 
+int databind_binary_contract_annotate_runtime(Node *root, tbe_error_t *error) {
+  if (root == NULL || root->type != NODE_MAP) {
+    if (error != NULL)
+      tbe_error_set(error, TBE_ERR_INVALID_ARGUMENT, -1, -1,
+                    "Invalid runtime schema overlay root");
+    return -1;
+  }
+  if (!binary_annotate_field_profiles(root, error)) return -1;
+  if (annotate_schema_tree(root) != 0) {
+    if (error != NULL)
+      tbe_error_set(error, TBE_ERR_OUT_OF_MEMORY, -1, -1,
+                    "Failed to annotate runtime schema overlay");
+    return -1;
+  }
+  return 0;
+}
+
 int databind_binary_contract_parse(
     const char *text, size_t len, Node *root, tbe_error_t *error) {
   Node *staged;
@@ -1812,8 +1845,6 @@ static int binary_plan_build(
     return binary_plan_fail(error, "Invalid Binary format plan arguments");
   if (contract->data_count > DATABIND_BINARY_FORMAT_MAX_TYPES)
     return binary_plan_fail(error, "Binary format projection exceeds its type budget");
-  if (!binary_validate_layout_policy((Node *)wire_ir, error))
-    return 0;
 
   selected = (unsigned char *)calloc(contract->data_count != 0u ? contract->data_count : 1u,
                                      sizeof(*selected));
@@ -1862,6 +1893,9 @@ static int binary_plan_build(
     record = binary_plan_find_record(wire_ir, decl->kind, decl->name);
     if (record == NULL)
       goto invalid;
+    if (!binary_validate_record_fields(
+            record, decl->kind == IDL_DATA_COMPOSITE, error))
+      goto fail;
 
     type->name = binary_plan_strdup(decl->name);
     if (type->name == NULL) goto oom;

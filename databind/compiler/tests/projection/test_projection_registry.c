@@ -2255,6 +2255,120 @@ describe("compiler integration") {
     check_true(file_matches(output, sentinel));
     (void)remove(output);
   }
+
+  it("reports record, field, and reason when NativeSourceIR rejects a contract") {
+    static const char array_schema[] =
+        "schema DiagArray; message Packet { uint32[4] samples; }";
+    static const char default_schema[] =
+        "schema DiagDefault; message Config { uint32 retries default 3; }";
+    static const char cycle_schema[] =
+        "schema DiagCycle; message Left { Right child; } message Right { Left parent; }";
+    static const char output[] = "native_diag_rejected.h";
+    IdlContract *contract = NULL;
+    IdlDiagnostic idl_diag = IDL_DIAGNOSTIC_INIT;
+    databind_native_source_ir ir = {0};
+    databind_native_source_diagnostic diag = {{0}};
+    databind_native_source_field bad_field = {
+        "while", "uint32_t", 0, 0, DATABIND_NATIVE_TRIVIAL,
+        NULL, 0, NULL, NULL, NULL, NULL, NULL};
+    databind_native_source_record bad_record = {"Packet", 1u, &bad_field};
+    databind_native_source_ir bad_ir = {1u, &bad_record, "DiagRender", NULL};
+
+    check_true(idl_contract_parse(
+        array_schema, sizeof(array_schema) - 1u, &contract, &idl_diag) != 0);
+    check_equal(databind_native_source_ir_build_diagnosed(contract, &ir, &diag), -1);
+    check_true(strcmp(diag.record_name, "Packet") == 0);
+    check_true(strcmp(diag.field_name, "samples") == 0);
+    check_true(strstr(diag.reason, "fixed-size array") != NULL);
+    idl_contract_destroy(contract);
+    contract = NULL;
+
+    check_true(idl_contract_parse(
+        default_schema, sizeof(default_schema) - 1u, &contract, &idl_diag) != 0);
+    check_equal(databind_native_source_ir_build_diagnosed(contract, &ir, &diag), -1);
+    check_true(strcmp(diag.record_name, "Config") == 0);
+    check_true(strcmp(diag.field_name, "retries") == 0);
+    check_true(strstr(diag.reason, "default") != NULL);
+    idl_contract_destroy(contract);
+    contract = NULL;
+
+    check_true(idl_contract_parse(
+        cycle_schema, sizeof(cycle_schema) - 1u, &contract, &idl_diag) != 0);
+    check_equal(databind_native_source_ir_build_diagnosed(contract, &ir, &diag), -1);
+    check_true(diag.record_name[0] != '\0');
+    check_true(strstr(diag.reason, "cycle") != NULL);
+    idl_contract_destroy(contract);
+    contract = NULL;
+
+    (void)remove(output);
+    check_equal(databind_native_source_ir_write_header_diagnosed(&bad_ir, output, &diag), -1);
+    check_false(file_exists(output));
+    check_true(strcmp(diag.record_name, "Packet") == 0);
+    check_true(strcmp(diag.field_name, "while") == 0);
+    check_true(strstr(diag.reason, "identifier") != NULL);
+  }
+
+  it("converges C _t typedefs float aliases CSTL facades and binary header C11 syntax") {
+    static const char native_schema_path[] = "native_converged_types.schema";
+    static const char native_output[] = "native_converged_types.h";
+    static const char native_schema[] =
+        "schema NativeConverged; "
+        "message Telemetry { "
+        "  f32 ratio; f64 score; i32 delta; u64 seq; "
+        "  list<float> samples; set<bool> toggles; map<string,double> metrics; "
+        "}";
+    static const char binary_schema_path[] = "binary_header_collections.schema";
+    static const char binary_output[] = "binary_header_collections.h";
+    static const char binary_schema[] =
+        "schema BinaryHeaderCollections; "
+        "group Level { uint32 price; } "
+        "message Snapshot { "
+        "  uint32[4] buckets; "
+        "  group<Level> levels; "
+        "  list<uint32> seqs; "
+        "  set<uint32> tags; "
+        "  map<string,uint32> counts; "
+        "}";
+    tbe_compiler_options_t binary_options = {
+        .schema_path = binary_schema_path,
+        .output_path = binary_output,
+        .resource_dir = TBE_COMPILER_RESOURCE_DIR,
+        .lang_enum = TBE_COMPILER_LANG_C,
+        .binary_codec = 1,
+    };
+
+    (void)remove(native_schema_path);
+    (void)remove(native_output);
+    check_true(write_sentinel(native_schema_path, native_schema));
+    check_equal(databind_compiler_generate_contract_native_header(
+                    native_schema_path, native_output), 0);
+    check_true(file_contains(native_output, "typedef Telemetry Telemetry_t;"));
+    check_true(file_contains(native_output, "float ratio;"));
+    check_true(file_contains(native_output, "double score;"));
+    check_true(file_contains(native_output, "int32_t delta;"));
+    check_true(file_contains(native_output, "uint64_t seq;"));
+    check_true(file_contains(native_output, "Telemetry_samples_init("));
+    check_true(file_contains(native_output, "Telemetry_toggles_add("));
+    check_true(file_contains(native_output, "Telemetry_metrics_put("));
+    check_false(file_contains(native_output, ".initialized"));
+    check_false(file_contains(native_output, ".impl"));
+    check_false(file_contains(native_output, ".map."));
+    (void)remove(native_output);
+    (void)remove(native_schema_path);
+
+    (void)remove(binary_schema_path);
+    (void)remove(binary_output);
+    check_true(write_sentinel(binary_schema_path, binary_schema));
+    check_equal(tbe_compiler_run(&binary_options), 0);
+    check_true(file_contains(binary_output, "uint32_t buckets[4];"));
+    check_true(file_contains(binary_output, "vec_t levels;"));
+    check_true(file_contains(binary_output, "vec_t seqs;"));
+    check_true(file_contains(binary_output, "set_t tags;"));
+    check_true(file_contains(binary_output, "map_t counts;"));
+    check_false(file_contains(binary_output, "list<"));
+    (void)remove(binary_output);
+    (void)remove(binary_schema_path);
+  }
 }
 
 }
