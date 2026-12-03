@@ -36,7 +36,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_message_codegen"
         ]
@@ -194,7 +193,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_message_codegen"
         ]
@@ -262,7 +260,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_message_codegen"
         ]
@@ -324,7 +321,6 @@
           "cmeta_cflow",
           "tinytest",
           "native_io",
-          "coroutine",
           "cmeta_cstl",
           "cmeta_cmeta",
           "salts",

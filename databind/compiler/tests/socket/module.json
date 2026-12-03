@@ -127,7 +127,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_socket_codegen"
         ]

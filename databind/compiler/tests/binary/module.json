@@ -48,7 +48,6 @@
           "cmeta_cstl",
           "cmeta_cflow",
           "native_io",
-          "coroutine",
           "cmd_parser",
           "dotenv_parser",
           "mustache",

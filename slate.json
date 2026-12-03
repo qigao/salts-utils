@@ -1,5 +1,5 @@
 {
-  "version": "0.1.15",
+  "version": "0.1.16",
   "include": [
     "slates/Platforms.json",
     "slates/Tools.json"
@@ -19,7 +19,6 @@
   "defaultPreset": "release",
   "libraries": [
     "${envPath:SALTS_BASE_ROOT}/share/slate/cmd_parser/pkg.json",
-    "${envPath:SALTS_BASE_ROOT}/share/slate/coroutine/pkg.json",
     "${envPath:SALTS_BASE_ROOT}/share/slate/cserde/pkg.json",
     "${envPath:SALTS_BASE_ROOT}/share/slate/csv_parser/pkg.json",
     "${envPath:SALTS_BASE_ROOT}/share/slate/cyaml_json_adapter/pkg.json",

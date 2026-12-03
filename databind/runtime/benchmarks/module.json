@@ -26,7 +26,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_runtime_codegen"
         ]
@@ -91,7 +90,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_runtime_codegen"
         ]
@@ -149,7 +147,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_runtime_codegen"
         ]

@@ -100,9 +100,9 @@ version never overwrites an old SDK. The build consumes the selected SDKs
 and the exact host-tool package locks.
 
 CI selects local shared actions from the chosen infrastructure checkout.
-PR and master defaults pin the vcpkg-cache 0.1.9, SaltsBase 0.1.16 and CMeta
-0.1.14 releases. `CMETA_REF` pins the CMeta release commit
-`cd8d0a17f0f7bdd760e42444e5fe68f0343656d8`.
+PR and master defaults pin the vcpkg-cache 0.1.9, SaltsBase 0.1.17 and CMeta
+0.1.15 releases. `CMETA_REF` pins the CMeta release commit
+`b9fa59e09929bd43499c40f29a15ab1ac95114b7`.
 The existing prepare job distributes verified inputs to the full graph.
 Manual dispatch can explicitly select another matched input set.
 

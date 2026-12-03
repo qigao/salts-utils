@@ -84,7 +84,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_projection_codegen"
         ]
@@ -156,7 +155,6 @@
           "cserde",
           "cmeta_cflow",
           "native_io",
-          "coroutine",
           "cmeta_cmeta",
           "salts",
           "databind_compiler_tests_projection_codegen"
@@ -227,7 +225,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_projection_codegen"
         ],
@@ -357,7 +354,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_projection_codegen"
         ],
@@ -490,7 +486,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_projection_codegen"
         ],
@@ -563,7 +558,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_projection_codegen"
         ],
@@ -690,7 +684,6 @@
           "cmeta_cflow",
           "cmeta_cmeta",
           "native_io",
-          "coroutine",
           "salts",
           "databind_compiler_tests_projection_codegen"
         ],
