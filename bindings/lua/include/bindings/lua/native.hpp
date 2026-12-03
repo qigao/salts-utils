@@ -9,13 +9,13 @@ template <typename R, typename... A>
 cmeta_status call(const Context &context, int function_index, R &result, const A &...arguments) {
   const std::array<const void *, sizeof...(A)> values{&arguments...};
   return salts_lua_call_script(context.native_handle(), function_index,
-      &Binding::detail::Signature<R, A...>::data, &result, values.data(), values.size(), context.limits());
+      &Binding::detail::Signature<R, A...>::get(), &result, values.data(), values.size(), context.limits());
 }
 template <typename... A>
 cmeta_status call_void(const Context &context, int function_index, const A &...arguments) {
   const std::array<const void *, sizeof...(A)> values{&arguments...};
   return salts_lua_call_script(context.native_handle(), function_index,
-      &Binding::detail::Signature<void, A...>::data, nullptr, values.data(), values.size(), context.limits());
+      &Binding::detail::Signature<void, A...>::get(), nullptr, values.data(), values.size(), context.limits());
 }
 }
 #endif

@@ -3,19 +3,20 @@
 The Lua binding is the runtime projection of canonical CMeta data/function
 reflection into Lua.
 
-The implementation lives here. `Salts::Lua` exports the value, invokable and
-object bridges in `salts/bindings/lua/cmeta.h`, and grouped native registration
-in `salts/bindings/lua/module.h`.
+The implementation lives here. `Salts::Lua` exports the C umbrella header
+`bindings/lua.h`, the value, invokable and object bridges in
+`bindings/lua/cmeta.h`, and grouped native registration in
+`bindings/lua/module.h`.
 
 `salts_lua_push_module` creates a table from external C/C++ binding declarations
 or existing admitted CMeta bindings. Native libraries need no CMeta dependency;
-`salts/bindings/native.h` and `native.hpp` generate adapters from native types.
+`bindings/native.h` and `bindings/native.hpp` generate adapters from native types.
 The host can publish this value or return it from its Lua module loader.
 Free functions use ordinary calls; object methods support the existing colon
 call convention. Registration preserves the old stack on error and does not
 transfer ownership of native objects. See the shared [module contract](../README.md)
 for owner lifetimes, supported signatures, tests and TS declaration tooling.
-`salts/bindings/lua/native.hpp` also exposes typed C++ calls into Lua functions.
+`bindings/lua/native.hpp` also exposes typed C++ calls into Lua functions.
 
 Required contract:
 

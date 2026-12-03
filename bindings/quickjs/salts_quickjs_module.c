@@ -1,4 +1,4 @@
-#include <salts/bindings/quickjs/module.h>
+#include <bindings/quickjs/module.h>
 #include <limits.h>
 #include <stdlib.h>
 
@@ -26,13 +26,19 @@ static JSValue module_function(JSContext *context, JSValueConst self,
 }
 
 static JSValue new_function(JSContext *context, const salts_binding_function *binding,
-    salts_quickjs_limits limits) {
+    salts_quickjs_limits limits, cmeta_status *out_status) {
   QuickJSFunction *function;
   JSValue value;
   size_t count = salts_binding_function_data(binding)->param_count;
-  if (count > INT_MAX) return JS_ThrowRangeError(context, "native arity exceeds VM limit");
+  if (count > INT_MAX) {
+    if (out_status != NULL) *out_status = CMETA_CAPACITY_EXCEEDED;
+    return JS_ThrowRangeError(context, "native arity exceeds VM limit");
+  }
   function = malloc(sizeof(*function));
-  if (function == NULL) return JS_ThrowOutOfMemory(context);
+  if (function == NULL) {
+    if (out_status != NULL) *out_status = CMETA_OUT_OF_MEMORY;
+    return JS_ThrowOutOfMemory(context);
+  }
   function->binding = *binding;
   if (binding->invokable != NULL) {
     function->invokable = *binding->invokable;
@@ -41,46 +47,64 @@ static JSValue new_function(JSContext *context, const salts_binding_function *bi
   function->limits = limits;
   value = JS_NewCClosure(context, module_function, NULL, module_function_release,
       (int)count, 0, function);
-  if (JS_IsException(value)) free(function);
+  if (JS_IsException(value)) {
+    free(function);
+    if (out_status != NULL) *out_status = CMETA_OUT_OF_MEMORY;
+  }
   return value;
 }
 
 static JSValue new_native_object(JSContext *context, const salts_binding_native_object *object,
-    salts_quickjs_limits limits) {
+    salts_quickjs_limits limits, cmeta_status *out_status) {
   JSValue result = JS_NewObjectProto(context, JS_NULL);
   size_t i;
-  if (JS_IsException(result)) return result;
+  if (JS_IsException(result)) {
+    if (out_status != NULL) *out_status = CMETA_OUT_OF_MEMORY;
+    return result;
+  }
   for (i = 0; i < object->method_count; ++i) {
     salts_binding_function binding = object->methods[i];
     JSValue value;
     binding.context = object->instance;
-    value = new_function(context, &binding, limits);
+    value = new_function(context, &binding, limits, out_status);
     if (JS_IsException(value)) goto fail;
-    if (JS_DefinePropertyValueStr(context, result, binding.name, value, JS_PROP_ENUMERABLE) < 0) goto fail;
+    if (JS_DefinePropertyValueStr(context, result, binding.name, value, JS_PROP_ENUMERABLE) < 0) {
+      if (out_status != NULL) *out_status = CMETA_CALLBACK_ERROR;
+      goto fail;
+    }
   }
   for (i = 0; i < object->property_count; ++i) {
     const salts_binding_property *property = &object->properties[i];
     salts_binding_function binding = {property->name, NULL, property->get, object->instance};
-    JSValue getter = new_function(context, &binding, limits);
+    JSValue getter = new_function(context, &binding, limits, out_status);
     JSValue setter = JS_UNDEFINED;
     JSAtom atom;
     if (JS_IsException(getter)) goto fail;
     if (property->set != NULL) {
       binding.native = property->set;
-      setter = new_function(context, &binding, limits);
+      setter = new_function(context, &binding, limits, out_status);
       if (JS_IsException(setter)) { JS_FreeValue(context, getter); goto fail; }
     }
     atom = JS_NewAtom(context, property->name);
     if (atom == JS_ATOM_NULL) {
-      JS_FreeValue(context, getter); JS_FreeValue(context, setter); goto fail;
+      JS_FreeValue(context, getter);
+      JS_FreeValue(context, setter);
+      if (out_status != NULL) *out_status = CMETA_OUT_OF_MEMORY;
+      goto fail;
     }
     {
       int status = JS_DefinePropertyGetSet(context, result, atom, getter, setter, JS_PROP_ENUMERABLE);
       JS_FreeAtom(context, atom);
-      if (status < 0) goto fail;
+      if (status < 0) {
+        if (out_status != NULL) *out_status = CMETA_CALLBACK_ERROR;
+        goto fail;
+      }
     }
   }
-  if (JS_PreventExtensions(context, result) < 0) goto fail;
+  if (JS_PreventExtensions(context, result) < 0) {
+    if (out_status != NULL) *out_status = CMETA_CALLBACK_ERROR;
+    goto fail;
+  }
   return result;
 fail:
   JS_FreeValue(context, result);
@@ -101,11 +125,10 @@ cmeta_status salts_quickjs_push_module(JSContext *context,
   result = JS_NewObjectProto(context, JS_NULL);
   if (JS_IsException(result)) return CMETA_OUT_OF_MEMORY;
   for (i = 0; i < module->function_count; ++i) {
-    JSValue value = new_function(context, &module->functions[i], limits);
-    if (JS_IsException(value)) {
-      status = CMETA_OUT_OF_MEMORY;
-      goto fail;
-    }
+    JSValue value;
+    status = CMETA_CALLBACK_ERROR;
+    value = new_function(context, &module->functions[i], limits, &status);
+    if (JS_IsException(value)) goto fail;
     if (JS_DefinePropertyValueStr(context, result, module->functions[i].name,
                                  value, JS_PROP_C_W_E) < 0) {
       status = CMETA_CALLBACK_ERROR;
@@ -116,8 +139,9 @@ cmeta_status salts_quickjs_push_module(JSContext *context,
     cmeta_object_ref object = CMETA_OBJECT_REF_INIT;
     JSValue value = JS_UNDEFINED;
     if (module->objects[i].native != NULL) {
-      value = new_native_object(context, module->objects[i].native, limits);
-      status = JS_IsException(value) ? CMETA_CALLBACK_ERROR : CMETA_OK;
+      status = CMETA_OK;
+      value = new_native_object(context, module->objects[i].native, limits, &status);
+      if (JS_IsException(value) && status == CMETA_OK) status = CMETA_CALLBACK_ERROR;
     } else {
       status = salts_binding_object_borrow(module->objects[i].object, &object);
       if (status != CMETA_OK) goto fail;

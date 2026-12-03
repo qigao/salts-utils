@@ -1,7 +1,7 @@
 #include "fixtures/native_math.h"
 #include "fixtures/native_counter.hpp"
 #include <bindings/lua/native.hpp>
-#include <salts/bindings/quickjs/native.hpp>
+#include <bindings/quickjs/native.hpp>
 #include <data_bind_typescript.h>
 extern "C" {
 #include <lauxlib.h>
@@ -13,6 +13,17 @@ extern "C" {
 static JSValue eval(JSContext *js, const char *source) {
   return JS_Eval(js, source, std::strlen(source), "native.js", JS_EVAL_TYPE_GLOBAL);
 }
+
+static int side_effect_calls = 0;
+static int counted_increment(int delta) {
+  ++side_effect_calls;
+  return side_effect_calls + delta;
+}
+
+static const salts_binding_function kStaticFunctions[] = {
+    SALTS_BIND_FUNCTION(native_add),
+    SALTS_BIND_FUNCTION(counted_increment)};
+static const salts_binding_module kStaticModule{kStaticFunctions, 2, nullptr, 0};
 
 spec("External C++ binding declarations") {
   it("infers free functions, methods and fields from ordinary C/C++ headers") {
@@ -128,5 +139,24 @@ spec("External C++ binding declarations") {
     lua_close(lua);
     JS_FreeContext(js);
     JS_FreeRuntime(runtime);
+  }
+
+  it("initializes file-scope static function tables safely and rejects null raw storage before side effects") {
+    check_equal(salts_binding_module_validate(&kStaticModule, 8), CMETA_OK);
+
+    side_effect_calls = 0;
+    int arg = 5;
+    int out = 0;
+    const void *valid_args[] = {&arg};
+    const void *null_arg_entry[] = {nullptr};
+
+    check_equal(kStaticFunctions[1].native->invoke(nullptr, nullptr, valid_args, 1), CMETA_INVALID_ARGUMENT);
+    check_equal(kStaticFunctions[1].native->invoke(nullptr, &out, nullptr, 1), CMETA_INVALID_ARGUMENT);
+    check_equal(kStaticFunctions[1].native->invoke(nullptr, &out, null_arg_entry, 1), CMETA_INVALID_ARGUMENT);
+    check_equal(side_effect_calls, 0);
+
+    check_equal(kStaticFunctions[1].native->invoke(nullptr, &out, valid_args, 1), CMETA_OK);
+    check_equal(side_effect_calls, 1);
+    check_equal(out, 6);
   }
 }

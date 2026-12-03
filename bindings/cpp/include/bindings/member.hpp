@@ -165,10 +165,14 @@ struct MemberThunkBase {
             values, args, std::index_sequence_for<Args...>{}))
       return false;
 
-    const return_type result = call(
-        receiver, values, std::index_sequence_for<Args...>{});
-    std::memcpy(out, &result, sizeof(result));
-    return true;
+    try {
+      const return_type result = call(
+          receiver, values, std::index_sequence_for<Args...>{});
+      std::memcpy(out, &result, sizeof(result));
+      return true;
+    } catch (...) {
+      return false;
+    }
   }
 
   static cmeta_status bind(

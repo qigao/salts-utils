@@ -13,10 +13,11 @@ typedef struct LuaFunction {
 static int module_function(lua_State *state) {
   LuaFunction *function = lua_touserdata(state, lua_upvalueindex(1));
   int results = 0;
-  int first = lua_type(state, lua_upvalueindex(2)) != LUA_TNONE &&
+  int top = lua_gettop(state);
+  int first = top > 0 && lua_type(state, lua_upvalueindex(2)) != LUA_TNONE &&
       lua_rawequal(state, 1, lua_upvalueindex(2)) ? 2 : 1;
   cmeta_status status = salts_lua_call_binding(state, &function->binding,
-      first, (size_t)(lua_gettop(state) - first + 1), function->limits, &results);
+      first, (size_t)(top - first + 1), function->limits, &results);
   if (status != CMETA_OK)
     return luaL_error(state, "native function invocation failed (%d)", (int)status);
   return results;

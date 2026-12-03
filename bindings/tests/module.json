@@ -48,11 +48,13 @@
         "includeDirs": [
           "../lua/include",
           "../common/include",
-          "../quickjs/include"
+          "../quickjs/include",
+          "../../databind/compiler/cmeta"
         ],
         "deps": [
           "salts_lua_binding",
           "salts_quickjs_binding",
+          "data_bind_producer",
           "tinytest",
           "vcpkg_lua",
           "salts_bindings",

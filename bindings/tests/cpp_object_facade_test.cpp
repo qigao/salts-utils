@@ -1,5 +1,5 @@
 #include <bindings/lua.hpp>
-#include <salts/bindings/quickjs.hpp>
+#include <bindings/quickjs.hpp>
 #include <data_bind_typescript.h>
 
 extern "C" {

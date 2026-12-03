@@ -1,6 +1,6 @@
 #include "fixtures/native_math.h"
-#include <bindings/lua/module.h>
-#include <salts/bindings/quickjs/module.h>
+#include <bindings/lua.h>
+#include <bindings/quickjs.h>
 #include <data_bind_typescript.h>
 #include <cmeta/cmeta.h>
 #include <lauxlib.h>

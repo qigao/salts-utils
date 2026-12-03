@@ -6,6 +6,112 @@
 #include "tinytest.h"
 
 #include <stddef.h>
+#include <stdint.h>
+
+typedef enum salts_lua_test_flags {
+  SALTS_LUA_FLAG_READ = 1,
+  SALTS_LUA_FLAG_WRITE = 2
+} salts_lua_test_flags;
+
+static const cmeta_enum_bits_item salts_lua_test_flag_items[] = {
+    {1u, "SALTS_LUA_FLAG_READ", "read"},
+    {2u, "SALTS_LUA_FLAG_WRITE", "write"}};
+static const cmeta_enum_domain salts_lua_test_flag_domain = {
+    .struct_size = sizeof(cmeta_enum_domain),
+    .abi_version = CMETA_ENUM_DOMAIN_ABI_VERSION,
+    .signedness = CMETA_ENUM_UNSIGNED,
+    .bits = 32u,
+    .kind = CMETA_ENUM_FLAGS,
+    .items = salts_lua_test_flag_items,
+    .count = 2u,
+    .declared_mask = 3u};
+
+static bool salts_lua_test_flag_is_zero(const void *object) {
+  return object != NULL && *(const uint32_t *)object == 0u;
+}
+
+static cmeta_status salts_lua_test_flag_read_bits(
+    const void *object, uint64_t *out_bits) {
+  if (object == NULL || out_bits == NULL) return CMETA_INVALID_ARGUMENT;
+  *out_bits = *(const uint32_t *)object;
+  return CMETA_OK;
+}
+
+static cmeta_status salts_lua_test_flag_assign_bits(
+    void *object, uint64_t bits) {
+  if (object == NULL) return CMETA_INVALID_ARGUMENT;
+  if (bits > 3u) return CMETA_TYPE_MISMATCH;
+  *(uint32_t *)object = (uint32_t)bits;
+  return CMETA_OK;
+}
+
+static void salts_lua_test_flag_restore_zero(void *object) {
+  if (object != NULL) *(uint32_t *)object = 0u;
+}
+
+static const cmeta_data_enum_bits_ops salts_lua_test_flag_ops = {
+    .struct_size = sizeof(cmeta_data_enum_bits_ops),
+    .abi_version = CMETA_DATA_ENUM_BITS_OPS_ABI_VERSION,
+    .storage_type = &cmeta_type_uint32,
+    .domain = &salts_lua_test_flag_domain,
+    .is_zero = salts_lua_test_flag_is_zero,
+    .read = salts_lua_test_flag_read_bits,
+    .assign = salts_lua_test_flag_assign_bits,
+    .restore_zero = salts_lua_test_flag_restore_zero};
+
+static const cmeta_data_desc salts_lua_test_flag_data = {
+    .struct_size = sizeof(cmeta_data_desc),
+    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .stable_id = "test.lua.Flags.data",
+    .display_name = "Lua test flags",
+    .kind = CMETA_DATA_ENUM,
+    .storage_type = &cmeta_type_uint32,
+    .enum_bits_ops = &salts_lua_test_flag_ops};
+
+typedef struct salts_lua_deep_box {
+  int leaf;
+  const struct salts_lua_deep_box *next;
+} salts_lua_deep_box;
+
+static const cmeta_data_desc salts_lua_deep_seq_data;
+
+static const cmeta_data_desc *salts_lua_deep_seq_element(const void *object) {
+  const salts_lua_deep_box *box = (const salts_lua_deep_box *)object;
+  return (box != NULL && box->next != NULL) ? &salts_lua_deep_seq_data : &cmeta_data_int;
+}
+
+static cmeta_status salts_lua_deep_seq_foreach(
+    const void *object, cmeta_data_collection_visit_fn visitor, void *opaque,
+    size_t max_items) {
+  const salts_lua_deep_box *box = (const salts_lua_deep_box *)object;
+  if (box == NULL || visitor == NULL) return CMETA_INVALID_ARGUMENT;
+  if (max_items < 1u) return CMETA_CAPACITY_EXCEEDED;
+  if (box->next != NULL) return visitor(opaque, box->next);
+  return visitor(opaque, &box->leaf);
+}
+
+static const cmeta_type_identity salts_lua_deep_box_identity =
+    CMETA_TYPE_ID_ATOM_INIT("test.lua.DeepBox");
+static const cmeta_type_desc salts_lua_deep_box_type = {
+    .name = "salts_lua_deep_box",
+    .size = sizeof(salts_lua_deep_box),
+    .align = _Alignof(salts_lua_deep_box),
+    .kind = CMETA_T_OBJECT,
+    .identity = &salts_lua_deep_box_identity};
+static const cmeta_data_collection_ops salts_lua_deep_seq_ops = {
+    .struct_size = sizeof(cmeta_data_collection_ops),
+    .abi_version = CMETA_DATA_COLLECTION_OPS_ABI_VERSION,
+    .storage_type = &salts_lua_deep_box_type,
+    .element = salts_lua_deep_seq_element,
+    .foreach = salts_lua_deep_seq_foreach};
+static const cmeta_data_desc salts_lua_deep_seq_data = {
+    .struct_size = sizeof(cmeta_data_desc),
+    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .stable_id = "test.lua.DeepSeq.data",
+    .display_name = "Lua deep sequence",
+    .kind = CMETA_DATA_SEQUENCE,
+    .storage_type = &salts_lua_deep_box_type,
+    .collection_ops = &salts_lua_deep_seq_ops};
 
 typedef struct salts_lua_test_child {
   int count;
@@ -242,6 +348,50 @@ spec("Salts Lua transactional CMeta conversion") {
     check_equal(destination.payload, 0);
     check_equal(destination.child.count, 0);
     check_equal(destination.child.value, 0);
+    lua_close(state);
+  }
+
+  it("supports enum_bits providers and grows Lua stack safely for deep recursion") {
+    lua_State *state = luaL_newstate();
+    salts_lua_limits limits = {64u, 64u, 4096u};
+    uint32_t flags = 3u;
+    uint32_t parsed_flags = 0u;
+    salts_lua_deep_box boxes[40];
+    size_t i;
+
+    check_not_null(state);
+    check_equal(salts_lua_push_cmeta(
+                    state, &salts_lua_test_flag_data, &flags, limits),
+                CMETA_OK);
+    check_equal(lua_tointeger(state, -1), (lua_Integer)3);
+    check_equal(salts_lua_read_cmeta(
+                    state, -1, &salts_lua_test_flag_data, &parsed_flags, limits),
+                CMETA_OK);
+    check_equal(parsed_flags, 3u);
+    lua_pop(state, 1);
+
+    parsed_flags = 0u;
+    lua_pushstring(state, "write");
+    check_equal(salts_lua_read_cmeta(
+                    state, -1, &salts_lua_test_flag_data, &parsed_flags, limits),
+                CMETA_OK);
+    check_equal(parsed_flags, 2u);
+    lua_pop(state, 1);
+
+    for (i = 0u; i < 40u; ++i) {
+      boxes[i].leaf = 99;
+      boxes[i].next = (i + 1u < 40u) ? &boxes[i + 1u] : NULL;
+    }
+    /* 40 nested tables exceed initial LUA_MINSTACK (20) unless lua_checkstack grows it */
+    check_equal(salts_lua_push_cmeta(
+                    state, &salts_lua_deep_seq_data, &boxes[0], limits),
+                CMETA_OK);
+    for (i = 0u; i < 40u; ++i) {
+      check_true(lua_istable(state, -1));
+      lua_rawgeti(state, -1, 1);
+      lua_remove(state, -2);
+    }
+    check_equal(lua_tointeger(state, -1), (lua_Integer)99);
     lua_close(state);
   }
 }

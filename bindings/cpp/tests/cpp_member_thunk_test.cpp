@@ -1,6 +1,6 @@
 #include <bindings/member.hpp>
 #include <bindings/lua/module.h>
-#include <salts/bindings/quickjs/module.h>
+#include <bindings/quickjs/module.h>
 #include <data_bind_typescript.h>
 
 extern "C" {
@@ -10,6 +10,7 @@ extern "C" {
 #include "tinytest.hpp"
 
 #include <cstddef>
+#include <stdexcept>
 #include <type_traits>
 #include <string>
 
@@ -23,6 +24,10 @@ struct member_counter {
 
   int preview(int delta) const {
     return value + delta;
+  }
+
+  int explode(int) {
+    throw std::runtime_error("member boom");
   }
 };
 
@@ -557,6 +562,45 @@ spec("C++ exact member-function thunk") {
     check_equal(result, 12);
     check_equal(
         invokable.callable.capture_size, sizeof(void *));
+
+    cmeta_object_release(&object);
+  }
+
+  it("converts C++ exceptions thrown by MemberMethodProvider methods into CMETA_CALLBACK_ERROR") {
+    static const cmeta_receiver_operation throwing_methods[] = {
+        {"explode", &member_add_abi}};
+    static const cmeta_receiver_operation_set throwing_set = {
+        sizeof(cmeta_receiver_operation_set),
+        &member_counter_type,
+        throwing_methods,
+        1u,
+        nullptr};
+    Salts::MemberMethodProvider provider{
+        &throwing_set,
+        Salts::member_method<&member_counter::explode>(
+            &throwing_methods[0], &member_add_projected_data)};
+    check_true(provider.valid());
+
+    member_counter counter{10};
+    cmeta_object_ref object = CMETA_OBJECT_REF_INIT;
+    check_equal(
+        cmeta_object_borrow_with_provider(
+            &object, &counter, &member_counter_data, provider.c_provider()),
+        CMETA_OK);
+
+    int delta = 3;
+    const void *args[] = {&delta};
+    int result = 77;
+    cmeta_invokable invokable = CMETA_INVOKABLE_INIT;
+    check_equal(
+        cmeta_object_operation_invokable_bind(
+            &object, &throwing_methods[0], &invokable),
+        CMETA_OK);
+    check_equal(
+        cmeta_invokable_invoke(&invokable, &result, args),
+        CMETA_CALLBACK_ERROR);
+    check_equal(result, 77);
+    check_equal(counter.value, 10);
 
     cmeta_object_release(&object);
   }

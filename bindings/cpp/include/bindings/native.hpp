@@ -44,6 +44,14 @@ namespace detail {
 inline constexpr std::size_t max_parameters = 16;
 template <typename T> using Value = std::remove_cv_t<std::remove_reference_t<T>>;
 
+inline bool args_valid(const void *const *args, std::size_t count) noexcept {
+  if (count == 0) return true;
+  if (args == nullptr) return false;
+  for (std::size_t i = 0; i < count; ++i)
+    if (args[i] == nullptr) return false;
+  return true;
+}
+
 template <typename T> Value<T> argument(const void *storage) {
   if constexpr (std::is_trivially_copyable_v<Value<T>>) {
     Value<T> value;
@@ -56,27 +64,52 @@ template <typename R, typename... A> struct Signature {
   static_assert(sizeof...(A) <= max_parameters, "Native binding supports at most 16 arguments");
   static_assert(!std::is_reference_v<R> && (!std::is_reference_v<A> && ...),
                 "Reference arguments/results require an explicit ownership adapter");
-  inline static const std::array<const cmeta_data_desc *, sizeof...(A)> values{Data<Value<A>>::get()...};
-  inline static constexpr auto names = [] {
-    std::array<std::array<char, 6>, sizeof...(A)> result{};
-    for (std::size_t i = 0; i < result.size(); ++i)
-      result[i] = {'a', 'r', 'g', static_cast<char>('0' + i / 10), static_cast<char>('0' + i % 10), 0};
-    return result;
-  }();
-  inline static const auto params = [] {
-    std::array<cmeta_param_desc, sizeof...(A)> result{};
-    for (std::size_t i = 0; i < result.size(); ++i)
-      result[i] = {sizeof(cmeta_param_desc), names[i].data(), values[i]->storage_type, CMETA_PARAM_IN};
-    return result;
-  }();
-  inline static const cmeta_function_desc function{
-      sizeof(cmeta_function_desc), "native", std::is_void_v<R> ? &cmeta_type_void : Data<Value<R>>::get()->storage_type,
-      params.data(), sizeof...(A), CMETA_EFFECT_UNKNOWN | CMETA_EFFECT_MAY_FAIL, CMETA_PROP_NONE, CMETA_RESULT_UNKNOWN};
-  inline static const cmeta_function_data_desc data{
-      sizeof(cmeta_function_data_desc), &function, Data<Value<R>>::get(), values.data(), sizeof...(A)};
+
+  struct Bundle {
+    std::array<const cmeta_data_desc *, sizeof...(A)> values{Data<Value<A>>::get()...};
+    std::array<std::array<char, 6>, sizeof...(A)> names{};
+    std::array<cmeta_param_desc, sizeof...(A)> params{};
+    cmeta_function_desc function{};
+    cmeta_function_data_desc data{};
+
+    Bundle() {
+      for (std::size_t i = 0; i < sizeof...(A); ++i) {
+        names[i] = {'a', 'r', 'g', static_cast<char>('0' + i / 10),
+                    static_cast<char>('0' + i % 10), 0};
+        params[i] = {sizeof(cmeta_param_desc), names[i].data(),
+                     values[i] != nullptr ? values[i]->storage_type : nullptr,
+                     CMETA_PARAM_IN};
+      }
+      const cmeta_data_desc *return_data = Data<Value<R>>::get();
+      const cmeta_type_desc *return_type =
+          std::is_void_v<R> ? &cmeta_type_void
+                            : (return_data != nullptr ? return_data->storage_type : nullptr);
+      function = {sizeof(cmeta_function_desc),
+                  "native",
+                  return_type,
+                  sizeof...(A) == 0 ? nullptr : params.data(),
+                  sizeof...(A),
+                  CMETA_EFFECT_UNKNOWN | CMETA_EFFECT_MAY_FAIL,
+                  CMETA_PROP_NONE,
+                  CMETA_RESULT_UNKNOWN};
+      data = {sizeof(cmeta_function_data_desc),
+              &function,
+              return_data,
+              sizeof...(A) == 0 ? nullptr : values.data(),
+              sizeof...(A)};
+    }
+  };
+
+  static const cmeta_function_data_desc &get() {
+    static const Bundle bundle{};
+    return bundle.data;
+  }
 };
 
 template <typename R, typename Call> cmeta_status result(void *out, Call &&call) {
+  if constexpr (!std::is_void_v<R>) {
+    if (out == nullptr) return CMETA_INVALID_ARGUMENT;
+  }
   try {
     if constexpr (std::is_void_v<R>) call();
     else if constexpr (std::is_trivially_copyable_v<R>) {
@@ -96,10 +129,15 @@ struct Thunk<Function, R (*)(A...)> {
     return result<R>(out, [&]() -> R { return Function(argument<A>(args[I])...); });
   }
   static cmeta_status invoke(void *, void *out, const void *const *args, std::size_t count) {
-    if (count != sizeof...(A)) return CMETA_INVALID_ARGUMENT;
+    if (count != sizeof...(A) || !args_valid(args, count) ||
+        (!std::is_void_v<R> && out == nullptr))
+      return CMETA_INVALID_ARGUMENT;
     return call(out, args, std::index_sequence_for<A...>{});
   }
-  inline static const salts_binding_native native{&Signature<R, A...>::data, invoke};
+  static const salts_binding_native &native_desc() {
+    static const salts_binding_native desc{&Signature<R, A...>::get(), invoke};
+    return desc;
+  }
 };
 template <auto Function, typename R, typename... A>
 struct Thunk<Function, R (*)(A...) noexcept> : Thunk<Function, R (*)(A...)> {};
@@ -111,10 +149,15 @@ template <auto Member, typename C, typename R, typename... A> struct Method {
     return result<R>(out, [&]() -> R { return (object->*Member)(argument<A>(args[I])...); });
   }
   static cmeta_status invoke(void *context, void *out, const void *const *args, std::size_t count) {
-    if (context == nullptr || count != sizeof...(A)) return CMETA_INVALID_ARGUMENT;
+    if (context == nullptr || count != sizeof...(A) || !args_valid(args, count) ||
+        (!std::is_void_v<R> && out == nullptr))
+      return CMETA_INVALID_ARGUMENT;
     return call(static_cast<C *>(context), out, args, std::index_sequence_for<A...>{});
   }
-  inline static const salts_binding_native native{&Signature<R, A...>::data, invoke};
+  static const salts_binding_native &native_desc() {
+    static const salts_binding_native desc{&Signature<R, A...>::get(), invoke};
+    return desc;
+  }
 };
 template <auto M, typename C, typename R, typename... A>
 struct Thunk<M, R (C::*)(A...)> : Method<M, C, R, A...> {};
@@ -130,25 +173,34 @@ template <auto M, typename C, typename T> struct Thunk<M, T C::*> {
   using Type = Value<T>;
   static_assert(!std::is_volatile_v<T>, "Volatile fields require an explicit adapter");
   static cmeta_status get(void *context, void *out, const void *const *, std::size_t count) {
-    if (context == nullptr || count != 0) return CMETA_INVALID_ARGUMENT;
+    if (context == nullptr || out == nullptr || count != 0) return CMETA_INVALID_ARGUMENT;
     return result<Type>(out, [&] { return static_cast<C *>(context)->*M; });
   }
   static cmeta_status set(void *context, void *, const void *const *args, std::size_t count) {
-    if (context == nullptr || count != 1) return CMETA_INVALID_ARGUMENT;
+    if (context == nullptr || count != 1 || !args_valid(args, 1)) return CMETA_INVALID_ARGUMENT;
     if constexpr (std::is_const_v<T>) return CMETA_TRAIT_MISSING;
     else return result<void>(nullptr, [&] { static_cast<C *>(context)->*M = argument<Type>(args[0]); });
   }
-  inline static const salts_binding_native getter{&Signature<Type>::data, get};
-  inline static const salts_binding_native setter{&Signature<void, Type>::data, set};
+  static const salts_binding_native &getter_desc() {
+    static const salts_binding_native desc{&Signature<Type>::get(), get};
+    return desc;
+  }
+  static const salts_binding_native &setter_desc() {
+    static const salts_binding_native desc{&Signature<void, Type>::get(), set};
+    return desc;
+  }
   static salts_binding_property property(const char *name) {
-    return {name, &getter, std::is_const_v<T> ? nullptr : &setter};
+    if constexpr (std::is_const_v<T>)
+      return {name, &getter_desc(), nullptr};
+    else
+      return {name, &getter_desc(), &setter_desc()};
   }
 };
 } // namespace detail
 
 template <auto Function> salts_binding_function function(const char *name) {
   static_assert(std::is_pointer_v<decltype(Function)>, "Use object() for member functions");
-  return {name, nullptr, &detail::Thunk<Function>::native, nullptr};
+  return {name, nullptr, &detail::Thunk<Function>::native_desc(), nullptr};
 }
 
 template <auto Pointer> struct Member {
@@ -169,7 +221,7 @@ template <typename C, typename... E> class Object {
     using Adapter = detail::Thunk<Entry::pointer>;
     static_assert(std::is_same_v<C, typename Adapter::Class>, "Member must belong to this native class");
     if constexpr (std::is_member_function_pointer_v<decltype(Entry::pointer)>)
-      methods_[method++] = {entry.name, nullptr, &Adapter::native, nullptr};
+      methods_[method++] = {entry.name, nullptr, &Adapter::native_desc(), nullptr};
     else properties_[property++] = Adapter::property(entry.name);
   }
 public:

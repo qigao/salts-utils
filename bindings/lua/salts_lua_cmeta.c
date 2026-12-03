@@ -29,22 +29,26 @@ static cmeta_status salts_lua_push_integer(
   if (data->kind == CMETA_DATA_SINT) {
     int64_t value = 0;
     switch (shape->bits) {
-      case 8u: value = *(const int8_t *)object; break;
-      case 16u: value = *(const int16_t *)object; break;
-      case 32u: value = *(const int32_t *)object; break;
-      case 64u: value = *(const int64_t *)object; break;
+      case 8u: { int8_t v; memcpy(&v, object, sizeof(v)); value = v; break; }
+      case 16u: { int16_t v; memcpy(&v, object, sizeof(v)); value = v; break; }
+      case 32u: { int32_t v; memcpy(&v, object, sizeof(v)); value = v; break; }
+      case 64u: memcpy(&value, object, sizeof(value)); break;
       default: return CMETA_TRAIT_MISSING;
     }
+#if INT64_MIN < LUA_MININTEGER || INT64_MAX > LUA_MAXINTEGER
+    if (value < (int64_t)LUA_MININTEGER || value > (int64_t)LUA_MAXINTEGER)
+      return CMETA_CAPACITY_EXCEEDED;
+#endif
     lua_pushinteger(state, (lua_Integer)value);
     return CMETA_OK;
   }
   if (data->kind == CMETA_DATA_UINT) {
     uint64_t value = 0u;
     switch (shape->bits) {
-      case 8u: value = *(const uint8_t *)object; break;
-      case 16u: value = *(const uint16_t *)object; break;
-      case 32u: value = *(const uint32_t *)object; break;
-      case 64u: value = *(const uint64_t *)object; break;
+      case 8u: { uint8_t v; memcpy(&v, object, sizeof(v)); value = v; break; }
+      case 16u: { uint16_t v; memcpy(&v, object, sizeof(v)); value = v; break; }
+      case 32u: { uint32_t v; memcpy(&v, object, sizeof(v)); value = v; break; }
+      case 64u: memcpy(&value, object, sizeof(value)); break;
       default: return CMETA_TRAIT_MISSING;
     }
     if (value > (uint64_t)LUA_MAXINTEGER) return CMETA_CAPACITY_EXCEEDED;
@@ -102,7 +106,10 @@ static cmeta_status salts_lua_push_struct(
   int top;
   cmeta_status status;
   if (shape == NULL || shape->fields == NULL) return CMETA_INVALID_ARGUMENT;
-  if (context->depth >= context->limits.max_depth) return CMETA_CAPACITY_EXCEEDED;
+  if (context->depth >= context->limits.max_depth ||
+      shape->field_count > context->limits.max_items ||
+      shape->field_count > (size_t)INT_MAX)
+    return CMETA_CAPACITY_EXCEEDED;
   top = lua_gettop(context->state);
   lua_createtable(context->state, 0, (int)shape->field_count);
   ++context->depth;
@@ -118,19 +125,64 @@ static cmeta_status salts_lua_push_struct(
   return CMETA_OK;
 }
 
+static const cmeta_enum_bits_item *salts_lua_enum_bits_by_value(
+    const cmeta_enum_domain *domain, uint64_t bits) {
+  size_t i;
+  if (domain == NULL) return NULL;
+  for (i = 0u; i < domain->count; ++i) {
+    if (domain->items[i].bits == bits) return &domain->items[i];
+  }
+  return NULL;
+}
+
+static const cmeta_enum_bits_item *salts_lua_enum_bits_by_text(
+    const cmeta_enum_domain *domain, const char *text) {
+  size_t i;
+  if (domain == NULL || text == NULL) return NULL;
+  for (i = 0u; i < domain->count; ++i) {
+    const cmeta_enum_bits_item *item = &domain->items[i];
+    if (strcmp(item->symbol, text) == 0 || strcmp(item->text, text) == 0)
+      return item;
+  }
+  return NULL;
+}
+
 static cmeta_status salts_lua_push_enum(
     lua_State *state, const cmeta_data_desc *data, const void *object) {
-  const cmeta_data_enum_shape *shape =
-      (const cmeta_data_enum_shape *)data->shape;
-  int64_t value;
-  const char *text;
-  if (shape == NULL || shape->meta == NULL) return CMETA_INVALID_ARGUMENT;
-  if (cmeta_data_enum_read(data, object, &value) != CMETA_OK)
-    return CMETA_TYPE_MISMATCH;
-  text = cmeta_enum_to_string(shape->meta, value);
-  if (text == NULL) return CMETA_TYPE_MISMATCH;
-  lua_pushstring(state, text);
-  return CMETA_OK;
+  const cmeta_data_enum_bits_ops *bits_ops =
+      cmeta_data_enum_bits_ops_of(data);
+  if (bits_ops != NULL) {
+    const cmeta_enum_domain *domain = bits_ops->domain;
+    const cmeta_enum_bits_item *item;
+    uint64_t bits = 0u;
+    cmeta_status status;
+    if (domain == NULL) return CMETA_INVALID_ARGUMENT;
+    status = cmeta_data_enum_read_bits(data, object, &bits);
+    if (status != CMETA_OK) return status;
+    if (domain->kind == CMETA_ENUM_ORDINARY) {
+      item = salts_lua_enum_bits_by_value(domain, bits);
+      if (item == NULL) return CMETA_TYPE_MISMATCH;
+      lua_pushstring(state, item->symbol);
+      return CMETA_OK;
+    }
+    if (bits > (uint64_t)LUA_MAXINTEGER) return CMETA_CAPACITY_EXCEEDED;
+    lua_pushinteger(state, (lua_Integer)bits);
+    return CMETA_OK;
+  }
+
+  {
+    const cmeta_data_enum_shape *shape =
+        (const cmeta_data_enum_shape *)data->shape;
+    int64_t value;
+    const char *text;
+    if (shape == NULL || shape->meta == NULL) return CMETA_INVALID_ARGUMENT;
+    if (cmeta_data_enum_read(data, object, &value) != CMETA_OK)
+      return CMETA_TYPE_MISMATCH;
+    text = cmeta_enum_to_string(shape->meta, value);
+    if (text == NULL) return CMETA_TYPE_MISMATCH;
+    lua_pushstring(state, text);
+    return CMETA_OK;
+  }
 }
 
 typedef struct salts_lua_collection_context {
@@ -275,6 +327,7 @@ static cmeta_status salts_lua_push_value(
   if (context == NULL || context->state == NULL || object == NULL ||
       !cmeta_data_desc_valid(data))
     return CMETA_INVALID_ARGUMENT;
+  if (!lua_checkstack(context->state, 4)) return CMETA_OUT_OF_MEMORY;
   switch (data->kind) {
     case CMETA_DATA_BOOL:
       lua_pushboolean(context->state, *(const _Bool *)object != 0);
@@ -386,19 +439,44 @@ static cmeta_status salts_lua_read_buffer(
 
 static cmeta_status salts_lua_read_enum(
     lua_State *state, int index, const cmeta_data_desc *data, void *object) {
-  const cmeta_data_enum_shape *shape =
-      (const cmeta_data_enum_shape *)data->shape;
-  int64_t value;
-  if (shape == NULL || shape->meta == NULL) return CMETA_INVALID_ARGUMENT;
-  if (lua_type(state, index) == LUA_TSTRING) {
-    if (!cmeta_enum_from_string(shape->meta, lua_tostring(state, index), &value))
+  const cmeta_data_enum_bits_ops *bits_ops =
+      cmeta_data_enum_bits_ops_of(data);
+  if (bits_ops != NULL) {
+    const cmeta_enum_domain *domain = bits_ops->domain;
+    uint64_t bits;
+    if (domain == NULL) return CMETA_INVALID_ARGUMENT;
+    if (lua_type(state, index) == LUA_TSTRING) {
+      const cmeta_enum_bits_item *item =
+          salts_lua_enum_bits_by_text(domain, lua_tostring(state, index));
+      if (item == NULL) return CMETA_TYPE_MISMATCH;
+      bits = item->bits;
+    } else if (lua_isinteger(state, index)) {
+      lua_Integer raw = lua_tointeger(state, index);
+      if (raw < 0) return CMETA_TYPE_MISMATCH;
+      if (domain->bits <= 32u && (uint64_t)raw > UINT32_MAX)
+        return CMETA_TYPE_MISMATCH;
+      bits = (uint64_t)raw;
+    } else {
       return CMETA_TYPE_MISMATCH;
-  } else if (lua_isinteger(state, index)) {
-    value = (int64_t)lua_tointeger(state, index);
-  } else {
-    return CMETA_TYPE_MISMATCH;
+    }
+    return cmeta_data_enum_assign_bits(data, object, bits);
   }
-  return cmeta_data_enum_assign(data, object, value);
+
+  {
+    const cmeta_data_enum_shape *shape =
+        (const cmeta_data_enum_shape *)data->shape;
+    int64_t value;
+    if (shape == NULL || shape->meta == NULL) return CMETA_INVALID_ARGUMENT;
+    if (lua_type(state, index) == LUA_TSTRING) {
+      if (!cmeta_enum_from_string(shape->meta, lua_tostring(state, index), &value))
+        return CMETA_TYPE_MISMATCH;
+    } else if (lua_isinteger(state, index)) {
+      value = (int64_t)lua_tointeger(state, index);
+    } else {
+      return CMETA_TYPE_MISMATCH;
+    }
+    return cmeta_data_enum_assign(data, object, value);
+  }
 }
 
 static cmeta_status salts_lua_read_map_pair(
@@ -511,9 +589,11 @@ static cmeta_status salts_lua_read_struct(
   size_t i;
   cmeta_status status;
 
+  if (shape == NULL || shape->fields == NULL) return CMETA_INVALID_ARGUMENT;
   if (!lua_istable(state, index)) return CMETA_TYPE_MISMATCH;
   if (!cmeta_data_struct_constructible(data)) return CMETA_TRAIT_MISSING;
-  if (depth >= limits.max_depth) return CMETA_CAPACITY_EXCEEDED;
+  if (depth >= limits.max_depth || shape->field_count > limits.max_items)
+    return CMETA_CAPACITY_EXCEEDED;
   status = cmeta_data_temp_open(data, limits.max_bytes, &temp);
   if (status != CMETA_OK) return status;
 
@@ -599,6 +679,7 @@ static cmeta_status salts_lua_read_value(
     salts_lua_limits limits, size_t depth) {
   if (state == NULL || object == NULL || !cmeta_data_desc_valid(data))
     return CMETA_INVALID_ARGUMENT;
+  if (!lua_checkstack(state, 4)) return CMETA_OUT_OF_MEMORY;
   switch (data->kind) {
     case CMETA_DATA_BOOL:
       if (!lua_isboolean(state, index)) return CMETA_TYPE_MISMATCH;
@@ -677,6 +758,12 @@ cmeta_status salts_lua_call_binding(lua_State *state,
   }
 
   first = lua_absindex(state, first_argument);
+  if (argument_count != 0u &&
+      (first <= 0 || lua_gettop(state) < first ||
+       (size_t)(lua_gettop(state) - first) + 1u < argument_count)) {
+    status = CMETA_INVALID_ARGUMENT;
+    goto done;
+  }
   for (i = 0u; i < argument_count; ++i) {
     status = cmeta_data_temp_open(
         data->params[i], limits.max_bytes, &temporaries[i]);
@@ -915,6 +1002,8 @@ cmeta_status salts_lua_push_object(
   status = salts_lua_object_surface_validate(object);
   if (status != CMETA_OK)
     return status;
+  if (!lua_checkstack(state, 4))
+    return CMETA_OUT_OF_MEMORY;
 
   salts_lua_object_metatable(state);
   lua_pop(state, 1);

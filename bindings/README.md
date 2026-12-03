@@ -49,11 +49,15 @@ do not have to construct descriptors, invokables or operation providers.
    one borrowed object binding; `binding.export_as("name")` produces its export
    row. Explicit `function<Pointer>("name")` / `member<Pointer>("name")` calls
    allow aliases and cast-selected overloads.
-   In C11, include `salts/bindings/native.h`: `SALTS_BIND_C_FUNCTION(Return,
-   function, (Type, argument), ...)` declares a typed adapter;
-   `SALTS_BIND_C_FUNCTION0` handles no arguments; `SALTS_BIND_C_EXPORT` selects
-   an export. `SALTS_BIND_C_FIELD` describes a mutable scalar struct member and
-   verifies its actual type. All of these declarations live outside native code.
+   In C11, include `bindings/lua.h`, `bindings/quickjs.h`, or VM-neutral
+   `bindings/native.h`: `SALTS_BIND_C_FUNCTION(Return,
+   function, (Type, argument), ...)` and `SALTS_BIND_C_FUNCTION0` declare typed
+   free-function adapters; `SALTS_BIND_C_METHOD(Return, function, Self, ...)` and
+   `SALTS_BIND_C_METHOD0` bind C receiver functions (`Self *` or `const Self *`);
+   `SALTS_BIND_C_EXPORT` and `SALTS_BIND_C_EXPORT_AS` select exports and aliases.
+   `SALTS_BIND_C_FIELD` and `SALTS_BIND_C_CONST_FIELD` describe mutable or
+   read-only scalar struct members and verify their native types at compile time.
+   All of these declarations live outside native code.
 2. Pass the same export table to `salts_lua_push_module` or
    `salts_quickjs_push_module`. Each creates a module value; the host chooses
    whether to publish it as a global or return it from a module loader.
@@ -67,20 +71,22 @@ Complete compiled examples are the [C frontend test](tests/native_frontend_test.
 and [C++ frontend test](tests/native_frontend_test.cpp). Their independent
 [C implementation](tests/fixtures/native_math.c) and
 [C++ class](tests/fixtures/native_counter.hpp) contain no binding declarations.
-The C++ test demonstrates registration, field updates, methods, TS generation
-and calling scripts from native code. Existing admitted CMeta invokables and
-object refs remain accepted for applications that already use them.
+The C and C++ tests demonstrate registration, mutable/read-only fields, methods,
+TS generation and calling scripts from native code. Existing admitted CMeta
+invokables and object refs remain accepted for applications that already use them.
 
 ## Call scripts from native code
 
-Include `salts/bindings/lua/native.hpp` or
-`salts/bindings/quickjs/native.hpp`. `Salts::Lua::call(context, stack_index,
+Include `bindings/lua/native.hpp` or
+`bindings/quickjs/native.hpp`. `Salts::Lua::call(context, stack_index,
 result, args...)` and `Salts::QuickJS::call(context, function_value, result,
 args...)` deduce argument/result conversion from C++ types. `call_void` handles
 procedures. Results must start in the type's semantic-zero state. Both return
 `cmeta_status`; Lua restores the original stack, while QuickJS leaves a script
-exception pending for the host to consume. C callers use the corresponding
-`salts_*_call_script` API with a generated FunctionData signature.
+exception pending for the host to consume. C11 callers declare signatures with
+`SALTS_BIND_C_SIGNATURE` / `SALTS_BIND_C_SIGNATURE0` (or reuse
+`SALTS_BIND_C_FUNCTION_DATA(fn)`) and pass them to `salts_lua_call_script` or
+`salts_quickjs_call_script`.
 
 QuickJS executes JavaScript. TypeScript callers compile TS to JavaScript using
 their normal build tool and consume the generated `.d.ts` interface. This
@@ -119,8 +125,11 @@ Current boundaries: generated adapters support synchronous, non-owning value
 arguments, including zero-argument/void functions; their signatures do not depend
 on the installed CMeta callable catalog. C++ deduction supports up to 16
 parameters, arithmetic values, const/non-const/noexcept methods and mutable or
-const fields. Pure C macros currently support bool/int/long/float/double scalars
-and void returns, with 1–16 argument rows or the explicit zero-argument macro.
+const fields. Pure C11 macros support all standard C arithmetic scalars
+(`bool`, `char`, `int8_t..int64_t`, `uint8_t..uint64_t`, `short`, `int`, `long`,
+`long long`, `size_t`, `float`, `double`), `void` returns, `Self *`/`const Self *`
+receiver methods, mutable or read-only struct fields, and script-call signatures
+with 1–16 argument rows or the explicit zero-argument macros.
 References, pointers, other value types and their ownership need an explicit
 adapter; `Salts::Binding::Data<T>` is the C++ canonical conversion-provider
 customization point. This entry point binds existing host-owned instances;

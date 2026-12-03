@@ -1,5 +1,5 @@
-#include <bindings/lua/cmeta.h>
-#include <salts/bindings/quickjs/cmeta.h>
+#include <bindings/lua.h>
+#include <bindings/quickjs.h>
 
 #include <cmeta/invokable.h>
 #include <cmeta/object.h>

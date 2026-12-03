@@ -1,5 +1,5 @@
-#include <salts/bindings/quickjs/cmeta.h>
-#include <salts/bindings/quickjs/module.h>
+#include <bindings/quickjs/cmeta.h>
+#include <bindings/quickjs/module.h>
 
 #include <float.h>
 #include <math.h>
@@ -117,7 +117,9 @@ static cmeta_status salts_quickjs_push_enum(
     const cmeta_enum_domain *domain = bits_ops->domain;
     const cmeta_enum_bits_item *item;
     uint64_t bits = 0u;
-    cmeta_status status = cmeta_data_enum_read_bits(data, object, &bits);
+    cmeta_status status;
+    if (domain == NULL) return CMETA_INVALID_ARGUMENT;
+    status = cmeta_data_enum_read_bits(data, object, &bits);
     if (status != CMETA_OK) return status;
     item = salts_quickjs_enum_bits_by_value(domain, bits);
     if (domain->kind == CMETA_ENUM_ORDINARY) {
@@ -515,6 +517,7 @@ static cmeta_status salts_quickjs_read_enum(
   if (bits_ops != NULL) {
     const cmeta_enum_domain *domain = bits_ops->domain;
     uint64_t bits;
+    if (domain == NULL) return CMETA_INVALID_ARGUMENT;
     if (JS_IsString(value)) {
       const cmeta_enum_bits_item *item;
       const char *text = JS_ToCString(context, value);
@@ -577,6 +580,7 @@ static cmeta_status salts_quickjs_read_struct(
   cmeta_data_temp temporary = {0};
   size_t i;
   cmeta_status status;
+  if (shape == NULL || shape->fields == NULL) return CMETA_INVALID_ARGUMENT;
   if (!JS_IsObject(value) || JS_IsArray(value)) return CMETA_TYPE_MISMATCH;
   if (!cmeta_data_struct_constructible(data)) return CMETA_TRAIT_MISSING;
   if (depth >= limits.max_depth || shape->field_count > limits.max_items)
