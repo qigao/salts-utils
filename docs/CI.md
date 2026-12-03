@@ -10,11 +10,10 @@ lanes also run the formal Slate test suite. [Root workflow](../.github/workflows
   release descriptors resolved by the shared `resolve-release`/`locked` CLI.
 - `SALTS_BASE_VERSION` selects a published stable Base manifest and SDKs. The
   release API digest, manifest size/hash and producer qualification must agree.
-- `CMETA_REF` selects the immutable CMeta source commit. The SDK build adds a
-  preset to the CI checkout that inherits CMeta's qualification preset with
-  tests disabled. This preserves the target compiler settings and TSan
-  instrumentation without requiring CNet, which CMeta uses in its own tests.
-  The installed version must match `CMETA_VERSION`.
+- `CMETA_VERSION` and `CMETA_REF` select the published CMeta SDK version and
+  tagged source commit. The prepare job verifies the producer attempt and
+  each archive's size and digest. Restore checks the archive receipt against
+  the release manifest and the selected SaltsBase SDK.
 - `SLATE_VERSION` selects the Slate CLI release. Preparation downloads the
   release archives and verifies `SHA256SUMS`. Each lane installs its host CLI.
 - The cache release supplies the original re2c and Lemon NuGet archives named
@@ -31,8 +30,8 @@ process environment.
 
 The twelve shared profiles cover Windows x64 and ARM64 with MSVC and
 LLVM-MinGW, Linux x64 and ARM64 with Clang and GCC, Linux x64 Clang TSan,
-macOS ARM64, and Android ARM64 and x64. Both SDK builds use the matrix's Slate
-platform and compiler. On MSVC ARM64, the `tests-msvc-arm64` preset keeps the
+macOS ARM64, and Android ARM64 and x64. SaltsUtils selects the same Slate
+platform and compiler as the published CMeta SDK. On MSVC ARM64, the `tests-msvc-arm64` preset keeps the
 Release configuration with optimization disabled. [SDK build script](../.github/ci/build-utils-sdk.ps1)
 
 Android builds use the host re2c and Lemon executables for grammar generation.
@@ -42,8 +41,8 @@ lanes run the build-produced `salts-idlc` to generate and exercise test fixtures
 ## Artifacts and release boundary
 
 `utils-sdk-<profile>-<commit>` contains the original installed SDK TAR. Its
-manifest records source, profile, Base source/producer/hash, selected CMeta ref
-and native-test scope. Diagnostics include the generated Ninja graph, compile
+manifest records source, profile, the Base and CMeta SDK receipts, and
+native-test scope. Diagnostics include the generated Ninja graph, compile
 commands and the Slate test log. The lane uploads its SDK after the requested
 build, test and installation checks succeed.
 

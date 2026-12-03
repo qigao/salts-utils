@@ -45,6 +45,7 @@ if ($package.version -cne $version) { throw 'Slate SDK version differs from vcpk
   base = (Get-Content -LiteralPath "$env:SALTS_BASE_ROOT/sdk-restore-receipt.json" -Raw | ConvertFrom-Json)
   cmeta_ref = $env:CMETA_REF
   cmeta_version = $env:CMETA_VERSION
+  cmeta = (Get-Content -LiteralPath "$env:CMETA_ROOT/sdk-restore-receipt.json" -Raw | ConvertFrom-Json)
   native_tests = $env:RUN_NATIVE_TESTS
 } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$stage/salts-utils-sdk-manifest.json" -Encoding utf8
 

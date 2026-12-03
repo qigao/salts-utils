@@ -101,11 +101,11 @@ version never overwrites an old SDK. The build consumes the selected SDKs
 and the exact host-tool package locks.
 
 CI selects local shared actions from the chosen infrastructure checkout.
-PR and master defaults pin vcpkg-cache 0.1.9, SaltsBase 0.1.15 and the
-immutable CMeta 0.1.13 source `dd605c8bd37381a93fdcb0fa38f2d00ae6ce614f`.
+PR and master defaults pin the vcpkg-cache 0.1.9, SaltsBase 0.1.16 and CMeta
+0.1.14 releases. `CMETA_REF` pins the CMeta release commit
+`cd8d0a17f0f7bdd760e42444e5fe68f0343656d8`.
 The existing prepare job distributes verified inputs to the full graph.
-Manual dispatch can explicitly select another matched input set. No stale
-repository variable or old SDK fallback.
+Manual dispatch can explicitly select another matched input set.
 
 This keeps consumer version policy in the environment, asset digests in the
 upstream release, and generated restore locks in build inputs. Updating a
@@ -113,17 +113,11 @@ release no longer requires editing a digest table for every platform. SDK
 manifests, compiler/ABI selection and product tests remain mandatory. To roll
 back, choose the previous exact release and restore into its own directory.
 
-`SALTS_BASE_VERSION` selects the exact Base SDK. Restore it for the chosen
-compiler, architecture and configuration. Use `CMETA_REF` to select the
-CMeta source that builds against that Base SDK. SaltsUtils imports the
-installed `share/slate/<target>/pkg.json` files emitted by the two producers.
-
-Copy the restored Base SDK into a fresh prefix with `slate fs copy-dir`.
-Build CMeta from the pinned source against the restored Base SDK and install
-its `runtime,dev` components into the new prefix. Set `SALTS_BASE_ROOT` and
-`CMETA_ROOT` to this prefix so both package manifests resolve shared runtime
-files to one path. Keep a separate prefix for each version and toolchain.
-`.github/ci/build-cmeta-sdk.ps1` performs these steps for each CI profile.
+Restore the Base and CMeta archives for the chosen compiler, architecture
+and configuration. SaltsUtils imports the installed
+`share/slate/<target>/pkg.json` files from `SALTS_BASE_ROOT` and `CMETA_ROOT`.
+In CI, `.github/ci/cmeta-release.py` verifies the release commit and its CI
+attempt, then restores each archive against the exact Base SDK receipt.
 
 The version in `slate.json` identifies the SDK. The manifests build C11 and
 C++17, keep Unix library code position-independent and declare the POSIX
@@ -179,8 +173,8 @@ Base and CMeta targets when calling APIs owned by those libraries.
 
 CMake consumers can continue using the installed `SaltsUtils` package and
 `salts_idl_target()` helper. Resolve the matching Base, CMeta and any Lua or
-QuickJS targets used by the consumer before importing SaltsUtils. CMeta 0.1.13
-publishes Slate metadata, so CMake builds need to supply the matching `CMeta::`
+QuickJS targets used by the consumer before importing SaltsUtils. The CMeta
+release publishes Slate metadata, so CMake builds need to supply the matching `CMeta::`
 targets themselves.
 
 ```cmake
@@ -230,11 +224,11 @@ Detailed documentation:
 
 ## CI and releases
 
-CI resolves exact Base/cache releases once and shares verified inputs across
-the twelve published Base profiles, including native ARM64, MSVC and TSan.
-`CMETA_REF` explicitly selects the source-built CMeta product SDK while
-`CMETA_VERSION` checks its installed version. Native lanes run the full Slate test
-suite. Android lanes cross-build, install and verify that every installed shared library has at least 16 KiB ELF LOAD alignment.
+CI resolves the exact Base, CMeta and cache releases once and shares verified
+inputs across twelve profiles, including native ARM64, MSVC and TSan.
+Native lanes run the full Slate test suite. Android lanes cross-build,
+install and verify that every installed shared library has at least 16 KiB
+ELF LOAD alignment.
 
 Each qualified SDK TAR records source, upstream versions/refs and Base producer
 provenance. The historical NuGet publisher remains for historical immutable

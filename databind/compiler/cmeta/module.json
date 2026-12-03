@@ -55,6 +55,7 @@
         }
       ],
       "install": {
+        "packageDeps": true,
         "headers": [
           {
             "from": "data_bind_cmeta_adapter_plan.h",
