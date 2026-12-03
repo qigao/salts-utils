@@ -2,13 +2,10 @@
 #include "memory/buffer.h"
 #include "core/tstr.h"
 #include <core/scan.h>
-#include <errno.h>
-#include <core/fmt.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/types.h> /* for off_t */
+
 #ifdef _MSC_VER
   /* MSVC does not understand "inline" when building as pure C (not C++).
    * However it understands "__inline" */
@@ -19,9 +16,8 @@
 
 #define MUSTACHE_DEFAULTOPENER "{{"
 #define MUSTACHE_DEFAULTCLOSER "}}"
-#define MUSTACHE_MAXOPENERLENGTH 32
-#define MUSTACHE_MAXCLOSERLENGTH 32
-#define MUSTACHE_HTML_ESCAPE_MAX_LENGTH 6U
+#define MUSTACHE_MAXOPENERLENGTH 32U
+#define MUSTACHE_MAXCLOSERLENGTH 32U
 
 /**********************
  *** Growing Buffer ***
@@ -35,6 +31,7 @@ typedef struct MUSTACHE_BUFFER {
 
 typedef struct MUSTACHE_TEMPLATE_IMPL {
   uint32_t magic;
+  size_t insns_len;
   size_t source_len;
   const char *source;
   uint8_t insns[1];
@@ -42,36 +39,49 @@ typedef struct MUSTACHE_TEMPLATE_IMPL {
 
 #define MUSTACHE_TEMPLATE_MAGIC 0x4d555354u /* 'MUST' */
 
-static inline void mustache_buffer_free(MUSTACHE_BUFFER *buf) { free(buf->data); }
+static inline void mustache_buffer_free(MUSTACHE_BUFFER *buf) {
+  if (buf) {
+    free(buf->data);
+    buf->data = NULL;
+    buf->n = 0;
+    buf->alloc = 0;
+  }
+}
 
 static int mustache_tstr_append(tstr *s, const char *data, size_t n) {
-  if (!s)
-    return -1;
+  if (!s) return -1;
   if (!data && n != 0) return -1;
   if (n == 0) return 0;
 
   return tstr_append(s, vstr_from_buf(data, n)) ? 0 : -1;
 }
 
-static int mustache_buffer_insert(MUSTACHE_BUFFER *buf, off_t off, const void *data, size_t n) {
+static int mustache_buffer_reserve(MUSTACHE_BUFFER *buf, size_t min_alloc) {
+  uint8_t *new_data;
+  if (!buf) return -1;
+  if (min_alloc <= buf->alloc) return 0;
+  new_data = (uint8_t *)realloc(buf->data, min_alloc);
+  if (new_data == NULL) return -1;
+  buf->data = new_data;
+  buf->alloc = min_alloc;
+  return 0;
+}
+
+static int mustache_buffer_insert(MUSTACHE_BUFFER *buf, size_t off, const void *data, size_t n) {
   size_t required;
 
-  if (!buf || off < 0 || (size_t)off > buf->n || (!data && n != 0)) return -1;
+  if (!buf || off > buf->n || (!data && n != 0)) return -1;
   if (n > SIZE_MAX - buf->n) return -1;
   required = buf->n + n;
 
   if (required > buf->alloc) {
-    size_t new_alloc = required > SIZE_MAX / 2 ? required : required * 2;
-    uint8_t *new_data;
-
-    new_data = (uint8_t *)realloc(buf->data, new_alloc);
-    if (new_data == NULL) return -1;
-
-    buf->data = new_data;
-    buf->alloc = new_alloc;
+    size_t new_alloc = required > SIZE_MAX / 2 ? required : (required < 64u ? 64u : required * 2);
+    if (mustache_buffer_reserve(buf, new_alloc) != 0) return -1;
   }
 
-  if (off < buf->n) memmove(buf->data + off + n, buf->data + off, buf->n - off);
+  if (off < buf->n && n != 0) {
+    memmove(buf->data + off + n, buf->data + off, buf->n - off);
+  }
 
   if (n != 0) memcpy(buf->data + off, data, n);
   buf->n += n;
@@ -79,19 +89,19 @@ static int mustache_buffer_insert(MUSTACHE_BUFFER *buf, off_t off, const void *d
 }
 
 static inline int mustache_buffer_append(MUSTACHE_BUFFER *buf, const void *data, size_t n) {
-  return mustache_buffer_insert(buf, (off_t)buf->n, data, n);
+  return mustache_buffer_insert(buf, buf->n, data, n);
 }
 
-static int mustache_buffer_insert_num(MUSTACHE_BUFFER *buf, off_t off, uint64_t num) {
+static int mustache_buffer_insert_num(MUSTACHE_BUFFER *buf, size_t off, uint64_t num) {
   uint8_t tmp[16];
   size_t n = 0;
 
-  tmp[15 - n++] = num & 0x7f;
+  tmp[15 - n++] = (uint8_t)(num & 0x7fu);
 
   while (1) {
-    num = num >> 7;
+    num >>= 7;
     if (num == 0) break;
-    tmp[15 - n++] = 0x80 | (num & 0x7f);
+    tmp[15 - n++] = (uint8_t)(0x80u | (num & 0x7fu));
   }
 
   return mustache_buffer_insert(buf, off, tmp + 16 - n, n);
@@ -105,23 +115,39 @@ static int mustache_buffer_append_u64(MUSTACHE_BUFFER *buf, uint64_t num) {
   return mustache_buffer_insert(buf, buf->n, &num, sizeof(uint64_t));
 }
 
-static void mustache_buffer_write_u64(MUSTACHE_BUFFER *buf, off_t off, uint64_t num) {
-  if (off + (off_t)sizeof(uint64_t) <= (off_t)buf->n) {
-    memcpy(buf->data + off, &num, sizeof(uint64_t));
-  }
+static int mustache_buffer_write_u64(MUSTACHE_BUFFER *buf, size_t off, uint64_t num) {
+  if (!buf || off > buf->n || buf->n - off < sizeof(uint64_t)) return -1;
+  memcpy(buf->data + off, &num, sizeof(uint64_t));
+  return 0;
 }
 
-static uint64_t mustache_decode_num(const uint8_t *data, off_t off, off_t *p_off) {
+static int mustache_decode_num(const uint8_t *data, size_t data_len, size_t off, size_t *p_off,
+                               uint64_t *p_num) {
   uint64_t num = 0;
+  unsigned groups = 0;
 
-  while (data[off] >= 0x80) {
-    num |= (data[off++] & 0x7f);
-    num = num << 7;
+  while (off < data_len && data[off] >= 0x80u) {
+    if (groups >= 10u || (num >> 57) != 0) return -1;
+    num = (num | (uint64_t)(data[off++] & 0x7fu)) << 7;
+    groups++;
   }
 
-  num |= data[off++];
+  if (off >= data_len) return -1;
+  num |= (uint64_t)data[off++];
   *p_off = off;
-  return num;
+  *p_num = num;
+  return 0;
+}
+
+static int mustache_decode_size(const uint8_t *data, size_t data_len, size_t off, size_t *p_off,
+                                size_t *p_size) {
+  uint64_t num = 0;
+  if (mustache_decode_num(data, data_len, off, p_off, &num) != 0) return -1;
+#if SIZE_MAX < UINT64_MAX
+  if (num > (uint64_t)SIZE_MAX) return -1;
+#endif
+  *p_size = (size_t)num;
+  return 0;
 }
 
 static size_t mustache_num_size(uint64_t num) {
@@ -131,11 +157,14 @@ static size_t mustache_num_size(uint64_t num) {
   return n;
 }
 
-static uint64_t mustache_decode_u64(const uint8_t *data, off_t off, off_t *p_off) {
+static int mustache_decode_u64(const uint8_t *data, size_t data_len, size_t off, size_t *p_off,
+                               uint64_t *p_num) {
   uint64_t num = 0;
+  if (off > data_len || data_len - off < sizeof(uint64_t)) return -1;
   memcpy(&num, data + off, sizeof(uint64_t));
-  *p_off = off + (off_t)sizeof(uint64_t);
-  return num;
+  *p_off = off + sizeof(uint64_t);
+  *p_num = num;
+  return 0;
 }
 
 /****************************
@@ -146,14 +175,16 @@ typedef MUSTACHE_BUFFER MUSTACHE_STACK;
 
 static inline void mustache_stack_free(MUSTACHE_STACK *stack) { mustache_buffer_free(stack); }
 
-static inline int mustache_stack_is_empty(MUSTACHE_STACK *stack) { return (stack->n == 0); }
+static inline int mustache_stack_is_empty(const MUSTACHE_STACK *stack) { return (stack->n == 0); }
 
 static inline int mustache_stack_push(MUSTACHE_STACK *stack, uintptr_t item) {
   return mustache_buffer_append(stack, &item, sizeof(uintptr_t));
 }
 
-static inline uintptr_t mustache_stack_peek(MUSTACHE_STACK *stack) {
-  return *((uintptr_t *)(stack->data + (stack->n - sizeof(uintptr_t))));
+static inline uintptr_t mustache_stack_peek(const MUSTACHE_STACK *stack) {
+  uintptr_t item = 0;
+  memcpy(&item, stack->data + (stack->n - sizeof(uintptr_t)), sizeof(uintptr_t));
+  return item;
 }
 
 static inline uintptr_t mustache_stack_pop(MUSTACHE_STACK *stack) {
@@ -187,11 +218,6 @@ static const char *mustache_err_messages[] = {
     "The section-opening is located here.",
     "Invalid specification of delimiters."};
 
-/* For the given template, we construct list of MUSTACHE_TAGINFO structures.
- * Along the way, we also check for any parsing errors and report them
- * to the app.
- */
-
 typedef enum MUSTACHE_TAGTYPE {
   MUSTACHE_TAGTYPE_NONE = 0,
   MUSTACHE_TAGTYPE_DELIM,          /* {{=@ @=}} */
@@ -209,21 +235,30 @@ typedef enum MUSTACHE_TAGTYPE {
 
 typedef struct MUSTACHE_TAGINFO {
   MUSTACHE_TAGTYPE type;
-  off_t line;
-  off_t col;
-  off_t beg;
-  off_t end;
-  off_t name_beg;
-  off_t name_end;
+  size_t line;
+  size_t col;
+  size_t beg;
+  size_t end;
+  size_t name_beg;
+  size_t name_end;
+  int is_standalone;
+  size_t opener_len;
+  size_t closer_len;
+  char opener[MUSTACHE_MAXOPENERLENGTH];
+  char closer[MUSTACHE_MAXCLOSERLENGTH];
 } MUSTACHE_TAGINFO;
 
 static void mustache_parse_error(int err_code, const char *msg, unsigned line, unsigned column,
                                  void *parser_data) {
-  /* noop */
+  (void)err_code;
+  (void)msg;
+  (void)line;
+  (void)column;
+  (void)parser_data;
 }
 
 static int mustache_is_std_closer(const char *closer, size_t closer_len) {
-  off_t off;
+  size_t off;
 
   for (off = 0; off < closer_len; off++) {
     if (closer[off] != '}') return 0;
@@ -233,15 +268,16 @@ static int mustache_is_std_closer(const char *closer, size_t closer_len) {
 }
 
 static int mustache_validate_tagname(const char *tagname, size_t size) {
-  off_t off;
+  size_t off;
 
+  if (size == 0) return -1;
   if (size == 1 && tagname[0] == '.') return 0;
 
   /* Verify there is no whitespace and that '.' is used only as a delimiter
    * of non-empty tokens. */
   if (tagname[0] == '.' || tagname[size - 1] == '.') return -1;
   for (off = 0; off < size; off++) {
-    if (MUSTACHE_ISWHITESPACE(tagname[off])) return -1;
+    if (MUSTACHE_ISWHITESPACE(tagname[off]) || MUSTACHE_ISNEWLINE(tagname[off])) return -1;
     if (tagname[off] == '.' && off + 1 < size && tagname[off + 1] == '.') return -1;
   }
 
@@ -251,8 +287,8 @@ static int mustache_validate_tagname(const char *tagname, size_t size) {
 static int mustache_validate_sections(const char *templ_data, MUSTACHE_BUFFER *tags_buffer,
                                       const MUSTACHE_PARSER *parser, void *parser_data) {
   MUSTACHE_TAGINFO *tags = (MUSTACHE_TAGINFO *)tags_buffer->data;
-  unsigned n_tags = tags_buffer->n / sizeof(MUSTACHE_TAGINFO);
-  unsigned i;
+  size_t n_tags = tags_buffer->n / sizeof(MUSTACHE_TAGINFO);
+  size_t i;
   MUSTACHE_STACK section_stack = {0};
   MUSTACHE_TAGINFO *opener;
   int n_errors = 0;
@@ -273,11 +309,16 @@ static int mustache_validate_sections(const char *templ_data, MUSTACHE_BUFFER *t
                             (unsigned)tags[i].line, (unsigned)tags[i].col, parser_data);
         n_errors++;
       } else {
+        size_t opener_name_len;
+        size_t closer_name_len;
         opener = (MUSTACHE_TAGINFO *)mustache_stack_pop(&section_stack);
+        opener_name_len = opener->name_end - opener->name_beg;
+        closer_name_len = tags[i].name_end - tags[i].name_beg;
 
-        if (opener->name_end - opener->name_beg != tags[i].name_end - tags[i].name_beg ||
-            strncmp(templ_data + opener->name_beg, templ_data + tags[i].name_beg,
-                    opener->name_end - opener->name_beg) != 0) {
+        if (opener_name_len != closer_name_len ||
+            (opener_name_len != 0 &&
+             memcmp(templ_data + opener->name_beg, templ_data + tags[i].name_beg,
+                    opener_name_len) != 0)) {
           parser->parse_error(MUSTACHE_ERR_SECTIONNAMEMISMATCH,
                               mustache_err_messages[MUSTACHE_ERR_SECTIONNAMEMISMATCH],
                               (unsigned)tags[i].line, (unsigned)tags[i].col, parser_data);
@@ -297,15 +338,13 @@ static int mustache_validate_sections(const char *templ_data, MUSTACHE_BUFFER *t
     }
   }
 
-  if (!mustache_stack_is_empty(&section_stack)) {
-    while (!mustache_stack_is_empty(&section_stack)) {
-      opener = (MUSTACHE_TAGINFO *)mustache_stack_pop(&section_stack);
+  while (!mustache_stack_is_empty(&section_stack)) {
+    opener = (MUSTACHE_TAGINFO *)mustache_stack_pop(&section_stack);
 
-      parser->parse_error(MUSTACHE_ERR_DANGLINGSECTIONOPENER,
-                          mustache_err_messages[MUSTACHE_ERR_DANGLINGSECTIONOPENER],
-                          (unsigned)opener->line, (unsigned)opener->col, parser_data);
-      n_errors++;
-    }
+    parser->parse_error(MUSTACHE_ERR_DANGLINGSECTIONOPENER,
+                        mustache_err_messages[MUSTACHE_ERR_DANGLINGSECTIONOPENER],
+                        (unsigned)opener->line, (unsigned)opener->col, parser_data);
+    n_errors++;
   }
 
   if (n_errors == 0) ret = 0;
@@ -317,27 +356,31 @@ err:
 
 static int mustache_parse_delimiters(const char *delim_spec, size_t size, char *opener,
                                      size_t *p_opener_len, char *closer, size_t *p_closer_len) {
-  off_t opener_beg, opener_end;
-  off_t closer_beg, closer_end;
+  const char *spec_end;
+  size_t opener_beg = 0;
+  size_t opener_end;
+  size_t closer_beg;
+  size_t closer_end;
 
-  if (size == 0) return -1;
+  if (!delim_spec || size == 0) return -1;
+  spec_end = delim_spec + size;
 
-  opener_beg = 0;
+  /* Reject any newline anywhere in delimiter specification using SIMD scan. */
+  if (scan_to_any2(delim_spec, spec_end, '\r', '\n') != spec_end) return -1;
 
-  opener_end = (off_t)(scan_to_any5(delim_spec, delim_spec + size,
-                                   ' ', '\t', '\v', '\f', '=') - delim_spec);
-  if ((size_t)opener_end < size && delim_spec[opener_end] == '=') return -1;
+  opener_end = (size_t)(scan_to_any5(delim_spec, spec_end, ' ', '\t', '\v', '\f', '=') -
+                        delim_spec);
+  if (opener_end < size && delim_spec[opener_end] == '=') return -1;
   if (opener_end <= opener_beg || opener_end - opener_beg > MUSTACHE_MAXOPENERLENGTH) return -1;
 
   closer_beg = opener_end;
-  while (closer_beg < size) {
-    if (!MUSTACHE_ISWHITESPACE(delim_spec[closer_beg])) break;
+  while (closer_beg < size && MUSTACHE_ISWHITESPACE(delim_spec[closer_beg]))
     closer_beg++;
-  }
   if (closer_beg <= opener_end) return -1;
 
-  closer_end = (off_t)(scan_to_any4(delim_spec + closer_beg, delim_spec + size,
-                                   ' ', '\t', '\v', '\f') - delim_spec);
+  closer_end = (size_t)(scan_to_any5(delim_spec + closer_beg, spec_end,
+                                     ' ', '\t', '\v', '\f', '=') -
+                        delim_spec);
   if (closer_end <= closer_beg || closer_end - closer_beg > MUSTACHE_MAXCLOSERLENGTH) return -1;
   if (closer_end != size) return -1;
 
@@ -348,78 +391,36 @@ static int mustache_parse_delimiters(const char *delim_spec, size_t size, char *
   return 0;
 }
 
-static int mustache_find_delimiters(const char *templ_data, size_t templ_size, off_t limit,
-                                    char *opener, size_t *p_opener_len, char *closer,
-                                    size_t *p_closer_len) {
-  off_t off = 0;
-  size_t opener_len = *p_opener_len;
-  size_t closer_len = *p_closer_len;
-
-  while (off < limit) {
-    if (off + (off_t)opener_len > limit) break;
-    if (memcmp(templ_data + off, opener, opener_len) != 0) {
-      off++;
-      continue;
-    }
-
-    off_t tag_off = off + (off_t)opener_len;
-    while (tag_off < limit && MUSTACHE_ISWHITESPACE(templ_data[tag_off]))
-      tag_off++;
-    if (tag_off < limit && templ_data[tag_off] == '=') {
-      tag_off++;
-      while (tag_off < limit && MUSTACHE_ISWHITESPACE(templ_data[tag_off]))
-        tag_off++;
-
-      off_t spec_beg = tag_off;
-      off_t closer_pos = spec_beg;
-      while (closer_pos + (off_t)closer_len <= limit) {
-        if (memcmp(templ_data + closer_pos, closer, closer_len) == 0) break;
-        closer_pos++;
-      }
-      if (closer_pos + (off_t)closer_len > limit) {
-        off++;
-        continue;
-      }
-
-      off_t spec_end = closer_pos;
-      while (spec_end > spec_beg && MUSTACHE_ISWHITESPACE(templ_data[spec_end - 1]))
-        spec_end--;
-      if (spec_end > spec_beg && templ_data[spec_end - 1] == '=') {
-        spec_end--;
-        while (spec_end > spec_beg && MUSTACHE_ISWHITESPACE(templ_data[spec_end - 1]))
-          spec_end--;
-      }
-
-      if (spec_end > spec_beg) {
-        if (mustache_parse_delimiters(templ_data + spec_beg, (size_t)(spec_end - spec_beg), opener,
-                                      &opener_len, closer, &closer_len) == 0) {
-          *p_opener_len = opener_len;
-          *p_closer_len = closer_len;
-        }
-      }
-
-      off = closer_pos + (off_t)closer_len;
-      continue;
-    }
-
-    off += (off_t)opener_len;
-  }
-
-  return 0;
-}
-
 static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTACHE_PARSER *parser,
-                          void *parser_data, MUSTACHE_TAGINFO **p_tags, unsigned *p_n_tags) {
+                          void *parser_data, const char *init_opener, size_t init_opener_len,
+                          const char *init_closer, size_t init_closer_len,
+                          MUSTACHE_TAGINFO **p_tags) {
   int n_errors = 0;
-  char opener[MUSTACHE_MAXOPENERLENGTH] = MUSTACHE_DEFAULTOPENER;
-  char closer[MUSTACHE_MAXCLOSERLENGTH] = MUSTACHE_DEFAULTCLOSER;
-  size_t opener_len;
-  size_t closer_len;
-  off_t off = 0;
-  off_t line = 1;
-  off_t col = 1;
-  MUSTACHE_TAGINFO current_tag = {0}; /* Initialize all fields to zero */
+  char opener[MUSTACHE_MAXOPENERLENGTH];
+  char closer[MUSTACHE_MAXCLOSERLENGTH];
+  size_t opener_len = init_opener_len;
+  size_t closer_len = init_closer_len;
+  size_t off = 0;
+  size_t line = 1;
+  size_t col = 1;
+  MUSTACHE_TAGINFO current_tag = {0};
   MUSTACHE_BUFFER tags = {0};
+
+  if (!init_opener || init_opener_len == 0 || init_opener_len > MUSTACHE_MAXOPENERLENGTH ||
+      !init_closer || init_closer_len == 0 || init_closer_len > MUSTACHE_MAXCLOSERLENGTH) {
+    *p_tags = NULL;
+    return -1;
+  }
+  memcpy(opener, init_opener, init_opener_len);
+  memcpy(closer, init_closer, init_closer_len);
+
+  /* Pre-allocate tag table proportional to template size to avoid repeated reallocs. */
+  {
+    size_t est_tags = (templ_size / 32u) + 8u;
+    if (est_tags <= SIZE_MAX / sizeof(MUSTACHE_TAGINFO)) {
+      (void)mustache_buffer_reserve(&tags, est_tags * sizeof(MUSTACHE_TAGINFO));
+    }
+  }
 
   /* If this template will ever be used as a partial, it may inherit an
    * extra indentation from parent template, so we mark every line beginning
@@ -433,17 +434,35 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
 
   current_tag.type = MUSTACHE_TAGTYPE_NONE;
 
-  opener_len = strlen(MUSTACHE_DEFAULTOPENER);
-  closer_len = strlen(MUSTACHE_DEFAULTCLOSER);
-
   while (off < templ_size) {
-    int is_opener, is_closer;
+    /* Fast-forward over ordinary bytes using Salts::Core SIMD-backed byte scans. */
+    {
+      const char *cur = templ_data + off;
+      const char *end = templ_data + templ_size;
+      const char *hit;
+      if (current_tag.type == MUSTACHE_TAGTYPE_COMMENT) {
+        hit = scan_to_any3(cur, end, closer[0], '\r', '\n');
+      } else if (opener[0] == closer[0]) {
+        hit = scan_to_any3(cur, end, opener[0], '\r', '\n');
+      } else {
+        hit = scan_to_any4(cur, end, opener[0], closer[0], '\r', '\n');
+      }
+      if (hit > cur) {
+        size_t skip = (size_t)(hit - cur);
+        off += skip;
+        col += skip;
+        if (off >= templ_size) break;
+      }
+    }
 
-    is_opener =
-        (off + opener_len <= templ_size && memcmp(templ_data + off, opener, opener_len) == 0);
-    is_closer =
-        (off + closer_len <= templ_size && memcmp(templ_data + off, closer, closer_len) == 0);
-    if (is_opener && is_closer) {
+    int is_opener =
+        (templ_size - off >= opener_len && memcmp(templ_data + off, opener, opener_len) == 0);
+    int is_closer =
+        (templ_size - off >= closer_len && memcmp(templ_data + off, closer, closer_len) == 0);
+    if (current_tag.type == MUSTACHE_TAGTYPE_COMMENT) {
+      /* Comments may contain any text except the closing delimiter. */
+      is_opener = 0;
+    } else if (is_opener && is_closer) {
       /* Opener and closer may be defined to be the same string.
        * Consider for example "{{=@ @=}}".
        * Determine the real meaning from current parser state:
@@ -454,17 +473,15 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
 
     if (is_opener) {
       /* Handle tag opener "{{" */
-
-      if (current_tag.type != MUSTACHE_TAGTYPE_NONE &&
-          current_tag.type != MUSTACHE_TAGTYPE_COMMENT) {
-        /* Opener after some previous opener??? */
+      if (current_tag.type != MUSTACHE_TAGTYPE_NONE) {
         parser->parse_error(MUSTACHE_ERR_DANGLINGTAGOPENER,
                             mustache_err_messages[MUSTACHE_ERR_DANGLINGTAGOPENER],
                             (unsigned)current_tag.line, (unsigned)current_tag.col, parser_data);
         n_errors++;
-        current_tag.type = MUSTACHE_TAGTYPE_NONE;
       }
 
+      memset(&current_tag, 0, sizeof(current_tag));
+      current_tag.type = MUSTACHE_TAGTYPE_VAR;
       current_tag.line = line;
       current_tag.col = col;
       current_tag.beg = off;
@@ -490,6 +507,10 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
           break;
         case '#':
           current_tag.type = MUSTACHE_TAGTYPE_OPENSECTION;
+          current_tag.opener_len = opener_len;
+          memcpy(current_tag.opener, opener, opener_len);
+          current_tag.closer_len = closer_len;
+          memcpy(current_tag.closer, closer, closer_len);
           off++;
           break;
         case '^':
@@ -521,11 +542,10 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
                           mustache_err_messages[MUSTACHE_ERR_DANGLINGTAGCLOSER], (unsigned)line,
                           (unsigned)col, parser_data);
       n_errors++;
-      off++;
-      col++;
+      off += closer_len;
+      col += closer_len;
     } else if (is_closer) {
       /* Handle tag closer "}}" */
-
       current_tag.name_end = off;
       off += closer_len;
       col += closer_len;
@@ -550,19 +570,22 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
         /* Maybe we are not really the closer. Maybe the directive
          * does not change the closer so we are the "new closer" in
          * something like "{{=<something> }}=}}". */
-        if (templ_data[current_tag.name_end - 1] != '=' && off + closer_len < templ_size &&
-            templ_data[off] == '=' && memcmp(templ_data + off + 1, closer, closer_len) == 0) {
+        if ((current_tag.name_end <= current_tag.name_beg ||
+             templ_data[current_tag.name_end - 1] != '=') &&
+            templ_size - off >= closer_len + 1 && templ_data[off] == '=' &&
+            memcmp(templ_data + off + 1, closer, closer_len) == 0) {
           current_tag.name_end += closer_len + 1;
           off += closer_len + 1;
           col += closer_len + 1;
         }
 
-        if (templ_data[current_tag.name_end - 1] != '=') {
+        if (current_tag.name_end <= current_tag.name_beg ||
+            templ_data[current_tag.name_end - 1] != '=') {
           parser->parse_error(MUSTACHE_ERR_INCOMPATIBLETAGCLOSER,
                               mustache_err_messages[MUSTACHE_ERR_INCOMPATIBLETAGCLOSER],
                               (unsigned)line, (unsigned)col, parser_data);
           n_errors++;
-        } else if (current_tag.name_end > current_tag.name_beg) {
+        } else {
           current_tag.name_end--; /* Consume the closer's '=' */
         }
       }
@@ -574,24 +597,34 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
       if (current_tag.type != MUSTACHE_TAGTYPE_VAR &&
           current_tag.type != MUSTACHE_TAGTYPE_VERBATIMVAR &&
           current_tag.type != MUSTACHE_TAGTYPE_VERBATIMVAR2) {
-        off_t tmp_off = current_tag.end;
+        size_t tmp_off = current_tag.end;
         while (tmp_off < templ_size && MUSTACHE_ISWHITESPACE(templ_data[tmp_off]))
           tmp_off++;
         if (tmp_off >= templ_size || MUSTACHE_ISNEWLINE(templ_data[tmp_off])) {
-          off_t line_start = current_tag.beg;
+          size_t line_start = current_tag.beg;
           while (line_start > 0 && !MUSTACHE_ISNEWLINE(templ_data[line_start - 1]))
             line_start--;
           tmp_off = current_tag.beg;
           while (tmp_off > line_start && MUSTACHE_ISWHITESPACE(templ_data[tmp_off - 1]))
             tmp_off--;
           if (tmp_off == line_start) {
-            off_t end_off = current_tag.end;
+            size_t end_off = current_tag.end;
             current_tag.beg = tmp_off;
             while (end_off < templ_size && MUSTACHE_ISWHITESPACE(templ_data[end_off]))
               end_off++;
             if (end_off < templ_size && templ_data[end_off] == '\r') end_off++;
             if (end_off < templ_size && templ_data[end_off] == '\n') end_off++;
             current_tag.end = end_off;
+            current_tag.is_standalone = 1;
+
+            /* Strip the line-beginning INDENT marker for removed standalone lines. */
+            if (tags.n >= sizeof(MUSTACHE_TAGINFO)) {
+              MUSTACHE_TAGINFO *prev_tag =
+                  (MUSTACHE_TAGINFO *)(tags.data + (tags.n - sizeof(MUSTACHE_TAGINFO)));
+              if (prev_tag->type == MUSTACHE_TAGTYPE_INDENT && prev_tag->beg == line_start) {
+                tags.n -= sizeof(MUSTACHE_TAGINFO);
+              }
+            }
           }
         }
       }
@@ -609,7 +642,8 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
       }
 
       if (current_tag.type == MUSTACHE_TAGTYPE_DELIM) {
-        if (mustache_parse_delimiters(templ_data + current_tag.name_beg,
+        if (current_tag.name_end <= current_tag.name_beg ||
+            mustache_parse_delimiters(templ_data + current_tag.name_beg,
                                       current_tag.name_end - current_tag.name_beg, opener,
                                       &opener_len, closer, &closer_len) != 0) {
           parser->parse_error(MUSTACHE_ERR_INVALIDDELIMITERS,
@@ -623,12 +657,15 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
       }
 
       if (current_tag.type != MUSTACHE_TAGTYPE_COMMENT) {
-        if (mustache_validate_tagname(templ_data + current_tag.name_beg,
+        if (current_tag.name_end <= current_tag.name_beg ||
+            mustache_validate_tagname(templ_data + current_tag.name_beg,
                                       current_tag.name_end - current_tag.name_beg) != 0) {
-          parser->parse_error(MUSTACHE_ERR_INVALIDTAGNAME,
-                              mustache_err_messages[MUSTACHE_ERR_INVALIDTAGNAME],
-                              (unsigned)current_tag.line, (unsigned)current_tag.col, parser_data);
-          n_errors++;
+          if (current_tag.name_end > current_tag.name_beg) {
+            parser->parse_error(MUSTACHE_ERR_INVALIDTAGNAME,
+                                mustache_err_messages[MUSTACHE_ERR_INVALIDTAGNAME],
+                                (unsigned)current_tag.line, (unsigned)current_tag.col, parser_data);
+            n_errors++;
+          }
         }
       }
 
@@ -638,7 +675,6 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
       current_tag.type = MUSTACHE_TAGTYPE_NONE;
     } else if (MUSTACHE_ISNEWLINE(templ_data[off])) {
       /* Handle end of line. */
-
       if (current_tag.type != MUSTACHE_TAGTYPE_NONE &&
           current_tag.type != MUSTACHE_TAGTYPE_COMMENT) {
         parser->parse_error(MUSTACHE_ERR_DANGLINGTAGOPENER,
@@ -653,11 +689,11 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
       if (off < templ_size && templ_data[off] == '\n') off++;
 
       if (current_tag.type == MUSTACHE_TAGTYPE_NONE && off < templ_size) {
-        current_tag.type = MUSTACHE_TAGTYPE_INDENT;
-        current_tag.beg = off;
-        current_tag.end = off;
-        if (mustache_buffer_append(&tags, &current_tag, sizeof(MUSTACHE_TAGINFO)) != 0) goto err;
-        current_tag.type = MUSTACHE_TAGTYPE_NONE;
+        MUSTACHE_TAGINFO indent_tag = {0};
+        indent_tag.type = MUSTACHE_TAGTYPE_INDENT;
+        indent_tag.beg = off;
+        indent_tag.end = off;
+        if (mustache_buffer_append(&tags, &indent_tag, sizeof(MUSTACHE_TAGINFO)) != 0) goto err;
       }
 
       line++;
@@ -669,9 +705,18 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
     }
   }
 
+  if (current_tag.type != MUSTACHE_TAGTYPE_NONE) {
+    parser->parse_error(MUSTACHE_ERR_DANGLINGTAGOPENER,
+                        mustache_err_messages[MUSTACHE_ERR_DANGLINGTAGOPENER],
+                        (unsigned)current_tag.line, (unsigned)current_tag.col, parser_data);
+    n_errors++;
+    current_tag.type = MUSTACHE_TAGTYPE_NONE;
+  }
+
   if (mustache_validate_sections(templ_data, &tags, parser, parser_data) != 0) goto err;
 
   /* Add an extra dummy tag marking end of the template. */
+  memset(&current_tag, 0, sizeof(current_tag));
   current_tag.type = MUSTACHE_TAGTYPE_NONE;
   current_tag.beg = templ_size;
   current_tag.end = templ_size;
@@ -680,7 +725,6 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
   /* Success? */
   if (n_errors == 0) {
     *p_tags = (MUSTACHE_TAGINFO *)tags.data;
-    *p_n_tags = tags.n / sizeof(MUSTACHE_TAGINFO);
     return 0;
   }
 
@@ -688,7 +732,6 @@ static int mustache_parse(const char *templ_data, size_t templ_size, const MUSTA
 err:
   mustache_buffer_free(&tags);
   *p_tags = NULL;
-  *p_n_tags = 0;
   return -1;
 }
 
@@ -698,131 +741,69 @@ err:
  *  -- STR: a string (always preceded with a NUM denoting its length).
  */
 
-/* Instruction denoting end of template.
- */
 #define MUSTACHE_OP_EXIT 0
-
-/* Instruction for outputting a literal text.
- *
- *   Arg #1: Length of the literal string (NUM).
- *   Arg #2: The literal string (STR).
- */
 #define MUSTACHE_OP_LITERAL 1
-
-/* Instruction to resolve a tag name.
- *
- *   Arg #1: (Relative) setjmp value (NUM).
- *   Arg #2: Count of names (NUM).
- *   Arg #3: Length of the 1st tag name (NUM).
- *   Arg #4: The tag name (STR).
- *   etc. (more names follow, up to the count in arg #2)
- *
- *   Registers: reg_node is set to the resolved node, or NULL.
- *              reg_jmpaddr is set to address where some next instruction may
- *              want to jump on some condition.
- */
 #define MUSTACHE_OP_RESOLVE_setjmp 2
-
-/* Instruction to resolve a tag name.
- *
- *   Arg #1: Count of names (NUM).
- *   Arg #2: Length of the tag name (NUM).
- *   Arg #3: The tag name (STR).
- *   etc. (more names follow, up to the count in arg #1)
- *
- *   Registers: reg_node is set to the resolved node, or NULL.
- */
 #define MUSTACHE_OP_RESOLVE 3
-
-/* Instructions to output a node.
- *
- * Registers: If it is not NULL, reg_node determines the node to output.
- *            Otherwise, it is noop.
- */
 #define MUSTACHE_OP_OUTVERBATIM 4
 #define MUSTACHE_OP_OUTESCAPED 5
-
-/* Instruction to enter a node in register reg_node, i.e. to change a lookup
- * context for resolve instructions.
- *
- * Registers: If it is not NULL, reg_node is pushed to the stack.
- *            Otherwise, program counter is changed to address in reg_jmpaddr.
- */
 #define MUSTACHE_OP_ENTER 6
-
-/* Instruction to leave a node. The top node in the lookup context stack is
- * popped out.
- *
- * Arg #1: (Relative) setjmp value (NUM) for jumping back for next loop iteration.
- */
 #define MUSTACHE_OP_LEAVE 7
-
-/* Instruction to open inverted section.
- * Note there is no MUSTACHE_OP_LEAVEINV instruction as it is noop.
- *
- * Registers: If reg_node is NULL, continues normally.
- *            Otherwise, program counter is changed to address in reg_jmpaddr.
- */
 #define MUSTACHE_OP_ENTERINV 8
-
-/* Instruction to enter a partial.
- *
- * Arg #1: Length of the partial name (NUM).
- * Arg #2: The partial name (STR).
- * Arg #3: Length of the indentation string (NUM).
- * Arg #4: Indentation, i.e. string composed of whitespace characters (STR).
- */
 #define MUSTACHE_OP_PARTIAL 9
-
-/* Instruction to insert extra indentation (inherited from parent templates).
- */
 #define MUSTACHE_OP_INDENT 10
 #define MUSTACHE_OP_LAMBDA 11
 
 typedef struct MUSTACHE_LAMBDA_INFO {
-  off_t len_pos;
-  off_t start_off;
+  size_t len_pos;
+  size_t start_off;
 } MUSTACHE_LAMBDA_INFO;
 
 static int mustache_compile_tagname(MUSTACHE_BUFFER *insns, const char *name, size_t size) {
-  unsigned n_tokens = 1;
-  unsigned i;
-  off_t tok_beg, tok_end;
+  const char *end = name + size;
+  const char *p;
+  size_t n_tokens = 1;
+  size_t i;
 
   if (size == 1 && name[0] == '.') {
     /* Implicit iterator. */
     n_tokens = 0;
   } else {
-    for (i = 0; i < size; i++) {
-      if (name[i] == '.') n_tokens++;
+    p = name;
+    while (p < end) {
+      const char *dot = scan_to_char(p, end, '.');
+      if (dot == end) break;
+      n_tokens++;
+      p = dot + 1;
     }
   }
 
   if (mustache_buffer_append_num(insns, n_tokens) != 0) return -1;
 
-  tok_beg = 0;
+  p = name;
   for (i = 0; i < n_tokens; i++) {
-    tok_end = tok_beg;
-    while (tok_end < size && name[tok_end] != '.')
-      tok_end++;
+    const char *dot = scan_to_char(p, end, '.');
+    size_t tok_len = (size_t)(dot - p);
 
-    if (mustache_buffer_append_num(insns, tok_end - tok_beg) != 0) return -1;
-    if (mustache_buffer_append(insns, name + tok_beg, tok_end - tok_beg) != 0) return -1;
+    if (mustache_buffer_append_num(insns, tok_len) != 0) return -1;
+    if (mustache_buffer_append(insns, p, tok_len) != 0) return -1;
 
-    tok_beg = tok_end + 1;
+    p = dot + 1;
   }
 
   return 0;
 }
 
-MUSTACHE_TEMPLATE *mustache_compile(const char *templ_data, size_t templ_size,
-                                    const MUSTACHE_PARSER *parser, void *parser_data,
-                                    unsigned flags) {
+static MUSTACHE_TEMPLATE *mustache_compile_internal(const char *templ_data, size_t templ_size,
+                                                    const MUSTACHE_PARSER *parser,
+                                                    void *parser_data, unsigned flags,
+                                                    const char *init_opener, size_t init_opener_len,
+                                                    const char *init_closer,
+                                                    size_t init_closer_len) {
   static const MUSTACHE_PARSER default_parser = {mustache_parse_error};
   MUSTACHE_TAGINFO *tags = NULL;
-  unsigned n_tags;
-  off_t off;
-  off_t jmp_pos;
+  size_t off;
+  size_t jmp_pos;
   MUSTACHE_TAGINFO *tag;
   MUSTACHE_BUFFER insns = {0};
   MUSTACHE_STACK jmp_pos_stack = {0};
@@ -832,11 +813,19 @@ MUSTACHE_TEMPLATE *mustache_compile(const char *templ_data, size_t templ_size,
   size_t indent_len;
   MUSTACHE_LAMBDA_INFO lambda_info = {0};
 
-  if ((!templ_data && templ_size != 0) || (parser && !parser->parse_error)) return NULL;
+  if (flags != 0 || (!templ_data && templ_size != 0) || (parser && !parser->parse_error)) {
+    return NULL;
+  }
   if (parser == NULL) parser = &default_parser;
 
-  /* Collect all tags from the template using original parser */
-  if (mustache_parse(templ_data, templ_size, parser, parser_data, &tags, &n_tags) != 0) goto err;
+  if (mustache_parse(templ_data, templ_size, parser, parser_data, init_opener, init_opener_len,
+                     init_closer, init_closer_len, &tags) != 0) {
+    goto err;
+  }
+
+  if (templ_size <= SIZE_MAX - 128u) {
+    (void)mustache_buffer_reserve(&insns, templ_size + 128u);
+  }
 
   /* Build the template */
 #define APPEND(data, n)                                                                            \
@@ -849,10 +838,10 @@ MUSTACHE_TEMPLATE *mustache_compile(const char *templ_data, size_t templ_size,
     if (mustache_buffer_append_num(&insns, (uint64_t)(num)) != 0) goto err;                        \
   } while (0)
 
-#define APPEND_TAGNAME(tag)                                                                        \
+#define APPEND_TAGNAME(tag_ptr)                                                                    \
   do {                                                                                             \
-    if (mustache_compile_tagname(&insns, templ_data + (tag)->name_beg,                             \
-                                 (tag)->name_end - (tag)->name_beg) != 0)                          \
+    if (mustache_compile_tagname(&insns, templ_data + (tag_ptr)->name_beg,                         \
+                                 (tag_ptr)->name_end - (tag_ptr)->name_beg) != 0)                  \
       goto err;                                                                                    \
   } while (0)
 
@@ -863,19 +852,16 @@ MUSTACHE_TEMPLATE *mustache_compile(const char *templ_data, size_t templ_size,
 
 #define PUSH_JMP_POS()                                                                             \
   do {                                                                                             \
-    if (mustache_stack_push(&jmp_pos_stack, insns.n) != 0) goto err;                               \
+    if (mustache_stack_push(&jmp_pos_stack, (uintptr_t)insns.n) != 0) goto err;                    \
   } while (0)
 
-#define POP_JMP_POS() ((off_t)mustache_stack_pop(&jmp_pos_stack))
+#define POP_JMP_POS() ((size_t)mustache_stack_pop(&jmp_pos_stack))
 
 #define PUSH_LAMBDA_INFO(info)                                                                     \
   do {                                                                                             \
     if (mustache_buffer_append(&lambda_stack, &(info), sizeof(MUSTACHE_LAMBDA_INFO)) != 0)         \
       goto err;                                                                                    \
   } while (0)
-
-#define POP_LAMBDA_INFO()                                                                          \
-  (*((MUSTACHE_LAMBDA_INFO *)(lambda_stack.data + (lambda_stack.n - sizeof(MUSTACHE_LAMBDA_INFO)))))
 
   off = 0;
   tag = &tags[0];
@@ -903,8 +889,12 @@ MUSTACHE_TEMPLATE *mustache_compile(const char *templ_data, size_t templ_size,
       PUSH_JMP_POS();
       APPEND_TAGNAME(tag);
       APPEND_NUM(MUSTACHE_OP_LAMBDA);
+      APPEND_NUM(tag->opener_len);
+      APPEND(tag->opener, tag->opener_len);
+      APPEND_NUM(tag->closer_len);
+      APPEND(tag->closer, tag->closer_len);
       if (mustache_buffer_append_u64(&insns, (uint64_t)tag->end) != 0) goto err;
-      lambda_info.len_pos = (off_t)insns.n;
+      lambda_info.len_pos = insns.n;
       lambda_info.start_off = tag->end;
       if (mustache_buffer_append_u64(&insns, 0) != 0) goto err;
       PUSH_LAMBDA_INFO(lambda_info);
@@ -914,54 +904,49 @@ MUSTACHE_TEMPLATE *mustache_compile(const char *templ_data, size_t templ_size,
 
     case MUSTACHE_TAGTYPE_CLOSESECTION:
       APPEND_NUM(MUSTACHE_OP_LEAVE);
-      APPEND_NUM(insns.n - POP_JMP_POS());
       jmp_pos = POP_JMP_POS();
-      lambda_info = POP_LAMBDA_INFO();
+      APPEND_NUM(insns.n - jmp_pos);
+      jmp_pos = POP_JMP_POS();
+      if (lambda_stack.n < sizeof(MUSTACHE_LAMBDA_INFO)) goto err;
+      memcpy(&lambda_info, lambda_stack.data + (lambda_stack.n - sizeof(MUSTACHE_LAMBDA_INFO)),
+             sizeof(MUSTACHE_LAMBDA_INFO));
       lambda_stack.n -= sizeof(MUSTACHE_LAMBDA_INFO);
       {
         size_t jump_length = insns.n - jmp_pos;
         size_t insert_size = mustache_num_size((uint64_t)jump_length);
         INSERT_NUM(jmp_pos, jump_length);
-        if (jmp_pos < lambda_info.len_pos) lambda_info.len_pos += (off_t)insert_size;
+        if (jmp_pos <= lambda_info.len_pos) lambda_info.len_pos += insert_size;
       }
-      mustache_buffer_write_u64(&insns, lambda_info.len_pos,
-                                (uint64_t)(tag->beg - lambda_info.start_off));
+      if (tag->beg < lambda_info.start_off ||
+          mustache_buffer_write_u64(&insns, lambda_info.len_pos,
+                                    (uint64_t)(tag->beg - lambda_info.start_off)) != 0) {
+        goto err;
+      }
       break;
 
     case MUSTACHE_TAGTYPE_OPENSECTIONINV:
       APPEND_NUM(MUSTACHE_OP_RESOLVE_setjmp);
       PUSH_JMP_POS();
       APPEND_TAGNAME(tag);
-      APPEND_NUM(MUSTACHE_OP_LAMBDA);
-      if (mustache_buffer_append_u64(&insns, (uint64_t)tag->end) != 0) goto err;
-      lambda_info.len_pos = (off_t)insns.n;
-      lambda_info.start_off = tag->end;
-      if (mustache_buffer_append_u64(&insns, 0) != 0) goto err;
-      PUSH_LAMBDA_INFO(lambda_info);
       APPEND_NUM(MUSTACHE_OP_ENTERINV);
       break;
 
     case MUSTACHE_TAGTYPE_CLOSESECTIONINV:
       jmp_pos = POP_JMP_POS();
-      lambda_info = POP_LAMBDA_INFO();
-      lambda_stack.n -= sizeof(MUSTACHE_LAMBDA_INFO);
-      {
-        size_t jump_length = insns.n - jmp_pos;
-        size_t insert_size = mustache_num_size((uint64_t)jump_length);
-        INSERT_NUM(jmp_pos, jump_length);
-        if (jmp_pos < lambda_info.len_pos) lambda_info.len_pos += (off_t)insert_size;
-      }
-      mustache_buffer_write_u64(&insns, lambda_info.len_pos,
-                                (uint64_t)(tag->beg - lambda_info.start_off));
+      INSERT_NUM(jmp_pos, insns.n - jmp_pos);
       break;
 
     case MUSTACHE_TAGTYPE_PARTIAL:
       APPEND_NUM(MUSTACHE_OP_PARTIAL);
       APPEND_NUM(tag->name_end - tag->name_beg);
       APPEND(templ_data + tag->name_beg, tag->name_end - tag->name_beg);
+      APPEND_NUM(tag->is_standalone ? 1u : 0u);
       indent_len = 0;
-      while (MUSTACHE_ISWHITESPACE(templ_data[tag->beg + indent_len]))
-        indent_len++;
+      if (tag->is_standalone) {
+        while (tag->beg + indent_len < templ_size &&
+               MUSTACHE_ISWHITESPACE(templ_data[tag->beg + indent_len]))
+          indent_len++;
+      }
       APPEND_NUM(indent_len);
       APPEND(templ_data + tag->beg, indent_len);
       break;
@@ -985,6 +970,14 @@ MUSTACHE_TEMPLATE *mustache_compile(const char *templ_data, size_t templ_size,
     tag++;
   }
 
+#undef APPEND
+#undef APPEND_NUM
+#undef APPEND_TAGNAME
+#undef INSERT_NUM
+#undef PUSH_JMP_POS
+#undef POP_JMP_POS
+#undef PUSH_LAMBDA_INFO
+
   success = 1;
 
 err:
@@ -993,33 +986,43 @@ err:
   mustache_buffer_free(&lambda_stack);
   if (success) {
     size_t total;
+    MUSTACHE_TEMPLATE_IMPL *templ;
     if (insns.n > SIZE_MAX - sizeof(MUSTACHE_TEMPLATE_IMPL) - 1 ||
         templ_size > SIZE_MAX - sizeof(MUSTACHE_TEMPLATE_IMPL) - insns.n - 1) {
       mustache_buffer_free(&insns);
       return NULL;
     }
     total = sizeof(MUSTACHE_TEMPLATE_IMPL) + insns.n + templ_size + 1;
-    MUSTACHE_TEMPLATE_IMPL *templ = (MUSTACHE_TEMPLATE_IMPL *)malloc(total);
+    templ = (MUSTACHE_TEMPLATE_IMPL *)malloc(total);
     if (!templ) {
       mustache_buffer_free(&insns);
       return NULL;
     }
     templ->magic = MUSTACHE_TEMPLATE_MAGIC;
+    templ->insns_len = insns.n;
     templ->source_len = templ_size;
     templ->source = (const char *)(templ->insns + insns.n);
-    memcpy(templ->insns, insns.data, insns.n);
-    memcpy((char *)templ->source, templ_data, templ_size);
+    if (insns.n != 0) memcpy(templ->insns, insns.data, insns.n);
+    if (templ_size != 0) memcpy((char *)templ->source, templ_data, templ_size);
     ((char *)templ->source)[templ_size] = '\0';
     mustache_buffer_free(&insns);
     return (MUSTACHE_TEMPLATE *)templ;
-  } else {
-    mustache_buffer_free(&insns);
-    return NULL;
   }
+
+  mustache_buffer_free(&insns);
+  return NULL;
 }
 
-MUSTACHE_TEMPLATE *mustache_compile_v(vstr templ, const MUSTACHE_PARSER *parser,
-                                      void *parser_data, unsigned flags) {
+MUSTACHE_TEMPLATE *mustache_compile(const char *templ_data, size_t templ_size,
+                                    const MUSTACHE_PARSER *parser, void *parser_data,
+                                    unsigned flags) {
+  return mustache_compile_internal(templ_data, templ_size, parser, parser_data, flags,
+                                   MUSTACHE_DEFAULTOPENER, sizeof(MUSTACHE_DEFAULTOPENER) - 1u,
+                                   MUSTACHE_DEFAULTCLOSER, sizeof(MUSTACHE_DEFAULTCLOSER) - 1u);
+}
+
+MUSTACHE_TEMPLATE *mustache_compile_v(vstr templ, const MUSTACHE_PARSER *parser, void *parser_data,
+                                      unsigned flags) {
   return mustache_compile(templ.data, templ.len, parser, parser_data, flags);
 }
 
@@ -1035,31 +1038,32 @@ void mustache_release(MUSTACHE_TEMPLATE *t) {
 
 static int mustache_process_impl(const MUSTACHE_TEMPLATE *t, const MUSTACHE_RENDERER *renderer,
                                  void *renderer_data, const MUSTACHE_DATAPROVIDER *provider,
-                                 void *provider_data, unsigned render_depth,
-                                 unsigned max_render_depth) {
+                                 void *provider_data, const MUSTACHE_STACK *parent_node_stack,
+                                 unsigned render_depth, unsigned max_render_depth) {
   if (!t || !renderer || !renderer->out_verbatim || !renderer->out_escaped || !provider ||
-      !provider->dump || !provider->get_root || !provider->get_child_by_name ||
-      !provider->get_child_by_index || render_depth > max_render_depth) {
+       !provider->dump || !provider->get_root || !provider->get_child_by_name ||
+       !provider->get_child_by_index || render_depth > max_render_depth) {
     return -1;
   }
 
-  const uint8_t *insns = (const uint8_t *)t;
-  const char *source = NULL;
-  size_t source_len = 0;
   const MUSTACHE_TEMPLATE_IMPL *tpl = (const MUSTACHE_TEMPLATE_IMPL *)t;
-  if (tpl->magic == MUSTACHE_TEMPLATE_MAGIC) {
-    insns = tpl->insns;
-    source = tpl->source;
-    source_len = tpl->source_len;
+  if (tpl->magic != MUSTACHE_TEMPLATE_MAGIC) {
+    return -1;
   }
-  off_t reg_pc = 0;      /* Program counter register. */
-  off_t reg_jmpaddr = 0; /* Jump target address register. */
-  void *reg_node = NULL; /* Working node register. */
+
+  const uint8_t *insns = tpl->insns;
+  size_t insns_len = tpl->insns_len;
+  const char *source = tpl->source;
+  size_t source_len = tpl->source_len;
+  size_t reg_pc = 0;      /* Program counter register. */
+  size_t reg_jmpaddr = 0; /* Jump target address register. */
+  void *reg_node = NULL;  /* Working node register. */
   int done = 0;
   MUSTACHE_STACK node_stack = {0};
   MUSTACHE_STACK index_stack = {0};
   MUSTACHE_STACK partial_stack = {0};
   MUSTACHE_BUFFER indent_buffer = {0};
+  size_t indent_base = 0;
   unsigned partial_depth = 0;
   int ret = -1;
 
@@ -1079,50 +1083,74 @@ static int mustache_process_impl(const MUSTACHE_TEMPLATE *t, const MUSTACHE_REND
 
 #define POP_INDEX() ((unsigned)mustache_stack_pop(&index_stack))
 
-  reg_node = provider->get_root(provider_data);
-  PUSH_NODE();
+  if (parent_node_stack != NULL) {
+    if (mustache_buffer_append(&node_stack, parent_node_stack->data, parent_node_stack->n) != 0)
+      goto err;
+  } else {
+    reg_node = provider->get_root(provider_data);
+    PUSH_NODE();
+  }
 
   while (!done) {
-    unsigned opcode = (unsigned)mustache_decode_num(insns, reg_pc, &reg_pc);
+    uint64_t raw_opcode = 0;
+    unsigned opcode;
+    if (mustache_decode_num(insns, insns_len, reg_pc, &reg_pc, &raw_opcode) != 0) goto err;
+    opcode = (unsigned)raw_opcode;
 
     switch (opcode) {
     case MUSTACHE_OP_LITERAL: {
-      size_t n = (size_t)mustache_decode_num(insns, reg_pc, &reg_pc);
+      size_t n = 0;
+      if (mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &n) != 0 ||
+          n > insns_len - reg_pc) {
+        goto err;
+      }
       if (renderer->out_verbatim((const char *)(insns + reg_pc), n, renderer_data) != 0) goto err;
       reg_pc += n;
       break;
     }
 
     case MUSTACHE_OP_RESOLVE_setjmp: {
-      size_t jmp_len = (size_t)mustache_decode_num(insns, reg_pc, &reg_pc);
+      size_t jmp_len = 0;
+      if (mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &jmp_len) != 0 ||
+          jmp_len > insns_len - reg_pc) {
+        goto err;
+      }
       reg_jmpaddr = reg_pc + jmp_len;
-      /* fallthrough */
     }
       /* fall through */
 
     case MUSTACHE_OP_RESOLVE: {
-      unsigned n_names = (unsigned)mustache_decode_num(insns, reg_pc, &reg_pc);
-      unsigned i;
+      size_t n_names = 0;
+      size_t i;
+      if (mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &n_names) != 0) goto err;
 
       if (n_names == 0) {
         /* Implicit iterator. */
+        if (mustache_stack_is_empty(&node_stack)) goto err;
         reg_node = PEEK_NODE();
         break;
       }
 
       for (i = 0; i < n_names; i++) {
-        size_t name_len = (size_t)mustache_decode_num(insns, reg_pc, &reg_pc);
-        const char *name = (const char *)(insns + reg_pc);
+        size_t name_len = 0;
+        const char *name;
+        if (mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &name_len) != 0 ||
+            name_len > insns_len - reg_pc) {
+          goto err;
+        }
+        name = (const char *)(insns + reg_pc);
         reg_pc += name_len;
 
         if (i == 0) {
-          uintptr_t *stack_items = (uintptr_t *)node_stack.data;
           size_t count = node_stack.n / sizeof(uintptr_t);
 
           reg_node = NULL;
           while (count > 0) {
-            void *candidate = (void *)stack_items[--count];
-            reg_node = provider->get_child_by_name(candidate, name, name_len, provider_data);
+            uintptr_t raw_candidate = 0;
+            --count;
+            memcpy(&raw_candidate, node_stack.data + count * sizeof(uintptr_t), sizeof(uintptr_t));
+            reg_node = provider->get_child_by_name((void *)raw_candidate, name, name_len,
+                                                   provider_data);
             if (reg_node != NULL) break;
           }
         } else if (reg_node != NULL) {
@@ -1141,50 +1169,44 @@ static int mustache_process_impl(const MUSTACHE_TEMPLATE *t, const MUSTACHE_REND
             provider->is_lambda(reg_node, provider_data)) {
           char *lambda_text = NULL;
           size_t lambda_len = 0;
-          MUSTACHE_TEMPLATE *lambda_t = NULL;
-          MUSTACHE_STRING_RENDERER tmp_renderer = {0};
-          char *rendered = NULL;
-          size_t rendered_len = 0;
-          int lambda_failed = 0;
-          int tmp_ready = 0;
 
           if (provider->call_lambda(reg_node, "", 0, &lambda_text, &lambda_len, provider_data) !=
-                  0 ||
-              (!lambda_text && lambda_len != 0)) {
-            lambda_failed = 1;
-          } else if (lambda_text) {
-            if (render_depth >= max_render_depth) {
-              lambda_failed = 1;
-            } else {
-              lambda_t = mustache_compile(lambda_text, lambda_len, NULL, NULL, 0);
-              if (!lambda_t || mustache_string_renderer_init(&tmp_renderer) != 0) {
-                lambda_failed = 1;
-              } else {
-                tmp_ready = 1;
-                if (mustache_process_impl(lambda_t, &tmp_renderer.base, &tmp_renderer, provider,
-                                          provider_data, render_depth + 1,
-                                          max_render_depth) != 0) {
-                  lambda_failed = 1;
-                } else {
-                  rendered_len = tstr_len(tmp_renderer.buffer);
-                  rendered = mustache_string_renderer_get(&tmp_renderer);
-                  if (!rendered) {
-                    lambda_failed = 1;
-                  } else {
-                    out = (opcode == MUSTACHE_OP_OUTVERBATIM) ? renderer->out_verbatim
-                                                              : renderer->out_escaped;
-                    if (out(rendered, rendered_len, renderer_data) != 0) lambda_failed = 1;
-                  }
-                }
-              }
-            }
+              0) {
+            goto err;
           }
+          if (!lambda_text && lambda_len != 0) {
+            goto err;
+          }
+          if (lambda_text) {
+            MUSTACHE_TEMPLATE *lambda_t = NULL;
+            MUSTACHE_STRING_RENDERER tmp_renderer = {0};
+            int out_rc;
 
-          free(rendered);
-          if (tmp_ready) mustache_string_renderer_free(&tmp_renderer);
-          mustache_release(lambda_t);
-          free(lambda_text);
-          if (lambda_failed) goto err;
+            if (render_depth >= max_render_depth) {
+              free(lambda_text);
+              goto err;
+            }
+            lambda_t = mustache_compile(lambda_text, lambda_len, NULL, NULL, 0);
+            free(lambda_text);
+            if (!lambda_t) goto err;
+            if (mustache_string_renderer_init(&tmp_renderer) != 0) {
+              mustache_release(lambda_t);
+              goto err;
+            }
+            if (mustache_process_impl(lambda_t, &tmp_renderer.base, &tmp_renderer, provider,
+                                      provider_data, &node_stack, render_depth + 1,
+                                      max_render_depth) != 0) {
+              mustache_string_renderer_free(&tmp_renderer);
+              mustache_release(lambda_t);
+              goto err;
+            }
+            out = (opcode == MUSTACHE_OP_OUTVERBATIM) ? renderer->out_verbatim
+                                                      : renderer->out_escaped;
+            out_rc = out(tmp_renderer.buffer, tstr_len(tmp_renderer.buffer), renderer_data);
+            mustache_string_renderer_free(&tmp_renderer);
+            mustache_release(lambda_t);
+            if (out_rc != 0) goto err;
+          }
           break;
         }
 
@@ -1211,9 +1233,16 @@ static int mustache_process_impl(const MUSTACHE_TEMPLATE *t, const MUSTACHE_REND
       break;
 
     case MUSTACHE_OP_LEAVE: {
-      off_t jmp_base = reg_pc;
-      size_t jmp_len = (size_t)mustache_decode_num(insns, reg_pc, &reg_pc);
-      unsigned index = POP_INDEX();
+      size_t jmp_base = reg_pc;
+      size_t jmp_len = 0;
+      unsigned index;
+      if (mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &jmp_len) != 0 ||
+          jmp_len > jmp_base || index_stack.n < sizeof(uintptr_t) ||
+          node_stack.n < 2 * sizeof(uintptr_t)) {
+        goto err;
+      }
+      index = POP_INDEX();
+      if (index == ~0u) goto err;
       (void)POP_NODE();
       reg_node = provider->get_child_by_index(PEEK_NODE(), ++index, provider_data);
       if (reg_node != NULL) {
@@ -1228,170 +1257,184 @@ static int mustache_process_impl(const MUSTACHE_TEMPLATE *t, const MUSTACHE_REND
 
     case MUSTACHE_OP_ENTERINV:
       if (reg_node != NULL) {
-        void *first_item = provider->get_child_by_index(reg_node, 0, provider_data);
-        if (first_item != NULL) {
-          /* Truthy (list or scalar): Skip the inverted section content */
+        if ((provider->is_lambda && provider->call_lambda &&
+             provider->is_lambda(reg_node, provider_data)) ||
+            provider->get_child_by_index(reg_node, 0, provider_data) != NULL) {
+          /* Truthy (lambda, list, or scalar): Skip the inverted section content */
           reg_pc = reg_jmpaddr;
         }
       }
       break;
 
     case MUSTACHE_OP_LAMBDA: {
-      uint64_t start_off = mustache_decode_u64(insns, reg_pc, &reg_pc);
-      uint64_t len = mustache_decode_u64(insns, reg_pc, &reg_pc);
+      size_t opener_len = 0;
+      const char *opener;
+      size_t closer_len = 0;
+      const char *closer;
+      uint64_t start_off = 0;
+      uint64_t len = 0;
+
+      if (mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &opener_len) != 0 ||
+          opener_len == 0 || opener_len > MUSTACHE_MAXOPENERLENGTH ||
+          opener_len > insns_len - reg_pc) {
+        goto err;
+      }
+      opener = (const char *)(insns + reg_pc);
+      reg_pc += opener_len;
+
+      if (mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &closer_len) != 0 ||
+          closer_len == 0 || closer_len > MUSTACHE_MAXCLOSERLENGTH ||
+          closer_len > insns_len - reg_pc) {
+        goto err;
+      }
+      closer = (const char *)(insns + reg_pc);
+      reg_pc += closer_len;
+
+      if (mustache_decode_u64(insns, insns_len, reg_pc, &reg_pc, &start_off) != 0 ||
+          mustache_decode_u64(insns, insns_len, reg_pc, &reg_pc, &len) != 0) {
+        goto err;
+      }
+
       if (reg_node != NULL && provider->is_lambda && provider->call_lambda &&
           provider->is_lambda(reg_node, provider_data)) {
         tstr raw = NULL;
-#if SIZE_MAX < UINT64_MAX
-        if (len > (uint64_t)SIZE_MAX) {
-          ret = -1;
-          goto err;
-        }
-#endif
-        if (source && start_off <= (uint64_t)source_len &&
-            len <= (uint64_t)source_len - start_off) {
-          raw = tstr_dup_len(source + start_off, (size_t)len);
-          if (!raw) {
-            ret = -1;
-            goto err;
-          }
-        }
         char *lambda_text = NULL;
         size_t lambda_len = 0;
-        int lambda_rc = provider->call_lambda(reg_node, raw ? raw : "", (size_t)len, &lambda_text,
-                                              &lambda_len, provider_data);
-        if (lambda_rc != 0 || (!lambda_text && lambda_len != 0)) {
-          free(lambda_text);
-          tstr_free(raw);
+        int lambda_rc;
+
+#if SIZE_MAX < UINT64_MAX
+        if (len > (uint64_t)SIZE_MAX) goto err;
+#endif
+        if (!source || start_off > (uint64_t)source_len ||
+            len > (uint64_t)source_len - start_off) {
           goto err;
         }
+        raw = tstr_dup_len(source + (size_t)start_off, (size_t)len);
+        if (!raw) goto err;
+
+        lambda_rc = provider->call_lambda(reg_node, raw, (size_t)len, &lambda_text, &lambda_len,
+                                          provider_data);
+        tstr_free(raw);
+        if (lambda_rc != 0) goto err;
+        if (!lambda_text && lambda_len != 0) goto err;
+
         if (lambda_text) {
-          char opener[32] = "{{";
-          char closer[32] = "}}";
-          size_t opener_len = 2;
-          size_t closer_len = 2;
-          MUSTACHE_TEMPLATE *lambda_t = NULL;
-          tstr wrapped = NULL;
+          MUSTACHE_TEMPLATE *lambda_t;
+          int sub_rc;
 
-          if (source) {
-            (void)mustache_find_delimiters(source, source_len, (off_t)start_off, opener,
-                                           &opener_len, closer, &closer_len);
-          }
-
-          if (!(opener_len == 2 && closer_len == 2 && memcmp(opener, "{{", 2) == 0 &&
-                memcmp(closer, "}}", 2) == 0)) {
-            wrapped = tstr_new();
-            if (!wrapped || mustache_tstr_append(&wrapped, "{{=", 3) != 0 ||
-                mustache_tstr_append(&wrapped, opener, opener_len) != 0 ||
-                mustache_tstr_append(&wrapped, " ", 1) != 0 ||
-                mustache_tstr_append(&wrapped, closer, closer_len) != 0 ||
-                mustache_tstr_append(&wrapped, "=}}", 3) != 0 ||
-                mustache_tstr_append(&wrapped, lambda_text, lambda_len) != 0) {
-              ret = -1;
-              tstr_free(wrapped);
-              free(lambda_text);
-              tstr_free(raw);
-              goto err;
-            }
-          }
-
-          if (wrapped) {
-            lambda_t = mustache_compile(wrapped, tstr_len(wrapped), NULL, NULL, 0);
-          } else {
-            lambda_t = mustache_compile(lambda_text, lambda_len, NULL, NULL, 0);
-          }
-          if (!lambda_t || render_depth >= max_render_depth ||
-              mustache_process_impl(lambda_t, renderer, renderer_data, provider, provider_data,
-                                    render_depth + 1, max_render_depth) != 0) {
-            mustache_release(lambda_t);
-            tstr_free(wrapped);
+          if (render_depth >= max_render_depth) {
             free(lambda_text);
-            tstr_free(raw);
             goto err;
           }
-          mustache_release(lambda_t);
-          tstr_free(wrapped);
+          lambda_t = mustache_compile_internal(lambda_text, lambda_len, NULL, NULL, 0, opener,
+                                               opener_len, closer, closer_len);
           free(lambda_text);
+          if (!lambda_t) goto err;
+
+          sub_rc = mustache_process_impl(lambda_t, renderer, renderer_data, provider, provider_data,
+                                         &node_stack, render_depth + 1, max_render_depth);
+          mustache_release(lambda_t);
+          if (sub_rc != 0) goto err;
         }
-        tstr_free(raw);
         reg_pc = reg_jmpaddr;
       }
       break;
     }
 
     case MUSTACHE_OP_PARTIAL: {
-      size_t name_len;
+      size_t name_len = 0;
       const char *name;
-      size_t indent_len;
+      size_t is_standalone = 0;
+      size_t indent_len = 0;
       const char *indent;
       MUSTACHE_TEMPLATE *partial;
 
-      name_len = mustache_decode_num(insns, reg_pc, &reg_pc);
+      if (mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &name_len) != 0 ||
+          name_len > insns_len - reg_pc) {
+        goto err;
+      }
       name = (const char *)(insns + reg_pc);
       reg_pc += name_len;
 
-      indent_len = mustache_decode_num(insns, reg_pc, &reg_pc);
+      if (mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &is_standalone) != 0 ||
+          mustache_decode_size(insns, insns_len, reg_pc, &reg_pc, &indent_len) != 0 ||
+          indent_len > insns_len - reg_pc) {
+        goto err;
+      }
       indent = (const char *)(insns + reg_pc);
       reg_pc += indent_len;
 
       partial = provider->get_partial ? provider->get_partial(name, name_len, provider_data) : NULL;
       if (partial != NULL) {
-        const uint8_t *partial_insns = (const uint8_t *)partial;
-        const char *partial_source = NULL;
-        size_t partial_source_len = 0;
         const MUSTACHE_TEMPLATE_IMPL *partial_tpl = (const MUSTACHE_TEMPLATE_IMPL *)partial;
-        if (partial_tpl->magic == MUSTACHE_TEMPLATE_MAGIC) {
-          partial_insns = partial_tpl->insns;
-          partial_source = partial_tpl->source;
-          partial_source_len = partial_tpl->source_len;
-        }
+        if (partial_tpl->magic != MUSTACHE_TEMPLATE_MAGIC) goto err;
         if (render_depth >= max_render_depth ||
             partial_depth >= max_render_depth - render_depth) {
           goto err;
         }
         if (mustache_stack_push(&partial_stack, (uintptr_t)insns) != 0) goto err;
+        if (mustache_stack_push(&partial_stack, (uintptr_t)insns_len) != 0) goto err;
         if (mustache_stack_push(&partial_stack, (uintptr_t)reg_pc) != 0) goto err;
-        if (mustache_stack_push(&partial_stack, (uintptr_t)indent_len) != 0) goto err;
+        if (mustache_stack_push(&partial_stack, (uintptr_t)indent_base) != 0) goto err;
+        if (mustache_stack_push(&partial_stack, (uintptr_t)indent_buffer.n) != 0) goto err;
         if (mustache_stack_push(&partial_stack, (uintptr_t)source) != 0) goto err;
         if (mustache_stack_push(&partial_stack, (uintptr_t)source_len) != 0) goto err;
         if (mustache_stack_push(&partial_stack, (uintptr_t)reg_jmpaddr) != 0) goto err;
-        if (mustache_buffer_append(&indent_buffer, indent, indent_len) != 0) goto err;
+
+        if (is_standalone != 0) {
+          if (mustache_buffer_append(&indent_buffer, indent, indent_len) != 0) goto err;
+        } else {
+          indent_base = indent_buffer.n;
+        }
         partial_depth++;
         reg_pc = 0;
-        insns = partial_insns;
-        source = partial_source;
-        source_len = partial_source_len;
+        insns = partial_tpl->insns;
+        insns_len = partial_tpl->insns_len;
+        source = partial_tpl->source;
+        source_len = partial_tpl->source_len;
       }
       break;
     }
 
-    case MUSTACHE_OP_INDENT:
-      if (indent_buffer.n != 0 &&
-          renderer->out_verbatim((const char *)(indent_buffer.data), indent_buffer.n,
+    case MUSTACHE_OP_INDENT: {
+      size_t active_indent = indent_buffer.n - indent_base;
+      if (active_indent != 0 &&
+          renderer->out_verbatim((const char *)(indent_buffer.data + indent_base), active_indent,
                                  renderer_data) != 0)
         goto err;
       break;
+    }
 
     case MUSTACHE_OP_EXIT:
       if (mustache_stack_is_empty(&partial_stack)) {
         done = 1;
       } else {
-        reg_jmpaddr = (off_t)mustache_stack_pop(&partial_stack);
+        if (partial_stack.n < 8 * sizeof(uintptr_t)) goto err;
+        reg_jmpaddr = (size_t)mustache_stack_pop(&partial_stack);
         source_len = (size_t)mustache_stack_pop(&partial_stack);
         source = (const char *)mustache_stack_pop(&partial_stack);
-        size_t indent_len = (size_t)mustache_stack_pop(&partial_stack);
-        reg_pc = (off_t)mustache_stack_pop(&partial_stack);
-        insns = (uint8_t *)mustache_stack_pop(&partial_stack);
-
-        indent_buffer.n -= indent_len;
+        indent_buffer.n = (size_t)mustache_stack_pop(&partial_stack);
+        indent_base = (size_t)mustache_stack_pop(&partial_stack);
+        reg_pc = (size_t)mustache_stack_pop(&partial_stack);
+        insns_len = (size_t)mustache_stack_pop(&partial_stack);
+        insns = (const uint8_t *)mustache_stack_pop(&partial_stack);
         partial_depth--;
       }
       break;
+
+    default:
+      goto err;
     }
   }
 
   /* Success. */
   ret = 0;
+
+#undef PUSH_NODE
+#undef POP_NODE
+#undef PEEK_NODE
+#undef PUSH_INDEX
+#undef POP_INDEX
 
 err:
   mustache_stack_free(&node_stack);
@@ -1405,7 +1448,7 @@ int mustache_process_ex(const MUSTACHE_TEMPLATE *t, const MUSTACHE_RENDERER *ren
                         void *renderer_data, const MUSTACHE_DATAPROVIDER *provider,
                         void *provider_data, unsigned max_render_depth) {
   if (max_render_depth == 0) return -1;
-  return mustache_process_impl(t, renderer, renderer_data, provider, provider_data, 0,
+  return mustache_process_impl(t, renderer, renderer_data, provider, provider_data, NULL, 0,
                                max_render_depth);
 }
 
@@ -1440,43 +1483,85 @@ static size_t mustache_html_escape(char ch, const char **escaped) {
   }
 }
 
+static inline const char *mustache_scan_html_special(const char *p, const char *end) {
+  return scan_to_any5(p, end, '<', '>', '&', '"', '\'');
+}
+
+static int mustache_escaped_size(const char *output, size_t size, size_t *out_needed) {
+  const char *p = output;
+  const char *end = output + size;
+  size_t extra = 0;
+
+  while (p < end) {
+    const char *hit = mustache_scan_html_special(p, end);
+    const char *escaped;
+    size_t escaped_len;
+    if (hit == end) break;
+    escaped_len = mustache_html_escape(*hit, &escaped);
+    if (escaped_len - 1u > SIZE_MAX - extra) return -1;
+    extra += escaped_len - 1u;
+    p = hit + 1;
+  }
+
+  if (extra > SIZE_MAX - size) return -1;
+  *out_needed = size + extra;
+  return 0;
+}
+
+static char *mustache_write_escaped(char *dst, const char *output, size_t size) {
+  const char *p = output;
+  const char *end = output + size;
+
+  while (p < end) {
+    const char *hit = mustache_scan_html_special(p, end);
+    size_t plain_len = (size_t)(hit - p);
+    const char *escaped;
+    size_t escaped_len;
+
+    if (plain_len != 0) {
+      memcpy(dst, p, plain_len);
+      dst += plain_len;
+    }
+    if (hit == end) break;
+
+    escaped_len = mustache_html_escape(*hit, &escaped);
+    memcpy(dst, escaped, escaped_len);
+    dst += escaped_len;
+    p = hit + 1;
+  }
+
+  return dst;
+}
+
 static int string_out_verbatim(const char *output, size_t size, void *renderer_data) {
   MUSTACHE_STRING_RENDERER *renderer = (MUSTACHE_STRING_RENDERER *)renderer_data;
-  if (!renderer) return -1;
+  if (!renderer || !renderer->buffer) return -1;
   return mustache_tstr_append(&renderer->buffer, output, size);
 }
 
 static int string_out_escaped(const char *output, size_t size, void *renderer_data) {
   MUSTACHE_STRING_RENDERER *renderer = (MUSTACHE_STRING_RENDERER *)renderer_data;
-  size_t chunk_start = 0;
-  size_t i;
+  size_t needed = 0;
+  size_t cur_len;
+  char *end_ptr;
 
-  if (!renderer || (!output && size != 0)) return -1;
+  if (!renderer || !renderer->buffer || (!output && size != 0)) return -1;
+  if (size == 0) return 0;
 
-  /* Pre-allocate estimated space for escaping */
-  if (size > SIZE_MAX / MUSTACHE_HTML_ESCAPE_MAX_LENGTH) {
+  if (mustache_escaped_size(output, size, &needed) != 0) return -1;
+  if (needed == size) {
+    return mustache_tstr_append(&renderer->buffer, output, size);
+  }
+
+  cur_len = tstr_len(renderer->buffer);
+  if (needed > SIZE_MAX - cur_len ||
+      !tstr_reserve_capacity(&renderer->buffer, cur_len + needed)) {
     return -1;
   }
-  tstr buf = tstr_reserve(renderer->buffer, size * 6);
-  if (!buf) {
-    return -1;
-  }
-  renderer->buffer = buf;
 
-  for (i = 0; i < size; i++) {
-    const char *escaped;
-    size_t escaped_len = mustache_html_escape(output[i], &escaped);
-
-    if (escaped) {
-      if (mustache_tstr_append(&renderer->buffer, output + chunk_start, i - chunk_start) != 0 ||
-          mustache_tstr_append(&renderer->buffer, escaped, escaped_len) != 0) {
-        return -1;
-      }
-      chunk_start = i + 1;
-    }
-  }
-
-  return mustache_tstr_append(&renderer->buffer, output + chunk_start, size - chunk_start);
+  end_ptr = mustache_write_escaped(renderer->buffer + cur_len, output, size);
+  *end_ptr = '\0';
+  return tstr_set_len_checked(renderer->buffer, cur_len + needed) ? 0 : -1;
 }
 
 static int arena_reserve(MUSTACHE_STRING_RENDERER_ARENA *renderer, size_t additional) {
@@ -1509,34 +1594,25 @@ static int arena_out_verbatim(const char *output, size_t size, void *renderer_da
 }
 
 static int arena_out_escaped(const char *output, size_t size, void *renderer_data) {
-  size_t i;
-  size_t needed = 0;
-
-  if (!renderer_data || (!output && size != 0)) return -1;
-
-  for (i = 0; i < size; i++) {
-    const char *escaped;
-    size_t escaped_len = mustache_html_escape(output[i], &escaped);
-    size_t add = escaped ? escaped_len : 1;
-    if (add > SIZE_MAX - needed) return -1;
-    needed += add;
-  }
-
   MUSTACHE_STRING_RENDERER_ARENA *renderer = (MUSTACHE_STRING_RENDERER_ARENA *)renderer_data;
-  if ((!output && size != 0) || arena_reserve(renderer, needed) != 0) return -1;
-  mem_buffer_t *buf = renderer->buffer;
+  size_t needed = 0;
+  mem_buffer_t *buf;
 
-  for (i = 0; i < size; i++) {
-    const char *escaped;
-    size_t escaped_len = mustache_html_escape(output[i], &escaped);
-    if (escaped) {
-      memcpy(buf->data + buf->used, escaped, escaped_len);
-      buf->used += escaped_len;
-    } else {
-      buf->data[buf->used++] = output[i];
-    }
+  if (!renderer || (!output && size != 0)) return -1;
+  if (mustache_escaped_size(output, size, &needed) != 0 || arena_reserve(renderer, needed) != 0) {
+    return -1;
+  }
+  if (size == 0) return 0;
+
+  buf = renderer->buffer;
+  if (needed == size) {
+    memcpy(buf->data + buf->used, output, size);
+    buf->used += size;
+    return 0;
   }
 
+  (void)mustache_write_escaped(buf->data + buf->used, output, size);
+  buf->used += needed;
   return 0;
 }
 
@@ -1550,6 +1626,8 @@ int mustache_string_renderer_init(MUSTACHE_STRING_RENDERER *renderer) {
   renderer->buffer = tstr_new();
 
   if (!renderer->buffer) {
+    renderer->base.out_verbatim = NULL;
+    renderer->base.out_escaped = NULL;
     return -1;
   }
 
@@ -1566,10 +1644,13 @@ char *mustache_string_renderer_get(MUSTACHE_STRING_RENDERER *renderer) {
 }
 
 void mustache_string_renderer_free(MUSTACHE_STRING_RENDERER *renderer) {
-  if (renderer && renderer->buffer) {
+  if (!renderer) return;
+  if (renderer->buffer) {
     tstr_free(renderer->buffer);
     renderer->buffer = NULL;
   }
+  renderer->base.out_verbatim = NULL;
+  renderer->base.out_escaped = NULL;
 }
 
 int mustache_string_renderer_init_arena(MUSTACHE_STRING_RENDERER_ARENA *renderer, mem_pool_t *arena,
@@ -1581,6 +1662,8 @@ int mustache_string_renderer_init_arena(MUSTACHE_STRING_RENDERER_ARENA *renderer
   renderer->base.out_escaped = arena_out_escaped;
   renderer->buffer = mem_get_buffer(arena, min_capacity ? min_capacity : 1024);
   if (!renderer->buffer) {
+    renderer->base.out_verbatim = NULL;
+    renderer->base.out_escaped = NULL;
     return -1;
   }
   renderer->buffer->used = 0;
@@ -1599,8 +1682,11 @@ char *mustache_string_renderer_get_arena(MUSTACHE_STRING_RENDERER_ARENA *rendere
 }
 
 void mustache_string_renderer_free_arena(MUSTACHE_STRING_RENDERER_ARENA *renderer) {
-  if (renderer && renderer->buffer) {
+  if (!renderer) return;
+  if (renderer->buffer) {
     mem_buffer_release(renderer->buffer);
     renderer->buffer = NULL;
   }
+  renderer->base.out_verbatim = NULL;
+  renderer->base.out_escaped = NULL;
 }

@@ -4,6 +4,7 @@
  */
 #include "json_parser.h"
 #include "mustache_json.h"
+
 /* Forward declarations */
 static int json_dump(void *node, int (*out_fn)(const char *, size_t, void *), void *renderer_data,
                      void *provider_data);
@@ -12,7 +13,7 @@ static void *json_get_child_by_name(void *node, const char *name, size_t size, v
 static void *json_get_child_by_index(void *node, unsigned index, void *provider_data);
 static MUSTACHE_TEMPLATE *json_get_partial(const char *name, size_t size, void *provider_data);
 
-static int json_is_falsey(json_value_t *json_node) {
+static int json_is_falsey(const json_value_t *json_node) {
   if (!json_node) {
     return 1;
   }
@@ -68,8 +69,12 @@ int mustache_json_provider_init_arena(MUSTACHE_JSON_PROVIDER *provider, json_val
 
 static int json_dump(void *node, int (*out_fn)(const char *, size_t, void *), void *renderer_data,
                      void *provider_data) {
-  json_value_t *json_node = (json_value_t *)node;
+  const json_value_t *json_node = (const json_value_t *)node;
+  (void)provider_data;
 
+  if (!out_fn) {
+    return -1;
+  }
   if (!json_node) {
     return 0;
   }
@@ -90,12 +95,13 @@ static int json_dump(void *node, int (*out_fn)(const char *, size_t, void *), vo
   case JSON_STRING: {
     const char *str = json_string(json_node);
     size_t len = json_string_len(json_node);
-    return out_fn(str, len, renderer_data);
+    if (!str && len != 0) return -1;
+    return out_fn(str ? str : "", len, renderer_data);
   }
 
   case JSON_ARRAY:
   case JSON_OBJECT:
-    /* For complex types, output a placeholder or serialize */
+    /* For complex types, output a placeholder */
     return out_fn("[object]", 8, renderer_data);
 
   default:
@@ -105,7 +111,7 @@ static int json_dump(void *node, int (*out_fn)(const char *, size_t, void *), vo
 
 static void *json_get_root(void *provider_data) {
   MUSTACHE_JSON_PROVIDER *provider = (MUSTACHE_JSON_PROVIDER *)provider_data;
-  return provider->root_data;
+  return provider ? provider->root_data : NULL;
 }
 
 static void *json_get_child_by_name(void *node, const char *name, size_t size,
@@ -113,15 +119,16 @@ static void *json_get_child_by_name(void *node, const char *name, size_t size,
   json_value_t *json_node = (json_value_t *)node;
   (void)provider_data;
 
-  if (!json_node || json_type(json_node) != JSON_OBJECT) {
+  if (!json_node || (!name && size != 0) || json_type(json_node) != JSON_OBJECT) {
     return NULL;
   }
 
-  return json_object_get_v(json_node, vstr_from_buf(name, size));
+  return json_object_get_v(json_node, vstr_from_buf(name ? name : "", size));
 }
 
 static void *json_get_child_by_index(void *node, unsigned index, void *provider_data) {
   json_value_t *json_node = (json_value_t *)node;
+  (void)provider_data;
 
   if (!json_node || json_is_falsey(json_node)) {
     return NULL;
@@ -147,14 +154,14 @@ static void *json_get_child_by_index(void *node, unsigned index, void *provider_
 static MUSTACHE_TEMPLATE *json_get_partial(const char *name, size_t size, void *provider_data) {
   MUSTACHE_JSON_PROVIDER *provider = (MUSTACHE_JSON_PROVIDER *)provider_data;
 
-  if (!provider->template_loader) {
+  if (!provider || !provider->template_loader) {
     return NULL;
   }
 
   return provider->template_loader(name, size, provider->user_data);
 }
 
-int mustache_render_json(const MUSTACHE_TEMPLATE *template, json_value_t *json_data,
+int mustache_render_json(const MUSTACHE_TEMPLATE *templ, json_value_t *json_data,
                          const MUSTACHE_RENDERER *renderer, void *renderer_data,
                          MUSTACHE_TEMPLATE *(*template_loader)(const char *, size_t, void *),
                          void *user_data) {
@@ -164,5 +171,5 @@ int mustache_render_json(const MUSTACHE_TEMPLATE *template, json_value_t *json_d
     return -1;
   }
 
-  return mustache_process(template, renderer, renderer_data, &provider.base, &provider);
+  return mustache_process(templ, renderer, renderer_data, &provider.base, &provider);
 }
