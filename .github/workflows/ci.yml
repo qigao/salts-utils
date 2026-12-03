@@ -6,10 +6,10 @@ concurrency:
   cancel-in-progress: true
 env:
   VCPKG_CACHE_VERSION: ${{ inputs.vcpkg_cache_version || '0.1.9' }}
-  SALTS_BASE_VERSION: ${{ inputs.salts_base_version || '0.1.15' }}
-  CMETA_REF: ${{ inputs.cmeta_ref || 'dd605c8bd37381a93fdcb0fa38f2d00ae6ce614f' }}
-  CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.13' }}
-  SLATE_VERSION: '0.1.23'
+  SALTS_BASE_VERSION: ${{ inputs.salts_base_version || '0.1.16' }}
+  CMETA_REF: ${{ inputs.cmeta_ref || 'cd8d0a17f0f7bdd760e42444e5fe68f0343656d8' }}
+  CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.14' }}
+  SLATE_VERSION: '0.1.25'
 jobs:
   prepare:
     name: Download shared SDK inputs once
@@ -45,6 +45,8 @@ jobs:
       shell: pwsh
       run: |
         python build/upstream/cmeta/.github/ci/sdk-inputs.py prepare --consumer .
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        python .github/ci/cmeta-release.py prepare build/upstream/cmeta/.github/ci/sdk-matrix.json
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $archive = [IO.Path]::GetFullPath('build/ci-inputs/infrastructure.tar')
         git -C $env:VCPKG_CACHE_REPOSITORY_ROOT archive --format=tar HEAD --output $archive
@@ -176,8 +178,8 @@ jobs:
       if: startsWith(matrix.sdk, 'android-')
       run: |
         "ANDROID_NDK_TOOLCHAIN_DIR=$env:ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64" >> $env:GITHUB_ENV
-    - name: Build the source-selected target CMeta SDK
-      run: .github/ci/build-cmeta-sdk.ps1
+    - name: Restore the verified target CMeta SDK
+      run: python .github/ci/cmeta-release.py restore '${{ matrix.sdk }}'
     - name: Build, test and archive SaltsUtils with Slate
       run: .github/ci/build-utils-sdk.ps1
     - uses: actions/upload-artifact@v4
@@ -194,8 +196,6 @@ jobs:
           build/${{ matrix.preset }}/slate/build.ninja
           build/${{ matrix.preset }}/slate/compile_commands.json
           build/${{ matrix.preset }}/slate-tests.log
-          build/${{ matrix.sdk }}/cmeta/slate-${{ env.SALTS_BASE_VERSION }}-${{ env.CMETA_VERSION }}/build.ninja
-          build/${{ matrix.sdk }}/cmeta/slate-${{ env.SALTS_BASE_VERSION }}-${{ env.CMETA_VERSION }}/compile_commands.json
         if-no-files-found: warn
   result:
     name: SaltsUtils CI result

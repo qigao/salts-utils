@@ -1,8 +1,7 @@
 {
   "targets": {
     "vcpkg_lua": {
-      "kind": "external",
-      "package": { "provider": "vcpkg", "name": "lua" },
+      "provider": { "root": "$vcpkg", "port": "lua" },
       "variants": [
         {
           "when": { "os": "windows" },
@@ -15,8 +14,7 @@
       ]
     },
     "vcpkg_qjs": {
-      "kind": "external",
-      "package": { "provider": "vcpkg", "name": "quickjs-ng" },
+      "provider": { "root": "$vcpkg", "port": "quickjs-ng" },
       "variants": [
         {
           "when": { "os": ["linux", "macos", "android"] },

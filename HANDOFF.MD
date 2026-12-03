@@ -1,4 +1,11 @@
-## Composing the installed Slate SDKs
+## Independently staged Slate SDKs
+
+The linked-SDK Slate build stages SaltsBase and CMeta in separate prefixes.
+DataBind exports `libdata_bind.dll` and carries exact package references to
+SaltsBase and CMeta. The LLVM-MinGW toolchain stages `libc++.dll` and
+`libunwind.dll` from its own sysroot. All 188 Windows x64 test targets passed.
+
+## Historical SDKs with flattened dependencies
 
 - Base and CMeta package manifests resolve link inputs and runtime files
   relative to their own install prefix. CMeta's package metadata includes
@@ -294,3 +301,17 @@ ELF LOAD check for all five shared libraries.
   table. The Monocypher target uses Slate's `symbolVisibility: hidden` option
   to carry over CMake's private visibility setting. A rebuilt Android ARM64
   DataBind library removed those 45 exports and retained all other symbols.
+
+## SaltsUtils 0.1.15 candidate
+
+- Slate 0.1.25 reads Lua and QuickJS ports through `provider.root` and
+  `provider.port`. The previous `kind: external` declaration with a `package`
+  field fails during configuration with this CLI.
+- `cmeta-release.py prepare` verified all twelve CMeta 0.1.14 assets from
+  producer `46994301272` attempt 2. The Windows x64 LLVM-MinGW restore
+  verified the archive receipt against the released SaltsBase 0.1.16 SDK.
+- The existing `build-utils-sdk.ps1` entry point passed `doctor`, the full
+  build, all 188 formal Slate tests, installation and archive packaging on
+  Windows x64 with LLVM-MinGW. The resulting DataBind and Jinja manifests
+  carry their exact Base and CMeta dependency versions. The local archive is
+  a candidate for qualification by CI from a clean release commit.

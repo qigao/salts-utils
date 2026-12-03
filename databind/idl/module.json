@@ -72,6 +72,7 @@
         }
       ],
       "install": {
+        "packageDeps": true,
         "headers": [
           {
             "from": "include/idl_contract.h",
