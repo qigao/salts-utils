@@ -7,8 +7,8 @@ concurrency:
 env:
   VCPKG_CACHE_VERSION: ${{ inputs.vcpkg_cache_version || '0.1.9' }}
   SALTS_BASE_VERSION: ${{ inputs.salts_base_version || '0.1.17' }}
-  CMETA_REF: ${{ inputs.cmeta_ref || '62ded14114bee109b6235c902c482fb9a8d940ef' }}
-  CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.15' }}
+  CMETA_REF: ${{ inputs.cmeta_ref || '69181dbaa9dea924d2c00aae60700585a5b955c4' }}
+  CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.16' }}
   SLATE_VERSION: '0.1.26'
 jobs:
   prepare:

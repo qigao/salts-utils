@@ -101,8 +101,8 @@ and the exact host-tool package locks.
 
 CI selects local shared actions from the chosen infrastructure checkout.
 PR and master defaults pin the vcpkg-cache 0.1.9, SaltsBase 0.1.17 and CMeta
-0.1.15 releases. `CMETA_REF` pins the CMeta release commit
-`62ded14114bee109b6235c902c482fb9a8d940ef`.
+0.1.16 releases. `CMETA_REF` pins the CMeta release commit
+`69181dbaa9dea924d2c00aae60700585a5b955c4`.
 The existing prepare job distributes verified inputs to the full graph.
 Manual dispatch can explicitly select another matched input set.
 
