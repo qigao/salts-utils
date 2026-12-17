@@ -1767,41 +1767,56 @@ describe("compiler integration") {
     (void)remove(path);
   }
 
-  it("rejects fixed-size arrays until NativeSourceIR preserves inline storage") {
-    static const char path[] = "native_fixed_array_rejected.schema";
+  it("preserves inline fixed-size arrays and bytes(N) via CMeta primitives") {
+    static const char path[] = "native_fixed_array_admitted.schema";
+    static const char output[] = "native_fixed_array_admitted.h";
     static const char schema[] =
-        "schema NativeFixedArray; message Packet { uint32[4] samples; }";
+        "schema NativeFixedArray; "
+        "flags Perms <uint64> { Read = 1; Write = 2; } "
+        "union Choice { uint32 code; string note; } "
+        "message Packet { uint32_t id; byte tag; uint32[4] samples; bytes(16) digest; Perms perms; Choice choice; }";
     Node *tree = NULL;
     IdlContract *contract = NULL;
     char *source = NULL;
     databind_native_source_ir ir = {0};
     (void)remove(path);
+    (void)remove(output);
     check_true(write_sentinel(path, schema));
     check_equal(databind_compiler_parse_contract_only_file(
                     path, &tree, &contract, &source), 0);
-    check_equal(contract->data_count, (size_t)1u);
-    check_equal(contract->data[0].field_count, (size_t)1u);
-    check_equal(contract->data[0].fields[0].collection_kind,
-                IDL_COLLECTION_ARRAY);
-    check_equal(contract->data[0].fields[0].length, "4");
-
-    /* The current native renderer only supports dynamic owning vec_t
-     * sequences. Reject instead of erasing the fixed cardinality. */
-    check_equal(databind_native_source_ir_build(contract, &ir), -1);
-    check_null(ir.records);
-    check_equal(ir.record_count, (size_t)0u);
+    check_equal(databind_native_source_ir_build(contract, &ir), 0);
+    check_equal(ir.record_count, (size_t)1u);
+    check_equal(ir.flags_count, (size_t)1u);
+    check_equal(ir.union_count, (size_t)1u);
+    check_equal(ir.records[0].fields[0].c_type, "uint32_t");
+    check_equal(ir.records[0].fields[1].c_type, "uint8_t");
+    check_equal(ir.records[0].fields[2].ownership, DATABIND_NATIVE_FIXED_ARRAY);
+    check_equal(ir.records[0].fields[2].fixed_length, (size_t)4u);
+    check_equal(ir.records[0].fields[3].ownership, DATABIND_NATIVE_FIXED_BYTES);
+    check_equal(ir.records[0].fields[3].fixed_length, (size_t)16u);
+    check_equal(ir.records[0].fields[4].ownership, DATABIND_NATIVE_FLAGS);
+    check_equal(ir.records[0].fields[5].ownership, DATABIND_NATIVE_UNION);
+    check_equal(databind_native_source_ir_write_header(&ir, output), 0);
+    check_true(file_contains(output, "typedef uint32_t Packet_samples_array[4u];"));
+    check_true(file_contains(output, "typedef uint8_t Packet_digest_bytes[16u];"));
+    check_true(file_contains(output, "CMETA_DEFINE_FIXED_ARRAY(Packet_samples_fixed_array"));
+    check_true(file_contains(output, "CMETA_DEFINE_FIXED_BYTES(Packet_digest_fixed_bytes"));
+    check_true(file_contains(output, "cmeta_flags(Perms,"));
+    check_true(file_contains(output, "cmeta_variant(Choice,"));
+    check_true(file_contains(output, "Choice_destroy(&value->choice);"));
     databind_native_source_ir_destroy(&ir);
     idl_contract_destroy(contract);
     node_free(tree);
     free(source);
     (void)remove(path);
+    (void)remove(output);
   }
 
-  it("rejects fixed arrays without publishing or replacing a header") {
+  it("rejects symbolic or non-scalar fixed arrays without publishing or replacing a header") {
     static const char path[] = "native_fixed_array_public.schema";
     static const char output[] = "native_fixed_array_public.h";
     static const char schema[] =
-        "schema NativeFixedArrayPublic; message Packet { uint32[4] samples; }";
+        "schema NativeFixedArrayPublic; message Packet { uint32 count; uint32[count] samples; }";
     (void)remove(path);
     (void)remove(output);
     check_true(write_sentinel(path, schema));
@@ -2258,7 +2273,7 @@ describe("compiler integration") {
 
   it("reports record, field, and reason when NativeSourceIR rejects a contract") {
     static const char array_schema[] =
-        "schema DiagArray; message Packet { uint32[4] samples; }";
+        "schema DiagArray; message Packet { uint32 count; uint32[count] samples; }";
     static const char default_schema[] =
         "schema DiagDefault; message Config { uint32 retries default 3; }";
     static const char cycle_schema[] =
@@ -2282,6 +2297,34 @@ describe("compiler integration") {
     check_true(strstr(diag.reason, "fixed-size array") != NULL);
     idl_contract_destroy(contract);
     contract = NULL;
+
+    /* Fail-closed checks for CMeta primitive bounds in NativeSourceIR. */
+    {
+      static const char *const bad_primitives[] = {
+          "schema BadFlags; flags Narrow <uint8> { A = 1; } message P { Narrow f; }",
+          "schema BadFlags17; flags TooMany <uint64> { "
+          "F0=1; F1=2; F2=4; F3=8; F4=16; F5=32; F6=64; F7=128; "
+          "F8=256; F9=512; F10=1024; F11=2048; F12=4096; F13=8192; "
+          "F14=16384; F15=32768; F16=65536; } message P { TooMany f; }",
+          "schema BadUnion; message Inner { uint32 x; } union Bad { Inner nested; uint32 code; } message P { Bad u; }",
+          "schema BadBytes; message P { bytes(65537) huge; }",
+      };
+      size_t k;
+      for (k = 0u; k < sizeof(bad_primitives) / sizeof(bad_primitives[0]); ++k) {
+        IdlContract *bad_contract = NULL;
+        IdlDiagnostic bad_idl_diag = IDL_DIAGNOSTIC_INIT;
+        databind_native_source_ir bad_prim_ir = {0};
+        databind_native_source_diagnostic bad_prim_diag = {{0}};
+        check_true(idl_contract_parse(bad_primitives[k],
+                                      strlen(bad_primitives[k]),
+                                      &bad_contract, &bad_idl_diag) != 0);
+        check_equal(bad_idl_diag.status, IDL_OK);
+        check_equal(databind_native_source_ir_build_diagnosed(
+                        bad_contract, &bad_prim_ir, &bad_prim_diag),
+                    -1);
+        idl_contract_destroy(bad_contract);
+      }
+    }
 
     check_true(idl_contract_parse(
         default_schema, sizeof(default_schema) - 1u, &contract, &idl_diag) != 0);

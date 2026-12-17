@@ -83,7 +83,9 @@ static int write_header(
           file,
           "#ifndef SERVICE_NATIVE_GENERATED_H\n"
           "#define SERVICE_NATIVE_GENERATED_H\n\n"
-          "#include \"%s\"\n\n"
+          "#include \"%s\"\n"
+          "#include <cmeta/core_data.h>\n"
+          "#include <cmeta/variant.h>\n\n"
           "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n",
           native_header) < 0)
     goto fail;
@@ -375,16 +377,8 @@ int main(int argc, char **argv) {
     databind_compiler_service_native_ir cleanup_ir = {0};
     FILE *generated = NULL;
     char *text = NULL;
-    char *init = NULL;
-    char *clear = NULL;
-    char *move = NULL;
-    char init_marker[512];
-    char clear_marker[512];
-    char move_marker[512];
-    char *init_bytes = NULL;
-    char *init_string = NULL;
-    char *clear_bytes = NULL;
-    char *clear_string = NULL;
+    char variant_marker[512];
+    char case_marker[512];
 
     if (databind_compiler_parse_contract_file(
             argv[7], &cleanup_root, &cleanup_contract,
@@ -409,126 +403,35 @@ int main(int argc, char **argv) {
       goto cleanup_policy_done;
     }
 
-    if (snprintf(init_marker, sizeof(init_marker),
-                 "static inline DataBindStatus %s__error_1_init(",
-                 cleanup_ir.operations[0].symbol) < 0 ||
-        snprintf(clear_marker, sizeof(clear_marker),
-                 "static inline DataBindStatus %s__error_1_clear(",
-                 cleanup_ir.operations[0].symbol) < 0 ||
-        snprintf(move_marker, sizeof(move_marker),
-                 "static inline DataBindStatus %s__error_1_move(",
+    if (snprintf(variant_marker, sizeof(variant_marker),
+                 "cmeta_variant(%s__error, \"tbe.native.%s.error_t\",",
+                 cleanup_ir.operations[0].symbol,
+                 cleanup_ir.operations[0].qualified_operation) < 0 ||
+        snprintf(case_marker, sizeof(case_marker),
+                 "cmeta_case(error_1, 1, MultiError_t, &%s__error_1_cmeta_data)",
                  cleanup_ir.operations[0].symbol) < 0) {
       fprintf(stderr, "service-native-codegen: cleanup markers failed\n");
       goto cleanup_policy_done;
     }
-    init = strstr(text, init_marker);
-    clear = strstr(text, clear_marker);
-    move = clear != NULL ? strstr(clear, move_marker) : NULL;
-    if (init == NULL || clear == NULL || move == NULL || init >= clear) {
+    if (strstr(text, variant_marker) == NULL ||
+        strstr(text, case_marker) == NULL ||
+        text_count(text, "&cmeta_tstr_cmeta_data") != 1u ||
+        text_count(text, "&stl_byte_buffer_cmeta_data") != 1u ||
+        strstr(text, "__error_1_init(") != NULL ||
+        strstr(text, "__error_1_clear(") != NULL ||
+        strstr(text, "__error_1_move(") != NULL ||
+        strstr(text, "__ERROR_INIT") != NULL) {
       fprintf(stderr,
-              "service-native-codegen: cleanup helper definition markers missing/order invalid\\n");
-      goto cleanup_policy_done;
-    }
-    {
-      char *first_init_failure =
-          strstr(init, "if (cmeta_data_value_init_zero(");
-      char *first_rollback_end = first_init_failure != NULL
-          ? strstr(first_init_failure, "return DATA_BIND_ERR_RUNTIME;") : NULL;
-      char *second_init_failure = first_init_failure != NULL
-          ? strstr(first_init_failure + 1, "if (cmeta_data_value_init_zero(")
-          : NULL;
-      char *second_rollback_end = second_init_failure != NULL
-          ? strstr(second_init_failure, "return DATA_BIND_ERR_RUNTIME;") : NULL;
-      char *prefix_restore = second_init_failure != NULL
-          ? strstr(second_init_failure, "cmeta_data_value_restore_zero(") : NULL;
-      char *failed_field_restore = second_init_failure != NULL
-          ? strstr(second_init_failure,
-                   "cmeta_data_value_restore_zero(&stl_byte_buffer_cmeta_data, &payload->payload)")
-          : NULL;
-      if (first_init_failure == NULL || first_rollback_end == NULL ||
-          second_init_failure == NULL || second_rollback_end == NULL ||
-          (strstr(first_init_failure, "cmeta_data_value_restore_zero(") != NULL &&
-           strstr(first_init_failure, "cmeta_data_value_restore_zero(") < first_rollback_end) ||
-          prefix_restore == NULL || prefix_restore >= second_rollback_end ||
-          (failed_field_restore != NULL && failed_field_restore < second_rollback_end)) {
-        fprintf(stderr,
-                "service-native-codegen: init rollback must restore only accepted prefix\\n");
-        goto cleanup_policy_done;
-      }
-    }
-    {
-      char *init_failure = strstr(init, "if (cmeta_data_value_init_zero(");
-      char *whole_payload_clear;
-      if (strstr(init, "DataBindStatus cleanup_status = DATA_BIND_OK;") == NULL ||
-          strstr(init, "cleanup_status = DATA_BIND_ERR_RUNTIME;") == NULL ||
-          strstr(init, "if (cleanup_status != DATA_BIND_OK)") == NULL ||
-          strstr(init, "return cleanup_status;") == NULL ||
-          init_failure == NULL) {
-        fprintf(stderr, "service-native-codegen: init rollback status missing\\n");
-        goto cleanup_policy_done;
-      }
-      whole_payload_clear = strstr(init_failure, "memset(payload, 0, sizeof(*payload));");
-      if (whole_payload_clear != NULL && whole_payload_clear < clear) {
-        fprintf(stderr, "service-native-codegen: init rollback clears managed carriers\\n");
-        goto cleanup_policy_done;
-      }
-    }
-
-    {
-      const char *string_move = strstr(
-          move, "cmeta_data_value_move(&cmeta_tstr_cmeta_data, &destination->detail, &source->detail)");
-      const char *bytes_move = strstr(
-          move, "cmeta_data_value_move(&stl_byte_buffer_cmeta_data, &destination->payload, &source->payload)");
-      const char *string_move_back = strstr(
-          move, "cmeta_data_value_move(&cmeta_tstr_cmeta_data, &source->detail, &destination->detail)");
-      if (string_move == NULL || bytes_move == NULL || string_move_back == NULL ||
-          string_move >= bytes_move || bytes_move >= string_move_back) {
-        fprintf(stderr,
-                "service-native-codegen: move rollback order must reverse prior moves\\n");
-        goto cleanup_policy_done;
-      }
-    }
-
-    if (strstr(move, "DataBindStatus rollback_status = DATA_BIND_OK;") == NULL ||
-        strstr(move, "(void)cmeta_data_value_move(") != NULL ||
-        strstr(move, "rollback_status = DATA_BIND_ERR_RUNTIME;") == NULL ||
-        strstr(move, "cmeta_data_value_is_zero(&cmeta_tstr_cmeta_data") == NULL ||
-        strstr(move, "cmeta_data_value_is_zero(&stl_byte_buffer_cmeta_data") == NULL ||
-        strstr(move, "|| !rollback_zero)") == NULL ||
-        strstr(move, "__error_1_clear(destination)") != NULL ||
-        strstr(text, "error->kind = kind;\n"
-                     "    status = ") == NULL ||
-        strstr(text, "destination->kind = kind;\n"
-                     "    status = ") == NULL ||
-        strstr(text, "__error_init(error);\n"
-                     "    return status;") != NULL ||
-        strstr(text, "__error_init(destination);\n"
-                     "    return status;") != NULL) {
-      fprintf(stderr,
-              "service-native-codegen: move rollback carrier policy missing\n");
+              "service-native-codegen: typed-error envelope must use canonical cmeta_variant\n");
       goto cleanup_policy_done;
     }
 
-    *move = '\0';
     if (!write_header(argv[8], "service_native_cleanup_records.h",
                       &cleanup_ir) ||
         !write_source(argv[9], "service_native_cleanup_generated.h",
                       &cleanup_ir)) {
       fprintf(stderr,
-              "service-native-codegen: failed to emit executable cleanup fixture\\n");
-      goto cleanup_policy_done;
-    }
-    clear_bytes = strstr(clear, "&payload->payload)");
-    clear_string = strstr(clear, "&payload->detail)");
-    if (clear_bytes == NULL || clear_string == NULL ||
-        clear_bytes >= clear_string ||
-        strstr(clear, "DataBindStatus status = DATA_BIND_OK;") == NULL ||
-        text_count(clear, "cmeta_data_value_restore_zero(") != 2u ||
-        text_count(clear, "status = DATA_BIND_ERR_RUNTIME;") != 2u ||
-        strstr(clear, "memset(payload, 0, sizeof(*payload));") != NULL ||
-        strstr(clear, "return DATA_BIND_ERR_RUNTIME;") != NULL) {
-      fprintf(stderr,
-              "service-native-codegen: clear cleanup failure policy missing\\n");
+              "service-native-codegen: failed to emit executable cleanup fixture\n");
       goto cleanup_policy_done;
     }
 
@@ -590,6 +493,43 @@ cleanup_policy_pass:
     idl_contract_destroy(reject_contract);
     node_free(reject_root);
     free(reject_schema_data);
+  }
+
+  {
+    /* cmeta_variant supports at most 16 cases; >16 throws errors must fail closed. */
+    static const char too_many_errors[] =
+        "schema TooManyErrors;\n"
+        "message Req { uint32 id; }\n"
+        "message Resp { uint32 id; }\n"
+        "message E1 { uint32 c; } message E2 { uint32 c; } message E3 { uint32 c; }\n"
+        "message E4 { uint32 c; } message E5 { uint32 c; } message E6 { uint32 c; }\n"
+        "message E7 { uint32 c; } message E8 { uint32 c; } message E9 { uint32 c; }\n"
+        "message E10 { uint32 c; } message E11 { uint32 c; } message E12 { uint32 c; }\n"
+        "message E13 { uint32 c; } message E14 { uint32 c; } message E15 { uint32 c; }\n"
+        "message E16 { uint32 c; } message E17 { uint32 c; }\n"
+        "service Svc { Run: Req -> Resp throws "
+        "E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E11, E12, E13, E14, E15, E16, E17; }\n";
+    IdlContract *limit_contract = NULL;
+    IdlDiagnostic limit_diag = IDL_DIAGNOSTIC_INIT;
+    databind_compiler_service_native_ir limit_ir = {0};
+
+    if (idl_contract_parse(too_many_errors, sizeof(too_many_errors) - 1u,
+                           &limit_contract, &limit_diag) == 0 ||
+        limit_diag.status != IDL_OK) {
+      fprintf(stderr,
+              "service-native-codegen: failed to parse >16 throws schema\n");
+      goto cleanup;
+    }
+    if (databind_compiler_service_native_build(
+            limit_contract, &limit_ir) == 0) {
+      fprintf(stderr,
+              "service-native-codegen: >16 throws errors unexpectedly lowered\n");
+      databind_compiler_service_native_destroy(&limit_ir);
+      idl_contract_destroy(limit_contract);
+      goto cleanup;
+    }
+    databind_compiler_service_native_destroy(&limit_ir);
+    idl_contract_destroy(limit_contract);
   }
 
   status = 0;

@@ -126,7 +126,7 @@ int main(void) {
   salts_service_host_generation *previous = NULL;
   salts_configurator_deployment deployments[1] = {{0}};
   salts_configurator_instance instances[1] = {{0}};
-  salts_component_dependency dependencies[1] = {{0}};
+  salts_configurator_dependency dependencies[1] = {{0}};
   size_t order[1] = {0};
   salts_service_host_module modules[1] = {{0}};
   const salts_service_host_generation_storage storage = {
@@ -145,10 +145,10 @@ int main(void) {
 
   /* Verify the actual source-built library's runtime epoch and layouts. */
   REQUIRE(salts_configurator_abi_version() ==
-      SALTS_COMPONENT_RUNTIME_ABI_VERSION);
+      SALTS_SERVICE_HOST_ABI_VERSION);
   REQUIRE(salts_service_host_abi_version() ==
-      SALTS_COMPONENT_RUNTIME_ABI_VERSION);
-  salts_service_host_abi_v1_0_required();
+      SALTS_SERVICE_HOST_ABI_VERSION);
+  salts_service_host_abi_v2_0_required();
   REQUIRE(salts_configurator_abi_context_size() ==
       sizeof(salts_configurator_context));
   REQUIRE(salts_service_host_abi_scope_size() ==

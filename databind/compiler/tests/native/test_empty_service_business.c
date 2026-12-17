@@ -8,7 +8,7 @@ int databind_12_EmptyService_5_Probe_4_Ping(
     databind_12_EmptyService_5_Probe_4_Ping__error *error) {
   (void)request;
   (void)response;
-  error->kind = 0u;
+  error->tag = databind_12_EmptyService_5_Probe_4_Ping__error_None;
   ++empty_service_calls;
   return 0;
 }

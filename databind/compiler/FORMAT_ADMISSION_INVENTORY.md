@@ -50,6 +50,9 @@ The logical `IdlContract` is the semantic source of truth. Binary offsets, align
 - [x] Bounded complete output manifest including Native Service, Plugin, Wasm, OpenAPI and transport outputs.
 - [x] [PR #606](https://github.com/qigao/salts-utils/pull/606): declared `STAGED_MULTI` for multi-file Native/Plugin/Wasm generation, reserves every manifest output before publishing, and rejects duplicate paths or invalid staging claims. Selected stage-safe single-output backends use the same rollback-aware coordinator.
 - [x] Replace the former shared `require_binary_format` Boolean with an explicit format-admission mode/enum. This does **not** remove every legacy overlay consumer.
+- [x] Deduplicate multi-file atomic staging/commit/rollback transactions into shared `projection.c` helpers (`databind_compiler_output_txn`), remove transitional `tbe_compiler_parse_schema_file`, and replace raw C11 `_Alignof` with portable `CMETA_ALIGNOF`.
+- [x] Resolve `NativeSourceIR` scalar types via canonical `schema_cmeta_builtin_data()` and admit CMeta primitives (`CMETA_DEFINE_FIXED_BYTES` for `bytes(N)`, `CMETA_DEFINE_FIXED_ARRAY` for `T[N]`, `cmeta_flags` for 64-bit `flags`, `cmeta_variant` for `union`) as VALUE descriptors.
+- [x] Migrate `service_native` typed-error envelopes (`%s__error`) from hand-written lifecycle helpers to canonical `cmeta_variant` (`<cmeta/variant.h>`, `int64_t tag`, max 16 cases) and upgrade `ComponentProvider` candidate emission to CMeta `salts_service_host_provider` / `salts_configurator_provider_binding` (v2).
 
 These milestones provide failure-atomic publication for the declared named-output transaction. They do not promise power-failure durability, a simultaneous multi-path snapshot to concurrent readers, or journaled crash recovery. Stdout output also remains outside the named-file transaction.
 

@@ -10,19 +10,20 @@ int databind_16_OwnedErrorPlugin_5_Store_4_Read(
     Response_t *response,
     databind_16_OwnedErrorPlugin_5_Store_4_Read__error *error) {
   static const unsigned char payload[] = {0xdeu, 0xadu, 0xbeu, 0xefu};
-  DataBindStatus status;
+  cmeta_status status;
 
   if (request == NULL || response == NULL || error == NULL) return -1;
-  status = databind_16_OwnedErrorPlugin_5_Store_4_Read__error_clear(error);
-  if (status != DATA_BIND_OK) return -2;
+  status = cmeta_data_value_restore_zero(
+      databind_16_OwnedErrorPlugin_5_Store_4_Read__error_cmeta_data(), error);
+  if (status != CMETA_OK) return -2;
 
   if (request->id == 7u) {
     status = databind_16_OwnedErrorPlugin_5_Store_4_Read__error_select(
-        error, databind_16_OwnedErrorPlugin_5_Store_4_Read__ERROR_1);
-    if (status != DATA_BIND_OK) return -3;
-    error->payload.error_1.detail = tstr_dup("owned-text");
-    if (error->payload.error_1.detail == NULL) {
-      (void)databind_16_OwnedErrorPlugin_5_Store_4_Read__error_clear(error);
+        error, databind_16_OwnedErrorPlugin_5_Store_4_Read__error_error_1);
+    if (status != CMETA_OK) return -3;
+    error->as.error_1.detail = tstr_dup("owned-text");
+    if (error->as.error_1.detail == NULL) {
+      databind_16_OwnedErrorPlugin_5_Store_4_Read__error_destroy(error);
       return -4;
     }
     return 0;
@@ -30,14 +31,14 @@ int databind_16_OwnedErrorPlugin_5_Store_4_Read(
 
   if (request->id == 8u) {
     status = databind_16_OwnedErrorPlugin_5_Store_4_Read__error_select(
-        error, databind_16_OwnedErrorPlugin_5_Store_4_Read__ERROR_2);
-    if (status != DATA_BIND_OK) return -5;
+        error, databind_16_OwnedErrorPlugin_5_Store_4_Read__error_error_2);
+    if (status != CMETA_OK) return -5;
     if (stl_byte_buffer_resize(
-            &error->payload.error_2.payload, sizeof(payload)) != STL_OK) {
-      (void)databind_16_OwnedErrorPlugin_5_Store_4_Read__error_clear(error);
+            &error->as.error_2.payload, sizeof(payload)) != STL_OK) {
+      databind_16_OwnedErrorPlugin_5_Store_4_Read__error_destroy(error);
       return -6;
     }
-    memcpy(stl_byte_buffer_data(&error->payload.error_2.payload),
+    memcpy(stl_byte_buffer_data(&error->as.error_2.payload),
            payload, sizeof(payload));
     return 0;
   }

@@ -25,7 +25,7 @@ static int emit_error_array(
         fprintf(
             file,
             "  {sizeof(DataBindNativeErrorBinding), \"%s\", %uu, "
-            "%s_cmeta_data, offsetof(%s__error, payload.error_%zu)},\n",
+            "%s_cmeta_data, offsetof(%s__error, as.error_%zu)},\n",
             error->type_name, error->kind_value, error->type_name,
             service->symbol, i + 1u) < 0)
       return -1;
@@ -72,7 +72,7 @@ int databind_binding_compiler_emit_service(
         snprintf(error_envelope_size, sizeof(error_envelope_size),
                  "sizeof(%s__error)", service->symbol) <= 0 ||
         snprintf(error_kind_offset, sizeof(error_kind_offset),
-                 "offsetof(%s__error, kind)", service->symbol) <= 0)
+                 "offsetof(%s__error, tag)", service->symbol) <= 0)
       return -1;
     error_bindings_expr = error_bindings;
   } else {
@@ -114,7 +114,7 @@ int databind_binding_compiler_emit_service(
              service->error_count != 0u ? "2u" : "SIZE_MAX",
              error_envelope_size,
              error_kind_offset,
-             service->error_count != 0u ? "sizeof(uint32_t)" : "0u") < 0
+             service->error_count != 0u ? "sizeof(int64_t)" : "0u") < 0
              ? -1
              : 0;
 }

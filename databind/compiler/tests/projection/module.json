@@ -19,7 +19,13 @@
       "private": {
         "includeDirs": [
           "../..",
-          "../../../idl/include"
+          "../../../idl/include",
+          "../../../schema/include"
+        ],
+        "deps": [
+          "databind_schema",
+          "cmeta_cmeta",
+          "salts"
         ]
       },
       "variants": [

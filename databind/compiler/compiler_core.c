@@ -21,34 +21,15 @@
 #include <cmeta/core_fixed_width.h>
 #include "tbe_error.h"
 #include "file/fs.h"
-#include "core/uuid.h"
 #include <core/tstr.h>
 #include <cmeta/scope.h>
 #include <cmeta/pp.h>
 
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#ifdef _WIN32
-#include <io.h>
 #include <sys/stat.h>
-#define tbe_compiler_fdopen _fdopen
-#define tbe_compiler_open _open
-#define TBE_COMPILER_TEMP_OPEN_FLAGS (_O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY)
-#define TBE_COMPILER_TEMP_OPEN_MODE (_S_IREAD | _S_IWRITE)
-#else
-#include <sys/stat.h>
-#include <unistd.h>
-#define tbe_compiler_fdopen fdopen
-#define tbe_compiler_open open
-#define TBE_COMPILER_TEMP_OPEN_FLAGS (O_WRONLY | O_CREAT | O_EXCL)
-#define TBE_COMPILER_TEMP_OPEN_MODE 0666
-#endif
-
-#define TBE_COMPILER_TEMP_OUTPUT_ATTEMPTS 16u
 
 static Node *tbe_compiler_find_child(Node *parent, const char *name) {
   if (!parent || !name) return NULL;
@@ -72,82 +53,6 @@ static const char *tbe_compiler_string_value(Node *parent, const char *name) {
   Node *child = tbe_compiler_find_child(parent, name);
   if (!child || child->type != NODE_STRING) return NULL;
   return child->data.string_val;
-}
-
-static int tbe_compiler_create_temporary_output(const char *output_path,
-                                                char **out_temporary_path,
-                                                FILE **out_file) {
-  static const char temporary_prefix[] = ".tbe.";
-  static const char temporary_suffix[] = ".tmp";
-  size_t output_length;
-  size_t directory_length = 0u;
-  const size_t prefix_length = sizeof(temporary_prefix) - 1u;
-  const size_t suffix_length = sizeof(temporary_suffix);
-  const size_t uuid_length = SALTS_UUID_STRING_LENGTH;
-  size_t path_length;
-  unsigned attempt;
-
-  if (!output_path || !out_temporary_path || !out_file) return -1;
-  output_length = strlen(output_path);
-  for (size_t index = 0u; index < output_length; ++index)
-    if (output_path[index] == '/' || output_path[index] == '\\')
-      directory_length = index + 1u;
-
-  /* Keep the temporary file in the destination directory so rename remains
-   * atomic, but do not append another unique suffix to the full destination
-   * name. Transaction staging already uses such a suffix; nesting the two
-   * names can cross the legacy Windows path limit even when the final output
-   * itself is valid. O_EXCL and the UUID retain collision safety. */
-  if (directory_length >
-      SIZE_MAX - prefix_length - uuid_length - suffix_length) {
-    return -1;
-  }
-  *out_temporary_path = NULL;
-  *out_file = NULL;
-  path_length = directory_length + prefix_length + uuid_length + suffix_length;
-
-  for (attempt = 0; attempt < TBE_COMPILER_TEMP_OUTPUT_ATTEMPTS; ++attempt) {
-    uuid_t uuid;
-    char uuid_text[SALTS_UUID_STRING_SIZE];
-    char *temporary_path;
-    FILE *file;
-    int descriptor;
-
-    if (uuid_v4_generate(uuid) != SALTS_OK ||
-        uuid_format(uuid, uuid_text, sizeof(uuid_text)) != SALTS_OK) {
-      return -1;
-    }
-    temporary_path = (char *)malloc(path_length);
-    if (!temporary_path) return -1;
-    memcpy(temporary_path, output_path, directory_length);
-    memcpy(temporary_path + directory_length, temporary_prefix, prefix_length);
-    memcpy(temporary_path + directory_length + prefix_length, uuid_text, uuid_length);
-    memcpy(temporary_path + directory_length + prefix_length + uuid_length, temporary_suffix,
-           suffix_length);
-
-    descriptor = tbe_compiler_open(temporary_path, TBE_COMPILER_TEMP_OPEN_FLAGS,
-                                   TBE_COMPILER_TEMP_OPEN_MODE);
-    if (descriptor < 0) {
-      free(temporary_path);
-      if (errno == EEXIST) continue;
-      return -1;
-    }
-    file = tbe_compiler_fdopen(descriptor, "wb");
-    if (!file) {
-#ifdef _WIN32
-      _close(descriptor);
-#else
-      close(descriptor);
-#endif
-      fs_unlink(temporary_path);
-      free(temporary_path);
-      return -1;
-    }
-    *out_temporary_path = temporary_path;
-    *out_file = file;
-    return 0;
-  }
-  return -1;
 }
 
 static int tbe_compiler_parse_size(const char *text, size_t *out) {
@@ -3466,15 +3371,6 @@ int databind_compiler_parse_contract_file(
       DATABIND_COMPILER_FORMAT_BINARY);
 }
 
-int tbe_compiler_parse_schema_file(
-    const char *schema_path, Node **out_root, char **out_schema_data) {
-  IdlContract *contract = NULL;
-  int status = databind_compiler_parse_contract_file(
-      schema_path, out_root, &contract, out_schema_data);
-  idl_contract_destroy(contract);
-  return status;
-}
-
 /* Scope owns memory only. The body closes/publishes/discards output with
  * explicit error checks before this nofail lifecycle releases storage. */
 typedef struct tbe_compiler_render_t {
@@ -3505,7 +3401,7 @@ static const cmeta_type_identity TBE_COMPILER_RENDER_ID =
     CMETA_TYPE_ID_ATOM_INIT("databind.compiler.render");
 static const cmeta_type_desc TBE_COMPILER_RENDER_TYPE = {
     .name = "tbe_compiler_render_t", .size = sizeof(tbe_compiler_render_t),
-    .align = _Alignof(tbe_compiler_render_t), .kind = CMETA_T_OBJECT,
+    .align = CMETA_ALIGNOF(tbe_compiler_render_t), .kind = CMETA_T_OBJECT,
     .identity = &TBE_COMPILER_RENDER_ID};
 CMETA_DEFINE_LIFECYCLE(tbe_compiler_render_t, &TBE_COMPILER_RENDER_TYPE,
     tbe_compiler_render_init, tbe_compiler_render_restore, tbe_compiler_render_move,
@@ -3545,7 +3441,7 @@ static int tbe_compiler_render_owned(tbe_compiler_render_t *render,
       goto cleanup;
     }
 #endif
-    if (tbe_compiler_create_temporary_output(output_path, &render->temporary_output_path, &out_file) != 0) {
+    if (databind_compiler_create_temporary_output(output_path, &render->temporary_output_path, &out_file) != 0) {
       fprintf(stderr, "Failed to create unique temporary output file for: %s\n", output_path);
       goto cleanup;
     }
@@ -4639,228 +4535,6 @@ failed:
  * those callbacks may publish multiple files through backend-owned configs
  * and need a separate transaction API before cross-backend atomicity is real.
  */
-enum { TBE_COMPILER_TRANSACTION_OUTPUT_LIMIT = 32u };
-
-typedef struct tbe_compiler_staged_output {
-  const char *final_path;
-  char *staging_path;
-  char *backup_path;
-  int backup_reserved;
-  int had_original;
-  int original_moved;
-  int published;
-} tbe_compiler_staged_output;
-
-typedef struct tbe_compiler_output_transaction {
-  tbe_compiler_staged_output items[TBE_COMPILER_TRANSACTION_OUTPUT_LIMIT];
-  size_t count;
-} tbe_compiler_output_transaction;
-
-static int tbe_compiler_txn_unlink(const char *path) {
-  if (path == NULL) return 0;
-  if (fs_access(path, SALTS_FS_ACCESS_EXISTS) != 0) return 0;
-  if (fs_unlink(path) == SALTS_OK) return 0;
-  fprintf(stderr, "Failed to remove compiler transaction file: %s\n", path);
-  return -1;
-}
-
-static int tbe_compiler_txn_reserve(
-    const char *final_path, char **out_path) {
-  FILE *file = NULL;
-  if (final_path == NULL || final_path[0] == '\0' ||
-      out_path == NULL ||
-      tbe_compiler_create_temporary_output(
-          final_path, out_path, &file) != 0)
-    return -1;
-  if (fclose(file) != 0) {
-    fprintf(stderr, "Failed to close reserved transaction file: %s\n",
-            *out_path);
-    return -1; /* The caller owns cleanup of the reserved path. */
-  }
-  return 0;
-}
-
-/* Match the frontend's lexical destination identity on Windows. */
-static int tbe_compiler_txn_same_path(const char *a, const char *b) {
-  if (a == NULL || b == NULL) return 0;
-#ifdef _WIN32
-  while (*a != '\0' && *b != '\0') {
-    unsigned char x = (unsigned char)*a++;
-    unsigned char y = (unsigned char)*b++;
-    if (x == '\\') x = '/';
-    if (y == '\\') y = '/';
-    if (x >= 'A' && x <= 'Z') x = (unsigned char)(x - 'A' + 'a');
-    if (y >= 'A' && y <= 'Z') y = (unsigned char)(y - 'A' + 'a');
-    if (x != y) return 0;
-  }
-  return *a == *b;
-#else
-  return strcmp(a, b) == 0;
-#endif
-}
-
-static int tbe_compiler_txn_add(
-    tbe_compiler_output_transaction *txn, const char *final_path) {
-  tbe_compiler_staged_output *output;
-  size_t i;
-  if (txn == NULL || final_path == NULL || final_path[0] == '\0' ||
-      txn->count >= TBE_COMPILER_TRANSACTION_OUTPUT_LIMIT)
-    return -1;
-  for (i = 0u; i < txn->count; ++i)
-    if (tbe_compiler_txn_same_path(txn->items[i].final_path, final_path)) {
-      fprintf(stderr, "Duplicate generated transaction output: %s\n", final_path);
-      return -1;
-    }
-  output = &txn->items[txn->count++];
-  output->final_path = final_path;
-  if (tbe_compiler_txn_reserve(final_path, &output->staging_path) != 0) {
-    fprintf(stderr, "Failed to stage compiler output: %s\n", final_path);
-    return -1;
-  }
-  return 0;
-}
-
-/* IO rollback is fallible. Never hide it inside a nofail CMeta destructor.
- * An un-restorable original remains in its unique backup for recovery. */
-static int tbe_compiler_txn_abort(
-    tbe_compiler_output_transaction *txn) {
-  size_t i;
-  int failed = 0;
-  if (txn == NULL) return -1;
-  for (i = txn->count; i > 0u; --i) {
-    tbe_compiler_staged_output *item = &txn->items[i - 1u];
-    if (item->published &&
-        tbe_compiler_txn_unlink(item->final_path) != 0)
-      failed = 1;
-    if (item->original_moved) {
-      if (fs_rename(item->backup_path, item->final_path) != SALTS_OK) {
-        fprintf(stderr,
-                "Failed restoring original %s; recover from %s\n",
-                item->final_path, item->backup_path);
-        failed = 1;
-      } else {
-        item->original_moved = 0;
-      }
-    }
-    if (tbe_compiler_txn_unlink(item->staging_path) != 0)
-      failed = 1;
-    if (item->backup_reserved && !item->original_moved &&
-        tbe_compiler_txn_unlink(item->backup_path) != 0)
-      failed = 1;
-    free(item->staging_path);
-    free(item->backup_path);
-  }
-  *txn = (tbe_compiler_output_transaction){0};
-  return failed ? -1 : 0;
-}
-
-static int tbe_compiler_txn_commit(
-    tbe_compiler_output_transaction *txn) {
-  size_t i;
-  int cleanup_failed = 0;
-  /* A single staged output needs the same backup/publish/rollback semantics
-   * as a multi-output transaction; reject only empty transactions. */
-  if (txn == NULL || txn->count == 0u) return -1;
-
-  /* Prepare all backup slots before moving a single published file.
-   * Every stage and backup is a unique O_EXCL sibling of the final path. */
-  for (i = 0u; i < txn->count; ++i) {
-    tbe_compiler_staged_output *item = &txn->items[i];
-    struct stat info;
-    /* Reject missing or non-regular staged outputs before touching any
-     * caller-owned final path. Reservation alone is not proof of rendering;
-     * backend callbacks must populate their declared outputs. */
-    if (item->staging_path == NULL ||
-        stat(item->staging_path, &info) != 0) {
-      fprintf(stderr, "Missing staged compiler output: %s\n", item->final_path);
-      goto rollback;
-    }
-#ifdef _WIN32
-    if ((info.st_mode & _S_IFMT) != _S_IFREG) {
-#else
-    if (!S_ISREG(info.st_mode)) {
-#endif
-      fprintf(stderr, "Staged compiler output is not a regular file: %s\n",
-              item->final_path);
-      goto rollback;
-    }
-    if (stat(item->final_path, &info) != 0) {
-      if (errno != ENOENT) {
-        fprintf(stderr, "Failed to inspect output: %s\n", item->final_path);
-        goto rollback;
-      }
-      continue;
-    }
-#ifdef _WIN32
-    if ((info.st_mode & _S_IFMT) != _S_IFREG) {
-#else
-    if (!S_ISREG(info.st_mode)) {
-#endif
-      fprintf(stderr, "Compiler output is not a regular file: %s\n",
-              item->final_path);
-      goto rollback;
-    }
-#ifndef _WIN32
-    if (chmod(item->staging_path, (mode_t)(info.st_mode & 0777)) != 0) {
-      fprintf(stderr, "Failed to preserve output permissions: %s\n",
-              item->final_path);
-      goto rollback;
-    }
-#endif
-    item->had_original = 1;
-    if (tbe_compiler_txn_reserve(
-            item->final_path, &item->backup_path) != 0) {
-      /* reserve() may fail only after creating/closing a unique file.
-       * Retain its ownership so rollback can remove that failed reservation. */
-      item->backup_reserved = item->backup_path != NULL;
-      fprintf(stderr, "Failed to reserve output backup: %s\n",
-              item->final_path);
-      goto rollback;
-    }
-    item->backup_reserved = 1;
-  }
-
-  for (i = 0u; i < txn->count; ++i) {
-    tbe_compiler_staged_output *item = &txn->items[i];
-    if (item->had_original) {
-      if (fs_rename(item->final_path,
-                          item->backup_path) != SALTS_OK) {
-        fprintf(stderr, "Failed to back up output: %s\n", item->final_path);
-        goto rollback;
-      }
-      item->original_moved = 1;
-    }
-  }
-
-  for (i = 0u; i < txn->count; ++i) {
-    tbe_compiler_staged_output *item = &txn->items[i];
-    if (fs_rename(item->staging_path,
-                        item->final_path) != SALTS_OK) {
-      fprintf(stderr, "Failed to publish output: %s\n", item->final_path);
-      goto rollback;
-    }
-    item->published = 1;
-  }
-
-  /* Cleanup failures must be visible even though all files were committed.
-   * Preserve their new data rather than rolling back after publication. */
-  for (i = 0u; i < txn->count; ++i) {
-    tbe_compiler_staged_output *item = &txn->items[i];
-    if (item->backup_reserved &&
-        tbe_compiler_txn_unlink(item->backup_path) != 0)
-      cleanup_failed = 1;
-    free(item->staging_path);
-    free(item->backup_path);
-  }
-  *txn = (tbe_compiler_output_transaction){0};
-  return cleanup_failed ? -1 : 0;
-
-rollback:
-  if (tbe_compiler_txn_abort(txn) != 0)
-    fprintf(stderr, "Compiler transaction rollback was incomplete\n");
-  return -1;
-}
-
 static void tbe_compiler_report_native_source_diag(
     const databind_native_source_diagnostic *diagnostic) {
   if (diagnostic == NULL) return;
@@ -4876,7 +4550,7 @@ static void tbe_compiler_report_native_source_diag(
  * The legacy C/Wire entry remains separately Binary-admitted. */
 int databind_compiler_generate_contract_native_header(
     const char *schema_path, const char *output_path) {
-  tbe_compiler_output_transaction txn = {0};
+  databind_compiler_output_txn txn = {0};
   databind_native_source_ir ir = {0};
   databind_native_source_diagnostic native_diag = {{0}};
   Node *tree = NULL;
@@ -4902,16 +4576,16 @@ int databind_compiler_generate_contract_native_header(
       tbe_compiler_report_native_source_diag(&native_diag);
     goto done;
   }
-  if (tbe_compiler_txn_add(&txn, output_path) != 0)
+  if (databind_compiler_output_txn_add(&txn, output_path) != 0)
     goto done;
   if (databind_native_source_ir_write_header_diagnosed(
           &ir, txn.items[0].staging_path, &native_diag) != 0) {
     tbe_compiler_report_native_source_diag(&native_diag);
     goto done;
   }
-  status = tbe_compiler_txn_commit(&txn);
+  status = databind_compiler_output_txn_commit(&txn);
 done:
-  if (txn.count != 0u && tbe_compiler_txn_abort(&txn) != 0)
+  if (txn.count != 0u && databind_compiler_output_txn_abort(&txn) != 0)
     status = -1;
   databind_native_source_ir_destroy(&ir);
   idl_contract_destroy(contract);
@@ -4938,7 +4612,7 @@ typedef struct databind_contract_artifact_stage {
 
 static int databind_compiler_generate_contract_native_bundle(
     const tbe_compiler_options_t *options) {
-  tbe_compiler_output_transaction txn = {0};
+  databind_compiler_output_txn txn = {0};
   databind_native_source_ir native = {0};
   databind_native_source_diagnostic native_diag = {{0}};
   databind_compiler_projection_request *staged = NULL;
@@ -4955,7 +4629,7 @@ static int databind_compiler_generate_contract_native_bundle(
 
   if (options == NULL || options->schema_path == NULL ||
       options->output_path == NULL || options->output_path[0] == '\0' ||
-      options->projection_count > TBE_COMPILER_TRANSACTION_OUTPUT_LIMIT)
+      options->projection_count > DATABIND_COMPILER_TXN_OUTPUT_LIMIT)
     return -1;
 
   if (options->projection_count != 0u) {
@@ -5024,11 +4698,11 @@ static int databind_compiler_generate_contract_native_bundle(
     tbe_compiler_report_native_source_diag(&native_diag);
     goto done;
   }
-  if (tbe_compiler_txn_add(&txn, options->output_path) != 0)
+  if (databind_compiler_output_txn_add(&txn, options->output_path) != 0)
     goto done;
 
   if (options->dsl_output_path != NULL) {
-    if (tbe_compiler_txn_add(&txn, options->dsl_output_path) != 0)
+    if (databind_compiler_output_txn_add(&txn, options->dsl_output_path) != 0)
       goto done;
     dsl_stage = txn.items[txn.count - 1u].staging_path;
   }
@@ -5073,7 +4747,7 @@ static int databind_compiler_generate_contract_native_bundle(
     }
     entry->first_stage = txn.count;
     for (j = 0u; j < entry->stage_count; ++j)
-      if (tbe_compiler_txn_add(&txn, final_paths[j]) != 0)
+      if (databind_compiler_output_txn_add(&txn, final_paths[j]) != 0)
         goto done;
     if (entry->stage_count == 1u)
       staged[i].output = txn.items[entry->first_stage].staging_path;
@@ -5131,12 +4805,12 @@ static int databind_compiler_generate_contract_native_bundle(
       goto done;
   }
 
-  if (tbe_compiler_txn_commit(&txn) != 0)
+  if (databind_compiler_output_txn_commit(&txn) != 0)
     goto done;
   status = 0;
 
 done:
-  if (txn.count != 0u && tbe_compiler_txn_abort(&txn) != 0)
+  if (txn.count != 0u && databind_compiler_output_txn_abort(&txn) != 0)
     status = -1;
   free(artifact_stages);
   free(staged);
@@ -5204,7 +4878,7 @@ static const cmeta_type_identity TBE_COMPILER_TASK_ID =
     CMETA_TYPE_ID_ATOM_INIT("databind.compiler.task");
 static const cmeta_type_desc TBE_COMPILER_TASK_TYPE = {
     .name = "tbe_compiler_task_t", .size = sizeof(tbe_compiler_task_t),
-    .align = _Alignof(tbe_compiler_task_t), .kind = CMETA_T_OBJECT,
+    .align = CMETA_ALIGNOF(tbe_compiler_task_t), .kind = CMETA_T_OBJECT,
     .identity = &TBE_COMPILER_TASK_ID};
 CMETA_DEFINE_LIFECYCLE(tbe_compiler_task_t, &TBE_COMPILER_TASK_TYPE,
     tbe_compiler_task_init, tbe_compiler_task_restore, tbe_compiler_task_move,
@@ -5215,7 +4889,7 @@ static int tbe_compiler_run_owned(tbe_compiler_task_t *task,
   char template_path[SALTS_FS_MAX_PATH];
   const char *resolved_template = NULL;
   const char *lang_name = tbe_compiler_language_name(options->lang_enum);
-  tbe_compiler_output_transaction builtins = {0};
+  databind_compiler_output_txn builtins = {0};
   databind_compiler_projection_request *transaction_requests = NULL;
   const char *primary_output_path = options->output_path;
   const char *source_output_path = options->source_output_path;
@@ -5539,21 +5213,21 @@ static int tbe_compiler_run_owned(tbe_compiler_task_t *task,
          options->guest_output_path != NULL ||
          options->dsl_output_path != NULL)));
   if (transactional_outputs) {
-    if (tbe_compiler_txn_add(&builtins, options->output_path) != 0)
+    if (databind_compiler_output_txn_add(&builtins, options->output_path) != 0)
       goto builtin_stage_failure;
     primary_output_path = builtins.items[builtins.count - 1u].staging_path;
     if (options->source_output_path != NULL) {
-      if (tbe_compiler_txn_add(&builtins, options->source_output_path) != 0)
+      if (databind_compiler_output_txn_add(&builtins, options->source_output_path) != 0)
         goto builtin_stage_failure;
       source_output_path = builtins.items[builtins.count - 1u].staging_path;
     }
     if (options->guest_output_path != NULL) {
-      if (tbe_compiler_txn_add(&builtins, options->guest_output_path) != 0)
+      if (databind_compiler_output_txn_add(&builtins, options->guest_output_path) != 0)
         goto builtin_stage_failure;
       guest_output_path = builtins.items[builtins.count - 1u].staging_path;
     }
     if (options->dsl_output_path != NULL) {
-      if (tbe_compiler_txn_add(&builtins, options->dsl_output_path) != 0)
+      if (databind_compiler_output_txn_add(&builtins, options->dsl_output_path) != 0)
         goto builtin_stage_failure;
       dsl_output_path = builtins.items[builtins.count - 1u].staging_path;
     }
@@ -5568,7 +5242,7 @@ static int tbe_compiler_run_owned(tbe_compiler_task_t *task,
         goto builtin_stage_failure;
       for (i = 0u; i < options->projection_count; ++i) {
         transaction_requests[i] = options->projection_requests[i];
-        if (tbe_compiler_txn_add(
+        if (databind_compiler_output_txn_add(
                 &builtins, transaction_requests[i].output) != 0)
           goto builtin_stage_failure;
         if ((native_transaction || wasm_transaction) &&
@@ -5597,7 +5271,7 @@ static int tbe_compiler_run_owned(tbe_compiler_task_t *task,
         const size_t positions[] = {0u, 2u, 3u};
         size_t k;
         for (k = 0u; k < 3u; ++k) {
-          if (tbe_compiler_txn_add(&builtins, secondary[k]) != 0)
+          if (databind_compiler_output_txn_add(&builtins, secondary[k]) != 0)
             goto builtin_stage_failure;
           plugin_stages[positions[k]] =
               builtins.items[builtins.count - 1u].staging_path;
@@ -5609,13 +5283,13 @@ static int tbe_compiler_run_owned(tbe_compiler_task_t *task,
             wasm_config->guest_header_output};
         size_t k;
         for (k = 0; k < 3u; ++k) {
-          if (tbe_compiler_txn_add(&builtins, secondary[k]) != 0)
+          if (databind_compiler_output_txn_add(&builtins, secondary[k]) != 0)
             goto builtin_stage_failure;
           wasm_stages[k + 1u] = builtins.items[builtins.count - 1u].staging_path;
         }
       }
       if (native_transaction) {
-        if (tbe_compiler_txn_add(&builtins, native_config->header_output) != 0)
+        if (databind_compiler_output_txn_add(&builtins, native_config->header_output) != 0)
           goto builtin_stage_failure;
         native_header_stage = builtins.items[builtins.count - 1u].staging_path;
       }
@@ -5709,19 +5383,19 @@ static int tbe_compiler_run_owned(tbe_compiler_task_t *task,
 
   if (transactional_outputs) {
     if (status != 0) {
-      if (tbe_compiler_txn_abort(&builtins) != 0)
+      if (databind_compiler_output_txn_abort(&builtins) != 0)
         fprintf(stderr, "Failed cleaning abandoned compiler outputs\n");
       free(transaction_requests);
       return 1;
     }
-    status = tbe_compiler_txn_commit(&builtins);
+    status = databind_compiler_output_txn_commit(&builtins);
     free(transaction_requests);
     return status == 0 ? 0 : 1;
   }
   return status;
 
 builtin_stage_failure:
-  if (tbe_compiler_txn_abort(&builtins) != 0)
+  if (databind_compiler_output_txn_abort(&builtins) != 0)
     fprintf(stderr, "Failed cleaning compiler staging output files\n");
   free(transaction_requests);
   return 1;

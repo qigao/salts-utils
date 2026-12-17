@@ -2,20 +2,11 @@
 
 #include "service_native.h"
 #include "native_source_ir.h"
-#include "file/fs.h"
 
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-typedef struct native_service_output {
-  const char *final_path;
-  char *staging_path;
-  char *backup_path;
-  int had_original;
-  int published;
-} native_service_output;
 
 static int native_service_text_valid(const char *text) {
   return text != NULL && text[0] != '\0';
@@ -28,126 +19,6 @@ static const char *native_service_basename(const char *path) {
   for (p = path; *p != '\0'; ++p)
     if (*p == '/' || *p == '\\') base = p + 1;
   return base;
-}
-
-static char *native_service_suffixed_path(
-    const char *path, const char *suffix) {
-  size_t a;
-  size_t b;
-  char *out;
-  if (path == NULL || suffix == NULL) return NULL;
-  a = strlen(path);
-  b = strlen(suffix);
-  if (a > SIZE_MAX - b - 1u) return NULL;
-  out = (char *)malloc(a + b + 1u);
-  if (out == NULL) return NULL;
-  memcpy(out, path, a);
-  memcpy(out + a, suffix, b + 1u);
-  return out;
-}
-
-static void native_service_unlink_if_exists(const char *path) {
-  if (path != NULL &&
-      fs_access(path, SALTS_FS_ACCESS_EXISTS) == 0)
-    (void)fs_unlink(path);
-}
-
-static FILE *native_service_open_staging(
-    const char *final_path, char **out_staging) {
-  FILE *file;
-  char *staging;
-  if (out_staging == NULL || !native_service_text_valid(final_path))
-    return NULL;
-  *out_staging = NULL;
-  staging =
-      native_service_suffixed_path(final_path, ".databind-native.tmp");
-  if (staging == NULL) return NULL;
-  native_service_unlink_if_exists(staging);
-  file = fopen(staging, "wb");
-  if (file == NULL) {
-    free(staging);
-    return NULL;
-  }
-  *out_staging = staging;
-  return file;
-}
-
-static int native_service_close(FILE **file) {
-  int ok = 1;
-  if (file == NULL || *file == NULL) return 0;
-  if (fflush(*file) != 0) ok = 0;
-  if (fclose(*file) != 0) ok = 0;
-  *file = NULL;
-  return ok;
-}
-
-static int native_service_prepare_backup(native_service_output *output) {
-  if (output == NULL || !native_service_text_valid(output->final_path) ||
-      output->staging_path == NULL)
-    return 0;
-  output->backup_path =
-      native_service_suffixed_path(output->final_path, ".databind-native.bak");
-  if (output->backup_path == NULL) return 0;
-  native_service_unlink_if_exists(output->backup_path);
-  if (fs_access(output->final_path, SALTS_FS_ACCESS_EXISTS) == 0) {
-    if (fs_rename(output->final_path, output->backup_path) != 0)
-      return 0;
-    output->had_original = 1;
-  }
-  return 1;
-}
-
-static void native_service_rollback(native_service_output *output) {
-  if (output == NULL) return;
-  if (output->published)
-    native_service_unlink_if_exists(output->final_path);
-  if (output->had_original && output->backup_path != NULL)
-    (void)fs_rename(output->backup_path, output->final_path);
-  else
-    native_service_unlink_if_exists(output->backup_path);
-  native_service_unlink_if_exists(output->staging_path);
-}
-
-static void native_service_output_clear(native_service_output *output) {
-  if (output == NULL) return;
-  free(output->staging_path);
-  free(output->backup_path);
-  memset(output, 0, sizeof(*output));
-}
-
-static int native_service_commit(
-    native_service_output *outputs, size_t count) {
-  size_t i;
-  size_t prepared = 0u;
-  size_t published = 0u;
-
-  if (outputs == NULL || count == 0u) return 0;
-  for (i = 0u; i < count; ++i) {
-    if (!native_service_prepare_backup(&outputs[i])) goto fail;
-    ++prepared;
-  }
-  for (i = 0u; i < count; ++i) {
-    if (fs_rename(
-            outputs[i].staging_path, outputs[i].final_path) != 0)
-      goto fail;
-    outputs[i].published = 1;
-    ++published;
-  }
-  for (i = 0u; i < count; ++i) {
-    native_service_unlink_if_exists(outputs[i].backup_path);
-    free(outputs[i].staging_path);
-    outputs[i].staging_path = NULL;
-    free(outputs[i].backup_path);
-    outputs[i].backup_path = NULL;
-  }
-  return 1;
-
-fail:
-  (void)prepared;
-  (void)published;
-  for (i = count; i > 0u; --i)
-    native_service_rollback(&outputs[i - 1u]);
-  return 0;
 }
 
 static int native_service_write_include(FILE *file, const char *name) {
@@ -312,12 +183,12 @@ int databind_compiler_native_contract_emit_reflection(
   if (fprintf(file,
     "static const cmeta_type_desc %s__request_ptr_type = {\n"
     "    .name = \"const %s *\", .size = sizeof(const %s *),\n"
-    "    .align = _Alignof(const %s *), .kind = CMETA_T_POINTER,\n"
+    "    .align = CMETA_ALIGNOF(const %s *), .kind = CMETA_T_POINTER,\n"
     "    .pointee = &%s_native_cmeta_type\n"
     "};\n"
     "static const cmeta_type_desc %s__response_ptr_type = {\n"
     "    .name = \"%s *\", .size = sizeof(%s *),\n"
-    "    .align = _Alignof(%s *), .kind = CMETA_T_POINTER,\n"
+    "    .align = CMETA_ALIGNOF(%s *), .kind = CMETA_T_POINTER,\n"
     "    .pointee = &%s_native_cmeta_type\n"
     "};\n"
     "CMETA_FUNCTION_METADATA_AS_ABI_RESULT(\n"
@@ -448,6 +319,8 @@ static int native_service_write_header(
       !native_service_write_include(file, config->native_header) ||
       fputs(
           "\n#include <data_bind_binding_plan.h>\n"
+          "#include <cmeta/core_data.h>\n"
+          "#include <cmeta/variant.h>\n"
           "#include <cmeta/function.h>\n"
           "#include <cflow/function_projection.h>\n\n"
           "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n",
@@ -517,21 +390,94 @@ static int native_service_write_source(
   return 1;
 }
 
-/* The compiler coordinator reserves unique zero-byte stage siblings before
- * rendering. Accept its empty reservation, never clobber populated stages. */
-static int native_service_stage_ready(const char *path) {
-  FILE *file;
-  long size;
-  if (!native_service_text_valid(path)) return 0;
-  file = fopen(path, "rb");
-  if (file == NULL) return fs_access(path, SALTS_FS_ACCESS_EXISTS) != 0;
-  if (fseek(file, 0, SEEK_END) != 0) {
-    (void)fclose(file);
-    return 0;
+static int native_service_generate_impl(
+    const databind_compiler_projection_input *input,
+    const databind_compiler_projection_request *request,
+    const char *header_stage,
+    const char *source_stage,
+    int contract_only) {
+  const IdlContract *contract = input != NULL ? input->contract : NULL;
+  const databind_compiler_native_service_config *config =
+      request != NULL
+          ? (const databind_compiler_native_service_config *)request->config
+          : NULL;
+  databind_compiler_service_native_ir ir = {0};
+  databind_compiler_output_txn txn = {0};
+  const char *write_header_path = NULL;
+  const char *write_source_path = NULL;
+  FILE *header_file = NULL;
+  FILE *source_file = NULL;
+  int staged = header_stage != NULL || source_stage != NULL;
+  int result = -1;
+
+  if (contract == NULL || request == NULL ||
+      request->id.axis != DATABIND_COMPILER_PROJECTION_AXIS_ARTIFACT ||
+      request->id.kind != DATABIND_COMPILER_ARTIFACT_NATIVE ||
+      config == NULL || !native_service_text_valid(config->native_header) ||
+      !native_service_text_valid(config->header_output) ||
+      !native_service_text_valid(request->output) ||
+      strcmp(config->header_output, request->output) == 0)
+    return -1;
+
+  if (staged) {
+    if (!native_service_text_valid(header_stage) ||
+        !native_service_text_valid(source_stage) ||
+        strcmp(header_stage, source_stage) == 0 ||
+        strcmp(header_stage, config->header_output) == 0 ||
+        strcmp(source_stage, request->output) == 0 ||
+        strcmp(header_stage, request->output) == 0 ||
+        strcmp(source_stage, config->header_output) == 0 ||
+        !databind_compiler_output_stage_reserved_empty(header_stage) ||
+        !databind_compiler_output_stage_reserved_empty(source_stage))
+      return -1;
+    write_header_path = header_stage;
+    write_source_path = source_stage;
   }
-  size = ftell(file);
-  if (fclose(file) != 0) return 0;
-  return size == 0;
+
+  if (databind_compiler_service_native_build(contract, &ir) != 0 ||
+      ir.operations == NULL || ir.operation_count == 0u)
+    goto cleanup;
+  if (contract_only &&
+      !databind_compiler_native_contract_admitted(contract, &ir))
+    goto cleanup;
+
+  if (!staged) {
+    if (databind_compiler_output_txn_add(&txn, config->header_output) != 0 ||
+        databind_compiler_output_txn_add(&txn, request->output) != 0)
+      goto cleanup;
+    write_header_path = txn.items[0].staging_path;
+    write_source_path = txn.items[1].staging_path;
+  }
+
+  header_file = fopen(write_header_path, "wb");
+  if (header_file == NULL) goto cleanup;
+  source_file = fopen(write_source_path, "wb");
+  if (source_file == NULL) goto cleanup;
+
+  if (contract_only
+          ? (!native_service_write_contract_header(
+                 header_file, contract, config, &ir) ||
+             !native_service_write_contract_source(source_file, config, &ir))
+          : (!native_service_write_header(header_file, contract, config, &ir) ||
+             !native_service_write_source(source_file, config, &ir)))
+    goto cleanup;
+
+  if (!databind_compiler_output_close_file(&header_file) ||
+      !databind_compiler_output_close_file(&source_file))
+    goto cleanup;
+
+  if (!staged && databind_compiler_output_txn_commit(&txn) != 0)
+    goto cleanup;
+
+  result = 0;
+
+cleanup:
+  if (header_file != NULL) (void)fclose(header_file);
+  if (source_file != NULL) (void)fclose(source_file);
+  if (txn.count != 0u && databind_compiler_output_txn_abort(&txn) != 0)
+    result = -1;
+  databind_compiler_service_native_destroy(&ir);
+  return result;
 }
 
 /* Coordinator-only render step: stage destinations are provided by the caller.
@@ -543,135 +489,23 @@ int databind_compiler_native_service_render_staged(
     const databind_compiler_projection_request *request,
     const char *header_stage,
     const char *source_stage) {
-  const IdlContract *contract = input != NULL ? input->contract : NULL;
   const databind_compiler_native_service_config *config =
-      request != NULL ? (const databind_compiler_native_service_config *)request->config : NULL;
-  databind_compiler_service_native_ir ir = {0};
-  FILE *header_file = NULL;
-  FILE *source_file = NULL;
-  int result = -1;
-
-  if (contract == NULL || request == NULL ||
-      request->id.axis != DATABIND_COMPILER_PROJECTION_AXIS_ARTIFACT ||
-      request->id.kind != DATABIND_COMPILER_ARTIFACT_NATIVE ||
-      config == NULL || !native_service_text_valid(config->native_header) ||
-      !native_service_text_valid(config->header_output) ||
-      !native_service_text_valid(request->output) ||
-      !native_service_text_valid(header_stage) ||
-      !native_service_text_valid(source_stage) ||
-      strcmp(header_stage, source_stage) == 0 ||
-      strcmp(header_stage, config->header_output) == 0 ||
-      strcmp(source_stage, request->output) == 0 ||
-      strcmp(header_stage, request->output) == 0 ||
-      strcmp(source_stage, config->header_output) == 0 ||
-      strcmp(config->header_output, request->output) == 0)
-    return -1;
-
-  if (databind_compiler_service_native_build(contract, &ir) != 0 ||
-      ir.operations == NULL || ir.operation_count == 0u)
-    goto cleanup;
-  if (input->binary_format == NULL && !config->binary_presentation &&
-      !databind_compiler_native_contract_admitted(contract, &ir))
-    goto cleanup;
-
-  /* Empty, unique coordinator reservations are valid; populated files are not. */
-  if (!native_service_stage_ready(header_stage) ||
-      !native_service_stage_ready(source_stage))
-    goto cleanup;
-  header_file = fopen(header_stage, "wb");
-  if (header_file == NULL) goto cleanup;
-  source_file = fopen(source_stage, "wb");
-  if (source_file == NULL) goto cleanup;
-  if (input->binary_format == NULL && !config->binary_presentation
-          ? (!native_service_write_contract_header(
-                 header_file, contract, config, &ir) ||
-             !native_service_write_contract_source(source_file, config, &ir))
-          : (!native_service_write_header(header_file, contract, config, &ir) ||
-             !native_service_write_source(source_file, config, &ir)))
-    goto cleanup;
-  if (!native_service_close(&header_file) ||
-      !native_service_close(&source_file))
-    goto cleanup;
-  result = 0;
-cleanup:
-  if (header_file != NULL) (void)fclose(header_file);
-  if (source_file != NULL) (void)fclose(source_file);
-  databind_compiler_service_native_destroy(&ir);
-  return result;
+      request != NULL
+          ? (const databind_compiler_native_service_config *)request->config
+          : NULL;
+  int contract_only = input != NULL && input->binary_format == NULL &&
+      config != NULL && !config->binary_presentation;
+  if (header_stage == NULL || source_stage == NULL) return -1;
+  return native_service_generate_impl(
+      input, request, header_stage, source_stage, contract_only);
 }
 
 int databind_compiler_native_service_generate(
     const databind_compiler_projection_input *input,
     const databind_compiler_projection_request *request,
     void *context) {
-  const IdlContract *contract = input != NULL ? input->contract : NULL;
-  const databind_compiler_native_service_config *config =
-      request != NULL
-          ? (const databind_compiler_native_service_config *)request->config
-          : NULL;
-  databind_compiler_service_native_ir ir = {0};
-  native_service_output outputs[2] = {{0}};
-  FILE *header_file = NULL;
-  FILE *source_file = NULL;
-  char *header_staging = NULL;
-  char *source_staging = NULL;
-  int result = -1;
   (void)context;
-
-  if (contract == NULL || request == NULL ||
-      request->id.axis != DATABIND_COMPILER_PROJECTION_AXIS_ARTIFACT ||
-      request->id.kind != DATABIND_COMPILER_ARTIFACT_NATIVE ||
-      config == NULL ||
-      !native_service_text_valid(request->output) ||
-      !native_service_text_valid(config->native_header) ||
-      !native_service_text_valid(config->header_output) ||
-      strcmp(request->output, config->header_output) == 0)
-    return -1;
-
-  if (databind_compiler_service_native_build(contract, &ir) != 0 ||
-      ir.operations == NULL || ir.operation_count == 0u)
-    goto cleanup;
-
-  header_file = native_service_open_staging(
-      config->header_output, &header_staging);
-  if (header_file == NULL) goto cleanup;
-  source_file = native_service_open_staging(
-      request->output, &source_staging);
-  if (source_file == NULL) goto cleanup;
-
-  if (!native_service_write_header(
-          header_file, contract, config, &ir) ||
-      !native_service_write_source(source_file, config, &ir))
-    goto cleanup;
-
-  if (!native_service_close(&header_file) ||
-      !native_service_close(&source_file))
-    goto cleanup;
-
-  outputs[0].final_path = config->header_output;
-  outputs[0].staging_path = header_staging;
-  outputs[1].final_path = request->output;
-  outputs[1].staging_path = source_staging;
-  header_staging = NULL;
-  source_staging = NULL;
-
-  if (!native_service_commit(
-          outputs, sizeof(outputs) / sizeof(outputs[0])))
-    goto cleanup;
-
-  result = 0;
-
-cleanup:
-  if (header_file != NULL) fclose(header_file);
-  if (source_file != NULL) fclose(source_file);
-  native_service_unlink_if_exists(header_staging);
-  native_service_unlink_if_exists(source_staging);
-  free(header_staging);
-  free(source_staging);
-  native_service_output_clear(&outputs[0]);
-  native_service_output_clear(&outputs[1]);
-  databind_compiler_service_native_destroy(&ir);
-  return result;
+  return native_service_generate_impl(input, request, NULL, NULL, 0);
 }
 
 const databind_compiler_projection_backend

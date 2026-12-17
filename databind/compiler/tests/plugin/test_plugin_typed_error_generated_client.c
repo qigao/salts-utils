@@ -21,8 +21,7 @@ spec("generated typed-error DataBind Plugin client") {
     cmeta_plugin_lifecycle_info info = {0};
     Request_t request = {.id = 5u};
     Response_t response = {0};
-    databind_11_ErrorPlugin_5_Store_4_Read__error typed_error =
-        databind_11_ErrorPlugin_5_Store_4_Read__ERROR_INIT;
+    databind_11_ErrorPlugin_5_Store_4_Read__error typed_error = {0};
     int native_status = 77;
     bool quiescent = true;
 
@@ -126,14 +125,12 @@ spec("generated typed-error DataBind Plugin client") {
     check_equal(native_status, 0);
     check_equal(response.value, 50u);
     check_equal(
-        (unsigned)typed_error.kind,
-        (unsigned)databind_11_ErrorPlugin_5_Store_4_Read__ERROR_NONE);
+        (unsigned)typed_error.tag,
+        (unsigned)databind_11_ErrorPlugin_5_Store_4_Read__error_None);
 
     request.id = 7u;
     response.value = 1234u;
-    typed_error =
-        (databind_11_ErrorPlugin_5_Store_4_Read__error)
-            databind_11_ErrorPlugin_5_Store_4_Read__ERROR_INIT;
+    typed_error = (databind_11_ErrorPlugin_5_Store_4_Read__error){0};
     native_status = 88;
     check_equal(
         databind_11_ErrorPlugin_5_Store_4_Read_plugin_client_call(
@@ -141,15 +138,15 @@ spec("generated typed-error DataBind Plugin client") {
         CMETA_PLUGIN_OK);
     check_equal(native_status, 0);
     check_equal(
-        (unsigned)typed_error.kind,
-        (unsigned)databind_11_ErrorPlugin_5_Store_4_Read__ERROR_1);
-    check_equal(typed_error.payload.error_1.id, 7u);
+        (unsigned)typed_error.tag,
+        (unsigned)databind_11_ErrorPlugin_5_Store_4_Read__error_error_1);
+    check_equal(typed_error.as.error_1.id, 7u);
     check_equal(response.value, 1234u);
 
     request.id = 99u;
-    typed_error.kind =
-        databind_11_ErrorPlugin_5_Store_4_Read__ERROR_1;
-    typed_error.payload.error_1.id = 999u;
+    typed_error.tag =
+        databind_11_ErrorPlugin_5_Store_4_Read__error_error_1;
+    typed_error.as.error_1.id = 999u;
     native_status = 66;
     check_equal(
         databind_11_ErrorPlugin_5_Store_4_Read_plugin_client_call(
@@ -157,8 +154,8 @@ spec("generated typed-error DataBind Plugin client") {
         CMETA_PLUGIN_OK);
     check_equal(native_status, -9);
     check_equal(
-        (unsigned)typed_error.kind,
-        (unsigned)databind_11_ErrorPlugin_5_Store_4_Read__ERROR_NONE);
+        (unsigned)typed_error.tag,
+        (unsigned)databind_11_ErrorPlugin_5_Store_4_Read__error_None);
 
     check_equal(cmeta_plugin_registry_get_lifecycle(
                     &registry, ref, &info),
@@ -191,13 +188,12 @@ spec("generated typed-error DataBind Plugin client") {
     StorePluginClient client = ERRORPLUGIN_STOREPLUGIN_PLUGIN_CLIENT_INIT;
     Request_t request = {.id = 1u};
     Response_t response = {0};
-    databind_11_ErrorPlugin_5_Store_4_Read__error typed_error =
-        databind_11_ErrorPlugin_5_Store_4_Read__ERROR_INIT;
+    databind_11_ErrorPlugin_5_Store_4_Read__error typed_error = {0};
     int native_status = 123;
 
-    typed_error.kind =
-        databind_11_ErrorPlugin_5_Store_4_Read__ERROR_1;
-    typed_error.payload.error_1.id = 456u;
+    typed_error.tag =
+        databind_11_ErrorPlugin_5_Store_4_Read__error_error_1;
+    typed_error.as.error_1.id = 456u;
 
     check_equal(
         databind_11_ErrorPlugin_5_Store_4_Read_plugin_client_call(
@@ -205,9 +201,9 @@ spec("generated typed-error DataBind Plugin client") {
         CMETA_PLUGIN_INVALID_STATE);
     check_equal(native_status, 123);
     check_equal(
-        (unsigned)typed_error.kind,
-        (unsigned)databind_11_ErrorPlugin_5_Store_4_Read__ERROR_1);
-    check_equal(typed_error.payload.error_1.id, 456u);
+        (unsigned)typed_error.tag,
+        (unsigned)databind_11_ErrorPlugin_5_Store_4_Read__error_error_1);
+    check_equal(typed_error.as.error_1.id, 456u);
 
     check_equal(
         databind_11_ErrorPlugin_5_Store_4_Read_plugin_client_call(

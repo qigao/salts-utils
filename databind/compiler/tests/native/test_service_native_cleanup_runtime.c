@@ -86,40 +86,44 @@ static const cmeta_data_desc observed_tstr_data = {
 #include "tinytest.h"
 
 suite("DataBind typed-error cleanup runtime failure") {
-  it("rolls back the accepted prefix when bytes initialization fails") {
+  it("fails fast with CMETA_TRAIT_MISSING when a payload field is a VIEW") {
     MultiError_t payload = {0};
     bool detail_zero = false;
-    DataBindStatus status;
+    cmeta_status status;
     observed_tstr_reset();
-    status = databind_12_CleanupError_5_Store_4_Read__error_1_init(&payload);
+    status = cmeta_data_value_init_zero(
+        &databind_12_CleanupError_5_Store_4_Read__error_1_cmeta_data,
+        &payload);
 
-    check_equal(status, DATA_BIND_ERR_RUNTIME);
-    check_equal(observed_tstr_init_calls, 1u);
-    check_equal(observed_tstr_restore_calls, 1u);
+    check_equal(status, CMETA_TRAIT_MISSING);
+    check_equal(observed_tstr_init_calls, 0u);
+    check_equal(observed_tstr_restore_calls, 0u);
     check_equal(observed_tstr_move_calls, 0u);
-    check_equal(observed_tstr_event_count, 2u);
-    check_equal(memcmp(observed_tstr_events, "tT", 2u), 0);
+    check_equal(observed_tstr_event_count, 0u);
     check_equal(
         cmeta_data_value_is_zero(
             &cmeta_tstr_cmeta_data, &payload.detail, &detail_zero),
         CMETA_OK);
     check_true(detail_zero);
+    check_equal(databind_12_CleanupError_5_Store_4_Read__error_validate(),
+                CMETA_TRAIT_MISSING);
   }
 
-  it("preserves source when destination initialization fails before move") {
+  it("preserves source when move fails pre-flight lifecycle validation") {
     MultiError_t source = {0};
     MultiError_t destination = {0};
     bool source_detail_zero = true;
     bool destination_detail_zero = false;
-    DataBindStatus status;
+    cmeta_status status;
 
     source.detail = tstr_dup("move rollback field");
     check_not_null(source.detail);
 
-    status = databind_12_CleanupError_5_Store_4_Read__error_1_move(
+    status = cmeta_data_value_move(
+        &databind_12_CleanupError_5_Store_4_Read__error_1_cmeta_data,
         &destination, &source);
 
-    check_equal(status, DATA_BIND_ERR_RUNTIME);
+    check_equal(status, CMETA_TRAIT_MISSING);
     check_equal(
         cmeta_data_value_is_zero(
             &cmeta_tstr_cmeta_data, &source.detail, &source_detail_zero),
@@ -139,70 +143,29 @@ suite("DataBind typed-error cleanup runtime failure") {
         CMETA_OK);
   }
 
-
-  it("preserves the selected error kind when payload initialization fails") {
+  it("leaves variant tag at None when select fails validation") {
     databind_12_CleanupError_5_Store_4_Read__error error = {0};
     bool detail_zero = false;
-    DataBindStatus status =
+    cmeta_status status =
         databind_12_CleanupError_5_Store_4_Read__error_select(
-            &error, databind_12_CleanupError_5_Store_4_Read__ERROR_1);
+            &error, databind_12_CleanupError_5_Store_4_Read__error_error_1);
 
-    check_equal(status, DATA_BIND_ERR_RUNTIME);
+    check_equal(status, CMETA_TRAIT_MISSING);
     check_equal(
-        error.kind, databind_12_CleanupError_5_Store_4_Read__ERROR_1);
+        error.tag, databind_12_CleanupError_5_Store_4_Read__error_None);
     check_equal(
         cmeta_data_value_is_zero(
             &cmeta_tstr_cmeta_data,
-            &error.payload.error_1.detail, &detail_zero),
+            &error.as.error_1.detail, &detail_zero),
         CMETA_OK);
     check_true(detail_zero);
   }
 
-  it("retains error kind and failed carrier when typed-error clear fails") {
-    databind_12_CleanupError_5_Store_4_Read__error error = {0};
-    const unsigned char initial_bytes[] = {0x61u, 0x72u, 0x83u};
-    stl_byte_buffer before = {0};
-    bool detail_zero = false;
-    DataBindStatus status;
-
-    error.kind = databind_12_CleanupError_5_Store_4_Read__ERROR_1;
-    check_equal(
-        stl_byte_buffer_from(
-            &error.payload.error_1.payload, initial_bytes,
-            sizeof(initial_bytes), sizeof(initial_bytes)),
-        STL_OK);
-    error.payload.error_1.detail = tstr_dup("preserve kind on clear");
-    check_not_null(error.payload.error_1.detail);
-    before = error.payload.error_1.payload;
-
-    observed_tstr_reset();
-    status = databind_12_CleanupError_5_Store_4_Read__error_clear(&error);
-
-    check_equal(status, DATA_BIND_ERR_RUNTIME);
-    check_equal(observed_tstr_restore_calls, 1u);
-    check_equal(observed_tstr_event_count, 1u);
-    check_equal(observed_tstr_events[0], 'T');
-    check_equal(
-        error.kind, databind_12_CleanupError_5_Store_4_Read__ERROR_1);
-    check_equal(
-        memcmp(&error.payload.error_1.payload, &before, sizeof(before)), 0);
-    check_equal(
-        cmeta_data_value_is_zero(
-            &cmeta_tstr_cmeta_data, &error.payload.error_1.detail,
-            &detail_zero),
-        CMETA_OK);
-    check_true(detail_zero);
-
-    stl_byte_buffer_destroy(&error.payload.error_1.payload);
-  }
-
-
-  it("preserves failed bytes carrier while clearing independent fields") {
+  it("rejects restore_zero on non-constructible VIEW payload without corruption") {
     MultiError_t payload = {0};
     const unsigned char initial_bytes[] = {0x31u, 0x42u, 0x53u};
     stl_byte_buffer before = {0};
-    bool detail_zero = false;
-    DataBindStatus status;
+    cmeta_status status;
 
     check_equal(
         stl_byte_buffer_from(&payload.payload, initial_bytes,
@@ -213,19 +176,16 @@ suite("DataBind typed-error cleanup runtime failure") {
     before = payload.payload;
 
     observed_tstr_reset();
-    status = databind_12_CleanupError_5_Store_4_Read__error_1_clear(&payload);
+    status = cmeta_data_value_restore_zero(
+        &databind_12_CleanupError_5_Store_4_Read__error_1_cmeta_data,
+        &payload);
 
-    check_equal(status, DATA_BIND_ERR_RUNTIME);
-    check_equal(observed_tstr_restore_calls, 1u);
-    check_equal(observed_tstr_event_count, 1u);
-    check_equal(observed_tstr_events[0], 'T');
+    check_equal(status, CMETA_TRAIT_MISSING);
+    check_equal(observed_tstr_restore_calls, 0u);
     check_equal(memcmp(&payload.payload, &before, sizeof(before)), 0);
-    check_equal(
-        cmeta_data_value_is_zero(
-            &cmeta_tstr_cmeta_data, &payload.detail, &detail_zero),
-        CMETA_OK);
-    check_true(detail_zero);
+    check_equal(strcmp(payload.detail, "live cleanup field"), 0);
 
+    tstr_freep(&payload.detail);
     stl_byte_buffer_destroy(&payload.payload);
   }
 }

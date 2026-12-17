@@ -1,6 +1,6 @@
 {
   "name": "salts-utils",
-  "version-semver": "0.1.18",
+  "version-semver": "0.1.19",
   "dependencies": [
     "lua",
     "quickjs-ng"

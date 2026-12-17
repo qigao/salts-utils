@@ -218,6 +218,7 @@ static char *render_compiler_template_from_schema(const char *schema,
                                                   const char *template_file,
                                                   const char *output_path) {
   Node *root = NULL;
+  IdlContract *contract = NULL;
   char *schema_data = NULL;
   char *output = NULL;
   size_t output_size = 0;
@@ -225,7 +226,7 @@ static char *render_compiler_template_from_schema(const char *schema,
   cleanup_test_file(schema_path);
   cleanup_test_file(output_path);
   if (write_test_file(schema_path, schema) != 0) goto cleanup;
-  if (tbe_compiler_parse_schema_file(schema_path, &root, &schema_data) != 0) goto cleanup;
+  if (databind_compiler_parse_contract_file(schema_path, &root, &contract, &schema_data) != 0) goto cleanup;
   if (tbe_compiler_render_file(root, template_file, output_path) != 0) goto cleanup;
   output = tt_read_file(output_path, &output_size);
   if (!output || output_size == 0) {
@@ -235,6 +236,7 @@ static char *render_compiler_template_from_schema(const char *schema,
   }
 
 cleanup:
+  idl_contract_destroy(contract);
   free(schema_data);
   node_free(root);
   cleanup_test_file(schema_path);
@@ -1776,14 +1778,19 @@ spec("tbe_compiler") {
 
     it("should parse schema files through compiler core") {
       Node *root = NULL;
+      IdlContract *contract = NULL;
       char *schema_data = NULL;
 
-      check_equal(tbe_compiler_parse_schema_file(SCHEMA_EXAMPLE_FILE, &root, &schema_data), 0);
+      check_equal(databind_compiler_parse_contract_file(
+                      SCHEMA_EXAMPLE_FILE, &root, &contract, &schema_data),
+                  0);
       check_not_null(root);
+      check_not_null(contract);
       check_not_null(schema_data);
       check(find_child(root, "schema") != NULL);
       check(find_child(root, "messages") != NULL);
 
+      idl_contract_destroy(contract);
       free(schema_data);
       node_free(root);
     }
@@ -1792,11 +1799,14 @@ spec("tbe_compiler") {
       const char *output_path = "test_tbe_compiler_render.out";
       size_t output_size = 0;
       Node *root = NULL;
+      IdlContract *contract = NULL;
       char *schema_data = NULL;
       char *output = NULL;
 
       cleanup_test_file(output_path);
-      check_equal(tbe_compiler_parse_schema_file(SCHEMA_EXAMPLE_FILE, &root, &schema_data), 0);
+      check_equal(databind_compiler_parse_contract_file(
+                      SCHEMA_EXAMPLE_FILE, &root, &contract, &schema_data),
+                  0);
       check_equal(tbe_compiler_render_file(root, C_STRUCT_TEMPLATE_FILE, output_path), 0);
 
       output = tt_read_file(output_path, &output_size);
@@ -1807,6 +1817,7 @@ spec("tbe_compiler") {
       check_contains(output, "typedef struct Heartbeat_s {");
 
       free(output);
+      idl_contract_destroy(contract);
       free(schema_data);
       node_free(root);
       cleanup_test_file(output_path);

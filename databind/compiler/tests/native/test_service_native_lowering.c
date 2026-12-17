@@ -539,8 +539,7 @@ spec("DataBind canonical Service native lowering") {
     DataBindError error = DATA_BIND_ERROR_INIT;
     AddRequest_t request = {0};
     AddResponse_t response = {0};
-    databind_13_ServiceNative_4_Calc_4_Find__error typed_error =
-        databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+    databind_13_ServiceNative_4_Calc_4_Find__error typed_error = {0};
     void *params[] = {&request, &response, &typed_error};
     const size_t param_bytes[] = {
         sizeof(request), sizeof(response), sizeof(typed_error)};
@@ -561,8 +560,8 @@ spec("DataBind canonical Service native lowering") {
     check_equal(native.error_param_index, (size_t)2u);
     check_equal(native.error_envelope_bytes, sizeof(typed_error));
     check_equal(native.error_kind_offset, offsetof(
-        databind_13_ServiceNative_4_Calc_4_Find__error, kind));
-    check_equal(native.error_kind_bytes, sizeof(uint32_t));
+        databind_13_ServiceNative_4_Calc_4_Find__error, tag));
+    check_equal(native.error_kind_bytes, sizeof(int64_t));
     check_equal(native.errors[0].kind_value, (uint32_t)1u);
     check_equal(native.errors[0].idl_type_name, "NotFound");
     check_equal(native.errors[1].kind_value, (uint32_t)2u);
@@ -618,9 +617,7 @@ spec("DataBind canonical Service native lowering") {
     request.left = 0u;
     request.scale = 41u;
     response.sum = 999u;
-    typed_error =
-        (databind_13_ServiceNative_4_Calc_4_Find__error)
-            databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+    typed_error = (databind_13_ServiceNative_4_Calc_4_Find__error){0};
     outcome = (DataBindBindingOutcome)DATA_BIND_BINDING_OUTCOME_INIT;
     native_status = databind_13_ServiceNative_4_Calc_4_Find(
         &request, &response, &typed_error);
@@ -645,9 +642,7 @@ spec("DataBind canonical Service native lowering") {
     memset(&state, 0, sizeof(state));
     request.left = 1u;
     request.scale = 7u;
-    typed_error =
-        (databind_13_ServiceNative_4_Calc_4_Find__error)
-            databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+    typed_error = (databind_13_ServiceNative_4_Calc_4_Find__error){0};
     outcome = (DataBindBindingOutcome)DATA_BIND_BINDING_OUTCOME_INIT;
     native_status = databind_13_ServiceNative_4_Calc_4_Find(
         &request, &response, &typed_error);
@@ -665,9 +660,7 @@ spec("DataBind canonical Service native lowering") {
     memset(&state, 0, sizeof(state));
     request.left = UINT32_MAX;
     request.scale = 9u;
-    typed_error =
-        (databind_13_ServiceNative_4_Calc_4_Find__error)
-            databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+    typed_error = (databind_13_ServiceNative_4_Calc_4_Find__error){0};
     outcome = (DataBindBindingOutcome)DATA_BIND_BINDING_OUTCOME_INIT;
     native_status = databind_13_ServiceNative_4_Calc_4_Find(
         &request, &response, &typed_error);
@@ -682,9 +675,9 @@ spec("DataBind canonical Service native lowering") {
     check_equal(state.write_calls, (size_t)0u);
     check_equal(state.commit_calls, (size_t)0u);
 
-    typed_error.kind =
-        databind_13_ServiceNative_4_Calc_4_Find__ERROR_1;
-    typed_error.payload.error_1.id = 77u;
+    typed_error.tag =
+        databind_13_ServiceNative_4_Calc_4_Find__error_error_1;
+    typed_error.as.error_1.id = 77u;
     outcome = (DataBindBindingOutcome)DATA_BIND_BINDING_OUTCOME_INIT;
     check_equal(
         data_bind_binding_plan_write_outcome(
@@ -695,9 +688,7 @@ spec("DataBind canonical Service native lowering") {
     memset(&state, 0, sizeof(state));
     request.left = 0u;
     request.scale = 55u;
-    typed_error =
-        (databind_13_ServiceNative_4_Calc_4_Find__error)
-            databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+    typed_error = (databind_13_ServiceNative_4_Calc_4_Find__error){0};
     native_status = databind_13_ServiceNative_4_Calc_4_Find(
         &request, &response, &typed_error);
     state.fail_write = 1;
@@ -730,9 +721,7 @@ spec("DataBind canonical Service native lowering") {
       outcome.typed_error_index = 0u;
       outcome.typed_error = "NotFound";
       for (size_t attempt = 0u; attempt < 3u; ++attempt) {
-        typed_error =
-            (databind_13_ServiceNative_4_Calc_4_Find__error)
-                databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+        typed_error = (databind_13_ServiceNative_4_Calc_4_Find__error){0};
         input.malformed = attempt == 1u;
         input.opens = 0u;
         check_equal(data_bind_binding_plan_bind_outcome(
@@ -740,12 +729,12 @@ spec("DataBind canonical Service native lowering") {
             input.malformed ? DATA_BIND_ERR_TYPE_MISMATCH : DATA_BIND_OK);
         check_equal(input.opens, 1u);
         if (input.malformed) {
-          check_equal(typed_error.kind, 0u);
-          check_equal(typed_error.payload.error_1.id, 0u);
+          check_equal(typed_error.tag, 0);
+          check_equal(typed_error.as.error_1.id, 0u);
         } else {
-          check_equal(typed_error.kind,
-              databind_13_ServiceNative_4_Calc_4_Find__ERROR_1);
-          check_equal(typed_error.payload.error_1.id, 41u);
+          check_equal(typed_error.tag,
+              databind_13_ServiceNative_4_Calc_4_Find__error_error_1);
+          check_equal(typed_error.as.error_1.id, 41u);
         }
       }
     }
@@ -982,8 +971,7 @@ spec("DataBind canonical Service native lowering") {
         DATA_BIND_BINDING_PLAN_DIAGNOSTIC_INIT;
     AddRequest_t request = {0};
     AddResponse_t response = {0};
-    databind_13_ServiceNative_4_Calc_4_Find__error typed_error =
-        databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+    databind_13_ServiceNative_4_Calc_4_Find__error typed_error = {0};
     void *params[] = {&request, &response, &typed_error};
     const size_t param_bytes[] = {
         sizeof(request), sizeof(response), sizeof(typed_error)};
@@ -1121,9 +1109,7 @@ spec("DataBind canonical Service native lowering") {
     request.left = 0u;
     request.scale = 41u;
     response.sum = 999u;
-    typed_error =
-        (databind_13_ServiceNative_4_Calc_4_Find__error)
-            databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+    typed_error = (databind_13_ServiceNative_4_Calc_4_Find__error){0};
     outcome = (DataBindBindingOutcome)DATA_BIND_BINDING_OUTCOME_INIT;
     native_status = databind_13_ServiceNative_4_Calc_4_Find(
         &request, &response, &typed_error);
@@ -1144,9 +1130,7 @@ spec("DataBind canonical Service native lowering") {
     memset(&state, 0, sizeof(state));
     request.left = 1u;
     request.scale = 7u;
-    typed_error =
-        (databind_13_ServiceNative_4_Calc_4_Find__error)
-            databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+    typed_error = (databind_13_ServiceNative_4_Calc_4_Find__error){0};
     outcome = (DataBindBindingOutcome)DATA_BIND_BINDING_OUTCOME_INIT;
     native_status = databind_13_ServiceNative_4_Calc_4_Find(
         &request, &response, &typed_error);
@@ -1187,9 +1171,7 @@ spec("DataBind canonical Service native lowering") {
     }
 
     request.left = UINT32_MAX;
-    typed_error =
-        (databind_13_ServiceNative_4_Calc_4_Find__error)
-            databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+    typed_error = (databind_13_ServiceNative_4_Calc_4_Find__error){0};
     outcome = (DataBindBindingOutcome)DATA_BIND_BINDING_OUTCOME_INIT;
     native_status = databind_13_ServiceNative_4_Calc_4_Find(
         &request, &response, &typed_error);
@@ -1250,19 +1232,48 @@ spec("DataBind canonical Service native lowering") {
     check_equal(cmeta_function_param_abi(abi, 2u),
                 CMETA_ABI_OBJECT_POINTER);
 
-    check_equal((unsigned)databind_13_ServiceNative_4_Calc_4_Find__ERROR_NONE,
-                0u);
-    check_equal((unsigned)databind_13_ServiceNative_4_Calc_4_Find__ERROR_1,
-                1u);
-    check_equal((unsigned)databind_13_ServiceNative_4_Calc_4_Find__ERROR_2,
-                2u);
+    check_equal(
+        cmeta_type_require_traits(
+            function->params[2].type->pointee,
+            CMETA_TRAIT_COPY | CMETA_TRAIT_MOVE | CMETA_TRAIT_DESTROY),
+        CMETA_OK);
+    check_true(cmeta_data_desc_valid(
+        databind_13_ServiceNative_4_Calc_4_Find__error_cmeta_data()));
+    check_equal(
+        databind_13_ServiceNative_4_Calc_4_Find__error_cmeta_data()->kind,
+        CMETA_DATA_VARIANT);
+    check_true(cmeta_data_value_traits_supported(
+        databind_13_ServiceNative_4_Calc_4_Find__error_cmeta_data()));
+    check_equal(
+        databind_13_ServiceNative_4_Calc_4_Find__error_validate(), CMETA_OK);
 
-    error.kind = databind_13_ServiceNative_4_Calc_4_Find__ERROR_1;
-    error.payload.error_1.id = 41u;
-    check_equal(error.payload.error_1.id, 41u);
+    check_equal(
+        (unsigned)databind_13_ServiceNative_4_Calc_4_Find__error_None, 0u);
+    check_equal(
+        (unsigned)databind_13_ServiceNative_4_Calc_4_Find__error_error_1, 1u);
+    check_equal(
+        (unsigned)databind_13_ServiceNative_4_Calc_4_Find__error_error_2, 2u);
 
-    error.kind = databind_13_ServiceNative_4_Calc_4_Find__ERROR_2;
-    error.payload.error_2.code = 7u;
-    check_equal(error.payload.error_2.code, 7u);
+    check_equal(
+        databind_13_ServiceNative_4_Calc_4_Find__error_init(&error), CMETA_OK);
+    check_equal(
+        databind_13_ServiceNative_4_Calc_4_Find__error_select(
+            &error, databind_13_ServiceNative_4_Calc_4_Find__error_error_1),
+        CMETA_OK);
+    error.as.error_1.id = 41u;
+    check_not_null(
+        databind_13_ServiceNative_4_Calc_4_Find__error_get_error_1(&error));
+    check_equal(error.as.error_1.id, 41u);
+    databind_13_ServiceNative_4_Calc_4_Find__error_destroy(&error);
+
+    check_equal(
+        databind_13_ServiceNative_4_Calc_4_Find__error_select(
+            &error, databind_13_ServiceNative_4_Calc_4_Find__error_error_2),
+        CMETA_OK);
+    error.as.error_2.code = 7u;
+    check_not_null(
+        databind_13_ServiceNative_4_Calc_4_Find__error_get_error_2(&error));
+    check_equal(error.as.error_2.code, 7u);
+    databind_13_ServiceNative_4_Calc_4_Find__error_destroy(&error);
   }
 }

@@ -23,11 +23,12 @@ spec("generated owned typed-error Plugin client") {
     cmeta_plugin_lifecycle_info info = {0};
     Request_t request = {.id = 7u};
     Response_t response = {0};
-    databind_16_OwnedErrorPlugin_5_Store_4_Read__error typed_error =
-        databind_16_OwnedErrorPlugin_5_Store_4_Read__ERROR_INIT;
+    databind_16_OwnedErrorPlugin_5_Store_4_Read__error typed_error = {0};
     int native_status = 77;
 
-    databind_16_OwnedErrorPlugin_5_Store_4_Read__error_init(&typed_error);
+    check_equal(
+        databind_16_OwnedErrorPlugin_5_Store_4_Read__error_init(&typed_error),
+        CMETA_OK);
     check_equal(cmeta_plugin_registry_init(&registry, &config),
                 CMETA_PLUGIN_OK);
     check_equal(cmeta_plugin_registry_load(
@@ -49,13 +50,13 @@ spec("generated owned typed-error Plugin client") {
             &client, &request, &response, &typed_error, &native_status),
         CMETA_PLUGIN_OK);
     check_equal(native_status, 0);
-    check_equal((unsigned)typed_error.kind,
-                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__ERROR_1);
-    check_not_null(typed_error.payload.error_1.detail);
-    if (typed_error.payload.error_1.detail != NULL) {
-      check_equal(tstr_len(typed_error.payload.error_1.detail),
+    check_equal((unsigned)typed_error.tag,
+                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__error_error_1);
+    check_not_null(typed_error.as.error_1.detail);
+    if (typed_error.as.error_1.detail != NULL) {
+      check_equal(tstr_len(typed_error.as.error_1.detail),
                   strlen("owned-text"));
-      check(memcmp(typed_error.payload.error_1.detail, "owned-text",
+      check(memcmp(typed_error.as.error_1.detail, "owned-text",
                    strlen("owned-text")) == 0);
     }
 
@@ -67,13 +68,13 @@ spec("generated owned typed-error Plugin client") {
             &client, &request, &response, &typed_error, &native_status),
         CMETA_PLUGIN_OK);
     check_equal(native_status, 0);
-    check_equal((unsigned)typed_error.kind,
-                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__ERROR_2);
-    check_equal(stl_byte_buffer_size(&typed_error.payload.error_2.payload),
+    check_equal((unsigned)typed_error.tag,
+                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__error_error_2);
+    check_equal(stl_byte_buffer_size(&typed_error.as.error_2.payload),
                 sizeof(expected));
-    if (stl_byte_buffer_data_const(&typed_error.payload.error_2.payload) != NULL)
+    if (stl_byte_buffer_data_const(&typed_error.as.error_2.payload) != NULL)
       check(memcmp(
-          stl_byte_buffer_data_const(&typed_error.payload.error_2.payload),
+          stl_byte_buffer_data_const(&typed_error.as.error_2.payload),
           expected, sizeof(expected)) == 0);
 
     /* Success replaces and clears the active bytes payload. */
@@ -86,8 +87,8 @@ spec("generated owned typed-error Plugin client") {
         CMETA_PLUGIN_OK);
     check_equal(native_status, 0);
     check_equal(response.value, 50u);
-    check_equal((unsigned)typed_error.kind,
-                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__ERROR_NONE);
+    check_equal((unsigned)typed_error.tag,
+                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__error_None);
 
     /* Native status is distinct and also publishes no typed error. */
     request.id = 99u;
@@ -97,17 +98,17 @@ spec("generated owned typed-error Plugin client") {
             &client, &request, &response, &typed_error, &native_status),
         CMETA_PLUGIN_OK);
     check_equal(native_status, -9);
-    check_equal((unsigned)typed_error.kind,
-                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__ERROR_NONE);
+    check_equal((unsigned)typed_error.tag,
+                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__error_None);
 
     /* A pre-invoke failure must not mutate caller-owned error storage. */
     check_equal(
         databind_16_OwnedErrorPlugin_5_Store_4_Read__error_select(
             &typed_error,
-            databind_16_OwnedErrorPlugin_5_Store_4_Read__ERROR_1),
-        DATA_BIND_OK);
-    typed_error.payload.error_1.detail = tstr_dup("sentinel");
-    check_not_null(typed_error.payload.error_1.detail);
+            databind_16_OwnedErrorPlugin_5_Store_4_Read__error_error_1),
+        CMETA_OK);
+    typed_error.as.error_1.detail = tstr_dup("sentinel");
+    check_not_null(typed_error.as.error_1.detail);
     native_status = 123;
     {
       StorePluginClient invalid = OWNEDERRORPLUGIN_STOREPLUGIN_PLUGIN_CLIENT_INIT;
@@ -117,16 +118,16 @@ spec("generated owned typed-error Plugin client") {
           CMETA_PLUGIN_INVALID_STATE);
     }
     check_equal(native_status, 123);
-    check_equal((unsigned)typed_error.kind,
-                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__ERROR_1);
-    check_not_null(typed_error.payload.error_1.detail);
-    if (typed_error.payload.error_1.detail != NULL)
-      check(memcmp(typed_error.payload.error_1.detail, "sentinel",
+    check_equal((unsigned)typed_error.tag,
+                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__error_error_1);
+    check_not_null(typed_error.as.error_1.detail);
+    if (typed_error.as.error_1.detail != NULL)
+      check(memcmp(typed_error.as.error_1.detail, "sentinel",
                    strlen("sentinel")) == 0);
 
-    check_equal(
-        databind_16_OwnedErrorPlugin_5_Store_4_Read__error_clear(&typed_error),
-        DATA_BIND_OK);
+    databind_16_OwnedErrorPlugin_5_Store_4_Read__error_destroy(&typed_error);
+    check_equal((unsigned)typed_error.tag,
+                (unsigned)databind_16_OwnedErrorPlugin_5_Store_4_Read__error_None);
 
     check_equal(cmeta_plugin_registry_request_stop(&registry, ref),
                 CMETA_PLUGIN_OK);

@@ -2,7 +2,6 @@
 
 #include "service_native.h"
 #include "native_service_projection.h"
-#include "file/fs.h"
 
 #include <cmeta/plugin.h>
 
@@ -10,7 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 static const char *plugin_schema_name(const IdlContract *contract) {
   return contract != NULL ? contract->name : NULL;
@@ -229,163 +227,6 @@ static int plugin_write_c_string(FILE *file, const char *text) {
   return fputc('"', file) != EOF;
 }
 
-static char *plugin_suffixed_path(
-    const char *path, const char *suffix) {
-  size_t path_length;
-  size_t suffix_length;
-  char *out;
-
-  if (path == NULL || suffix == NULL) return NULL;
-
-  path_length = strlen(path);
-  suffix_length = strlen(suffix);
-  if (path_length > SIZE_MAX - suffix_length - 1u) return NULL;
-
-  out = (char *)malloc(path_length + suffix_length + 1u);
-  if (out == NULL) return NULL;
-
-  memcpy(out, path, path_length);
-  memcpy(out + path_length, suffix, suffix_length + 1u);
-  return out;
-}
-
-static void plugin_unlink_if_exists(const char *path) {
-  if (path != NULL &&
-      fs_access(path, SALTS_FS_ACCESS_EXISTS) == 0)
-    (void)fs_unlink(path);
-}
-
-static FILE *plugin_open_staging(
-    const char *final_path, char **out_staging_path) {
-  char *staging;
-  FILE *file;
-
-  if (out_staging_path == NULL) return NULL;
-  *out_staging_path = NULL;
-
-  staging = plugin_suffixed_path(final_path, ".databind-plugin.tmp");
-  if (staging == NULL) return NULL;
-
-  plugin_unlink_if_exists(staging);
-  file = fopen(staging, "wb");
-  if (file == NULL) {
-    free(staging);
-    return NULL;
-  }
-
-  *out_staging_path = staging;
-  return file;
-}
-
-static int plugin_close_staging(FILE **file) {
-  int ok = 1;
-
-  if (file == NULL || *file == NULL) return 0;
-  if (fflush(*file) != 0) ok = 0;
-  if (fclose(*file) != 0) ok = 0;
-  *file = NULL;
-  return ok;
-}
-
-typedef struct plugin_output_transaction {
-  const char *final_path;
-  char *staging_path;
-  char *backup_path;
-  int had_original;
-  int published;
-} plugin_output_transaction;
-
-static int plugin_prepare_output_backup(
-    plugin_output_transaction *output) {
-  if (output == NULL || output->final_path == NULL ||
-      output->staging_path == NULL)
-    return 0;
-
-  output->backup_path =
-      plugin_suffixed_path(output->final_path, ".databind-plugin.bak");
-  if (output->backup_path == NULL) return 0;
-
-  plugin_unlink_if_exists(output->backup_path);
-
-  if (fs_access(
-          output->final_path, SALTS_FS_ACCESS_EXISTS) == 0) {
-    if (fs_rename(
-            output->final_path, output->backup_path) != 0)
-      return 0;
-    output->had_original = 1;
-  }
-
-  return 1;
-}
-
-static void plugin_rollback_output(
-    plugin_output_transaction *output) {
-  if (output == NULL) return;
-
-  if (output->published)
-    plugin_unlink_if_exists(output->final_path);
-
-  if (output->had_original && output->backup_path != NULL)
-    (void)fs_rename(
-        output->backup_path, output->final_path);
-  else if (output->backup_path != NULL)
-    plugin_unlink_if_exists(output->backup_path);
-
-  if (output->staging_path != NULL)
-    plugin_unlink_if_exists(output->staging_path);
-}
-
-static void plugin_free_output_paths(
-    plugin_output_transaction *output) {
-  if (output == NULL) return;
-  free(output->staging_path);
-  free(output->backup_path);
-  output->staging_path = NULL;
-  output->backup_path = NULL;
-}
-
-static int plugin_commit_output_set(
-    plugin_output_transaction *outputs,
-    size_t output_count) {
-  size_t i;
-  int ok = 0;
-
-  if (outputs == NULL || output_count == 0u) return 0;
-
-  for (i = 0u; i < output_count; ++i)
-    if (outputs[i].final_path == NULL ||
-        outputs[i].staging_path == NULL)
-      goto rollback;
-
-  for (i = 0u; i < output_count; ++i)
-    if (!plugin_prepare_output_backup(&outputs[i]))
-      goto rollback;
-
-  for (i = 0u; i < output_count; ++i) {
-    if (fs_rename(
-            outputs[i].staging_path,
-            outputs[i].final_path) != 0)
-      goto rollback;
-    outputs[i].published = 1;
-  }
-
-  for (i = 0u; i < output_count; ++i)
-    if (outputs[i].had_original)
-      plugin_unlink_if_exists(outputs[i].backup_path);
-
-  ok = 1;
-  goto cleanup;
-
-rollback:
-  for (i = output_count; i > 0u; --i)
-    plugin_rollback_output(&outputs[i - 1u]);
-
-cleanup:
-  for (i = 0u; i < output_count; ++i)
-    plugin_free_output_paths(&outputs[i]);
-  return ok;
-}
-
 static int plugin_write_header(
     FILE *file,
     const IdlContract *contract,
@@ -403,7 +244,7 @@ static int plugin_write_header(
     return 0;
 
   if (fprintf(file, "#ifndef %s\n#define %s\n\n", guard, guard) < 0 ||
-      fputs("#include \"data_bind.h\"\n#include <cmeta/core_data.h>\n#include <string.h>\n#include ", file) == EOF ||
+      fputs("#include \"data_bind.h\"\n#include <cmeta/core_data.h>\n#include <cmeta/variant.h>\n#include <string.h>\n#include ", file) == EOF ||
       !plugin_write_c_string(file, config->native_header) ||
       fputs(
           "\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n",
@@ -856,7 +697,7 @@ static int plugin_write_client_source(
               "    %s__error *typed_error, int *native_status) {\n"
               "  const cmeta_plugin_export *entry;\n"
               "  void *params[3];\n"
-              "  %s__error local_error = %s__ERROR_INIT;\n"
+              "  %s__error local_error = {0};\n"
               "  int result;\n"
               "  if (client == NULL || request == NULL || response == NULL ||\n"
               "      typed_error == NULL || native_status == NULL)\n"
@@ -868,18 +709,33 @@ static int plugin_write_client_source(
               "  if (entry == NULL || entry->kind != CMETA_PLUGIN_EXPORT_FUNCTION ||\n"
               "      entry->value.function.invoke == NULL)\n"
               "    return CMETA_PLUGIN_INVALID_STATE;\n"
+              "  if (%s__error_init(&local_error) != CMETA_OK)\n"
+              "    return CMETA_PLUGIN_INVALID_STATE;\n"
               "  params[0] = (void *)request;\n"
               "  params[1] = response;\n"
-              "  %s__error_init(&local_error);\n"
               "  params[2] = &local_error;\n"
               "  if (!entry->value.function.invoke(\n"
               "          entry->value.function.context, &result,\n"
               "          params, 3u)) {\n"
-              "    (void)%s__error_clear(&local_error);\n"
+              "    (void)cmeta_data_value_restore_zero(\n"
+              "        %s__error_cmeta_data(), &local_error);\n"
               "    return CMETA_PLUGIN_INVALID_STATE;\n"
               "  }\n"
-              "  if (%s__error_move(typed_error, &local_error) != DATA_BIND_OK) {\n"
-              "    (void)%s__error_clear(&local_error);\n"
+              "  if (typed_error->tag != %s__error_None) {\n"
+              "    int64_t active_tag = 0;\n"
+              "    if (cmeta_data_variant_active_tag(\n"
+              "            %s__error_cmeta_data(), typed_error,\n"
+              "            &active_tag) != CMETA_OK ||\n"
+              "        cmeta_data_value_restore_zero(\n"
+              "            %s__error_cmeta_data(), typed_error) != CMETA_OK) {\n"
+              "      (void)cmeta_data_value_restore_zero(\n"
+              "          %s__error_cmeta_data(), &local_error);\n"
+              "      return CMETA_PLUGIN_INVALID_STATE;\n"
+              "    }\n"
+              "  }\n"
+              "  if (%s__error_move(typed_error, &local_error) != CMETA_OK) {\n"
+              "    (void)cmeta_data_value_restore_zero(\n"
+              "        %s__error_cmeta_data(), &local_error);\n"
               "    return CMETA_PLUGIN_INVALID_STATE;\n"
               "  }\n"
               "  *native_status = result;\n"
@@ -889,6 +745,9 @@ static int plugin_write_client_source(
               client_symbol,
               operation->request_type,
               operation->response_type,
+              operation->symbol,
+              operation->symbol,
+              operation->symbol,
               operation->symbol,
               operation->symbol,
               operation->symbol,
@@ -1413,15 +1272,12 @@ static int plugin_generate_impl(
   const IdlComponent *component = NULL;
   size_t selected_count = 0u;
   uint32_t contract_version = 0u;
-  char *header_staging = NULL;
-  char *source_staging = NULL;
-  char *client_header_staging = NULL;
-  char *client_source_staging = NULL;
+  databind_compiler_output_txn txn = {0};
+  const char *write_paths[4] = {0};
   FILE *header_file = NULL;
   FILE *source_file = NULL;
   FILE *client_header_file = NULL;
   FILE *client_source_file = NULL;
-  plugin_output_transaction outputs[4] = {{0}};
   int result = -1;
   (void)context;
 
@@ -1473,46 +1329,40 @@ static int plugin_generate_impl(
       !databind_compiler_native_contract_admitted(contract, &native_ir))
     goto cleanup;
 
-  if (stages != NULL) {
+  {
     size_t i, j;
-    const char *finals[] = {
+    const char *finals[4] = {
         config->service_header_output, request->output,
         config->client_header_output, config->client_source_output};
-    for (i = 0u; i < 4u; ++i) {
-      struct stat info;
-      if (stages[i] == NULL || stages[i][0] == '\0' ||
-          stat(stages[i], &info) != 0 || info.st_size != 0)
-        goto cleanup;
-#ifdef _WIN32
-      if ((info.st_mode & _S_IFMT) != _S_IFREG) goto cleanup;
-#else
-      if (!S_ISREG(info.st_mode)) goto cleanup;
-#endif
-      for (j = 0u; j < 4u; ++j)
-        if (strcmp(stages[i], finals[j]) == 0) goto cleanup;
-      for (j = 0u; j < i; ++j)
-        if (strcmp(stages[i], stages[j]) == 0) goto cleanup;
+    if (stages != NULL) {
+      for (i = 0u; i < 4u; ++i) {
+        if (!databind_compiler_output_stage_reserved_empty(stages[i]))
+          goto cleanup;
+        for (j = 0u; j < 4u; ++j)
+          if (strcmp(stages[i], finals[j]) == 0) goto cleanup;
+        for (j = 0u; j < i; ++j)
+          if (strcmp(stages[i], stages[j]) == 0) goto cleanup;
+        write_paths[i] = stages[i];
+      }
+    } else {
+      for (i = 0u; i < 4u; ++i) {
+        if (databind_compiler_output_txn_add(&txn, finals[i]) != 0)
+          goto cleanup;
+        write_paths[i] = txn.items[i].staging_path;
+      }
     }
   }
 
-  header_file = stages != NULL
-      ? fopen(stages[0], "wb")
-      : plugin_open_staging(config->service_header_output, &header_staging);
+  header_file = fopen(write_paths[0], "wb");
   if (header_file == NULL) goto cleanup;
 
-  source_file = stages != NULL
-      ? fopen(stages[1], "wb")
-      : plugin_open_staging(request->output, &source_staging);
+  source_file = fopen(write_paths[1], "wb");
   if (source_file == NULL) goto cleanup;
 
-  client_header_file = stages != NULL
-      ? fopen(stages[2], "wb")
-      : plugin_open_staging(config->client_header_output, &client_header_staging);
+  client_header_file = fopen(write_paths[2], "wb");
   if (client_header_file == NULL) goto cleanup;
 
-  client_source_file = stages != NULL
-      ? fopen(stages[3], "wb")
-      : plugin_open_staging(config->client_source_output, &client_source_staging);
+  client_source_file = fopen(write_paths[3], "wb");
   if (client_source_file == NULL) goto cleanup;
 
   if (contract_only
@@ -1536,33 +1386,13 @@ static int plugin_generate_impl(
                  contract_version)))
     goto cleanup;
 
-  if (!plugin_close_staging(&header_file) ||
-      !plugin_close_staging(&source_file) ||
-      !plugin_close_staging(&client_header_file) ||
-      !plugin_close_staging(&client_source_file))
+  if (!databind_compiler_output_close_file(&header_file) ||
+      !databind_compiler_output_close_file(&source_file) ||
+      !databind_compiler_output_close_file(&client_header_file) ||
+      !databind_compiler_output_close_file(&client_source_file))
     goto cleanup;
 
-  if (stages != NULL) {
-    result = 0;
-    goto cleanup;
-  }
-
-  outputs[0].final_path = config->service_header_output;
-  outputs[0].staging_path = header_staging;
-  outputs[1].final_path = request->output;
-  outputs[1].staging_path = source_staging;
-  outputs[2].final_path = config->client_header_output;
-  outputs[2].staging_path = client_header_staging;
-  outputs[3].final_path = config->client_source_output;
-  outputs[3].staging_path = client_source_staging;
-
-  header_staging = NULL;
-  source_staging = NULL;
-  client_header_staging = NULL;
-  client_source_staging = NULL;
-
-  if (!plugin_commit_output_set(
-          outputs, sizeof(outputs) / sizeof(outputs[0])))
+  if (stages == NULL && databind_compiler_output_txn_commit(&txn) != 0)
     goto cleanup;
 
   result = 0;
@@ -1572,23 +1402,8 @@ cleanup:
   if (source_file != NULL) fclose(source_file);
   if (client_header_file != NULL) fclose(client_header_file);
   if (client_source_file != NULL) fclose(client_source_file);
-
-  if (header_staging != NULL) {
-    plugin_unlink_if_exists(header_staging);
-    free(header_staging);
-  }
-  if (source_staging != NULL) {
-    plugin_unlink_if_exists(source_staging);
-    free(source_staging);
-  }
-  if (client_header_staging != NULL) {
-    plugin_unlink_if_exists(client_header_staging);
-    free(client_header_staging);
-  }
-  if (client_source_staging != NULL) {
-    plugin_unlink_if_exists(client_source_staging);
-    free(client_source_staging);
-  }
+  if (txn.count != 0u && databind_compiler_output_txn_abort(&txn) != 0)
+    result = -1;
 
   databind_compiler_service_native_destroy(&native_ir);
   return result;

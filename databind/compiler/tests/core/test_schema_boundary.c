@@ -1157,4 +1157,28 @@ spec("cpp_contract_render_ir") {
     remove(schema_path);
     remove(output_path);
   }
+
+  it("preserves every attribute in a multi-attribute list [a, b]") {
+    static const char schema[] =
+        "schema MultiAttr;\n"
+        "message Item { [deprecated, c(\"renamed_id\")] uint32 id; }\n";
+    IdlContract *contract = NULL;
+    IdlDiagnostic diagnostic = IDL_DIAGNOSTIC_INIT;
+    const IdlDataDecl *item = NULL;
+    const IdlField *id_field = NULL;
+
+    check_true(idl_contract_parse(schema, sizeof(schema) - 1u,
+                                  &contract, &diagnostic) != 0);
+    check_equal(diagnostic.status, IDL_OK);
+    check_not_null(contract);
+    item = idl_contract_find_data(contract, "Item");
+    check_not_null(item);
+    check_equal(item->field_count, (size_t)1u);
+    id_field = &item->fields[0];
+    check_equal(id_field->annotation_count, (size_t)2u);
+    check_equal(strcmp(id_field->annotations[0].name, "deprecated"), 0);
+    check_equal(strcmp(id_field->annotations[1].name, "c"), 0);
+    check_equal(strcmp(id_field->annotations[1].value, "renamed_id"), 0);
+    idl_contract_destroy(contract);
+  }
 }

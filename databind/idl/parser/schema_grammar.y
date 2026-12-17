@@ -1175,7 +1175,7 @@ attribute_list(A) ::= . { A = NULL; }
 
 attr_items(A) ::= attr_items(B) COMMA attr_item(C). {
     A = B;
-    if (map_add(A, C) != 0) {
+    if (list_add(A, C) != 0) {
         node_free(C);
         grammar_oom(ctx);
     }

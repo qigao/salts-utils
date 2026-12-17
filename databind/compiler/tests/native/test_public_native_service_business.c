@@ -13,16 +13,15 @@ int databind_13_ServiceNative_4_Calc_4_Find(
     AddResponse_t *response,
     databind_13_ServiceNative_4_Calc_4_Find__error *error) {
   if (request == NULL || response == NULL || error == NULL) return -1;
-  *error = (databind_13_ServiceNative_4_Calc_4_Find__error)
-      databind_13_ServiceNative_4_Calc_4_Find__ERROR_INIT;
+  *error = (databind_13_ServiceNative_4_Calc_4_Find__error){0};
   if (request->left == 0u) {
-    error->kind = databind_13_ServiceNative_4_Calc_4_Find__ERROR_1;
-    error->payload.error_1.id = request->scale;
+    error->tag = databind_13_ServiceNative_4_Calc_4_Find__error_error_1;
+    error->as.error_1.id = request->scale;
     return 0;
   }
   if (request->left == 1u) {
-    error->kind = databind_13_ServiceNative_4_Calc_4_Find__ERROR_2;
-    error->payload.error_2.code = request->scale;
+    error->tag = databind_13_ServiceNative_4_Calc_4_Find__error_error_2;
+    error->as.error_2.code = request->scale;
     return 0;
   }
   response->sum = request->left * request->scale;

@@ -142,8 +142,10 @@ suite("DataBind typed-error cleanup runtime success") {
 
     lifecycle_reset();
     check_equal(
-        databind_12_CleanupError_5_Store_4_Read__error_1_init(&payload),
-        DATA_BIND_OK);
+        cmeta_data_value_init_zero(
+            &databind_12_CleanupError_5_Store_4_Read__error_1_cmeta_data,
+            &payload),
+        CMETA_OK);
     check_equal(
         cmeta_data_value_is_zero(
             &cmeta_tstr_cmeta_data, &payload.detail, &detail_zero),
@@ -156,8 +158,10 @@ suite("DataBind typed-error cleanup runtime success") {
     check_true(bytes_zero);
 
     check_equal(
-        databind_12_CleanupError_5_Store_4_Read__error_1_clear(&payload),
-        DATA_BIND_OK);
+        cmeta_data_value_restore_zero(
+            &databind_12_CleanupError_5_Store_4_Read__error_1_cmeta_data,
+            &payload),
+        CMETA_OK);
     check_equal(
         cmeta_data_value_is_zero(
             &cmeta_tstr_cmeta_data, &payload.detail, &detail_zero),
@@ -185,8 +189,8 @@ suite("DataBind typed-error cleanup runtime success") {
     databind_12_CleanupError_5_Store_4_Read__error source = {0};
     databind_12_CleanupError_5_Store_4_Read__error destination = {0};
     const unsigned char bytes[] = {0x11u, 0x22u, 0x33u};
-    const char move_events[] = {'t', 'b', 'm', 'M'};
-    const char cleanup_events[] = {'t', 'b', 'm', 'M', 'B', 'T'};
+    const char move_events[] = {'t', 'b', 'm', 'M', 'B', 'T'};
+    const char cleanup_events[] = {'t', 'b', 'm', 'M', 'B', 'T', 'B', 'T'};
     bool source_detail_zero = false;
     bool source_bytes_zero = false;
     bool destination_detail_zero = true;
@@ -194,72 +198,68 @@ suite("DataBind typed-error cleanup runtime success") {
 
     check_equal(
         databind_12_CleanupError_5_Store_4_Read__error_select(
-            &source, databind_12_CleanupError_5_Store_4_Read__ERROR_1),
-        DATA_BIND_OK);
-    source.payload.error_1.detail = tstr_dup("successful move");
-    check_not_null(source.payload.error_1.detail);
+            &source, databind_12_CleanupError_5_Store_4_Read__error_error_1),
+        CMETA_OK);
+    source.as.error_1.detail = tstr_dup("successful move");
+    check_not_null(source.as.error_1.detail);
     check_equal(
         stl_byte_buffer_resize(
-            &source.payload.error_1.payload, sizeof(bytes)), STL_OK);
-    memcpy(stl_byte_buffer_data(&source.payload.error_1.payload),
+            &source.as.error_1.payload, sizeof(bytes)), STL_OK);
+    memcpy(stl_byte_buffer_data(&source.as.error_1.payload),
            bytes, sizeof(bytes));
 
     lifecycle_reset();
     check_equal(
         databind_12_CleanupError_5_Store_4_Read__error_move(
             &destination, &source),
-        DATA_BIND_OK);
+        CMETA_OK);
     check_equal(
-        source.kind, databind_12_CleanupError_5_Store_4_Read__ERROR_NONE);
+        source.tag, databind_12_CleanupError_5_Store_4_Read__error_None);
     check_equal(
         cmeta_data_value_is_zero(
             &cmeta_tstr_cmeta_data,
-            &source.payload.error_1.detail, &source_detail_zero),
+            &source.as.error_1.detail, &source_detail_zero),
         CMETA_OK);
     check_true(source_detail_zero);
     check_equal(
         cmeta_data_value_is_zero(
             &stl_byte_buffer_cmeta_data,
-            &source.payload.error_1.payload, &source_bytes_zero),
+            &source.as.error_1.payload, &source_bytes_zero),
         CMETA_OK);
     check_true(source_bytes_zero);
-    check_equal(destination.kind,
-                databind_12_CleanupError_5_Store_4_Read__ERROR_1);
+    check_equal(destination.tag,
+                databind_12_CleanupError_5_Store_4_Read__error_error_1);
     check_equal(
         cmeta_data_value_is_zero(
             &cmeta_tstr_cmeta_data,
-            &destination.payload.error_1.detail, &destination_detail_zero),
+            &destination.as.error_1.detail, &destination_detail_zero),
         CMETA_OK);
     check_true(!destination_detail_zero);
-    check_equal(strcmp(destination.payload.error_1.detail, "successful move"), 0);
+    check_equal(strcmp(destination.as.error_1.detail, "successful move"), 0);
     check_equal(
         cmeta_data_value_is_zero(
             &stl_byte_buffer_cmeta_data,
-            &destination.payload.error_1.payload, &destination_bytes_zero),
+            &destination.as.error_1.payload, &destination_bytes_zero),
         CMETA_OK);
     check_true(!destination_bytes_zero);
     check_equal(memcmp(stl_byte_buffer_data(
-                           &destination.payload.error_1.payload),
+                           &destination.as.error_1.payload),
                        bytes, sizeof(bytes)), 0);
 
     check_equal(tstr_init_calls, 1u);
     check_equal(bytes_init_calls, 1u);
     check_equal(tstr_move_calls, 1u);
     check_equal(bytes_move_calls, 1u);
-    check_equal(tstr_restore_calls, 0u);
-    check_equal(bytes_restore_calls, 0u);
+    check_equal(tstr_restore_calls, 1u);
+    check_equal(bytes_restore_calls, 1u);
     check_true(!lifecycle_event_overflow);
     check_equal(lifecycle_event_count, sizeof(move_events));
     check_equal(memcmp(lifecycle_events, move_events, sizeof(move_events)), 0);
 
-    check_equal(
-        databind_12_CleanupError_5_Store_4_Read__error_clear(&source),
-        DATA_BIND_OK);
-    check_equal(
-        databind_12_CleanupError_5_Store_4_Read__error_clear(&destination),
-        DATA_BIND_OK);
-    check_equal(tstr_restore_calls, 1u);
-    check_equal(bytes_restore_calls, 1u);
+    databind_12_CleanupError_5_Store_4_Read__error_destroy(&source);
+    databind_12_CleanupError_5_Store_4_Read__error_destroy(&destination);
+    check_equal(tstr_restore_calls, 2u);
+    check_equal(bytes_restore_calls, 2u);
     check_equal(lifecycle_event_count, sizeof(cleanup_events));
     check_equal(memcmp(lifecycle_events, cleanup_events,
                        sizeof(cleanup_events)), 0);

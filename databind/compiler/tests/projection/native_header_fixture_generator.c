@@ -23,16 +23,43 @@ int main(int argc, char **argv) {
     return databind_native_source_ir_write_header(&value_ir, argv[1]) == 0 ? 0 : 1;
   }
   if (argc == 3 && argv[2][0] == 'v') {
+    databind_native_source_flag_item perm_items[] = {
+        {"Read", UINT64_C(1)},
+        {"Write", UINT64_C(2)},
+        {"Admin", UINT64_C(4)}
+    };
+    databind_native_source_flags perms_flags = {"Perms", 3u, perm_items};
+    databind_native_source_union_case choice_cases[] = {
+        {"code", 1, "uint32_t", DATABIND_NATIVE_TRIVIAL, "cmeta_data_uint32"},
+        {"text", 2, "databind_native_text", DATABIND_NATIVE_OWNED_TEXT,
+         "databind_native_text_cmeta_data"}
+    };
+    databind_native_source_union choice_union = {"Choice", 2u, choice_cases};
     databind_native_source_field value_fields[] = {
         {"count", "uint32_t", 0, 0, DATABIND_NATIVE_TRIVIAL,
-         NULL, 0, NULL, NULL, NULL, NULL, NULL},
+         NULL, 0, NULL, NULL, NULL, NULL, NULL, 0u},
         {"delta", "int16_t", 0, 0, DATABIND_NATIVE_TRIVIAL,
-         NULL, 0, NULL, NULL, NULL, NULL, NULL},
+         NULL, 0, NULL, NULL, NULL, NULL, NULL, 0u},
         {"active", "bool", 0, 0, DATABIND_NATIVE_TRIVIAL,
-         NULL, 0, NULL, NULL, NULL, NULL, NULL}
+         NULL, 0, NULL, NULL, NULL, NULL, NULL, 0u}
     };
-    databind_native_source_record value = {"ValuePacket", 3u, value_fields};
-    databind_native_source_ir value_ir = {1u, &value, "NativeValue", "1"};
+    databind_native_source_field primitive_fields[] = {
+        {"digest", "uint8_t", 0, 0, DATABIND_NATIVE_FIXED_BYTES,
+         NULL, 0, NULL, NULL, NULL, NULL, NULL, 16u},
+        {"lanes", "uint32_t", 0, 0, DATABIND_NATIVE_FIXED_ARRAY,
+         NULL, 0, NULL, NULL, NULL, NULL, NULL, 4u},
+        {"perms", "Perms", 0, 0, DATABIND_NATIVE_FLAGS,
+         NULL, 0, NULL, NULL, NULL, NULL, NULL, 0u},
+        {"choice", "Choice", 0, 0, DATABIND_NATIVE_UNION,
+         NULL, 0, NULL, NULL, NULL, NULL, NULL, 0u}
+    };
+    databind_native_source_record records[] = {
+        {"ValuePacket", 3u, value_fields},
+        {"PrimitiveValue", 4u, primitive_fields}
+    };
+    databind_native_source_ir value_ir = {
+        2u, records, "NativeValue", "1", 1u, &perms_flags, 1u, &choice_union
+    };
     return databind_native_source_ir_write_header(&value_ir, argv[1]) == 0 ? 0 : 1;
   }
   if (argc == 3 && argv[2][0] == 'r') {

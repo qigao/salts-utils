@@ -30,11 +30,13 @@ def main():
         "CMETA_TYPE_MATCHES(",
         "CMETA_IMPLEMENTS(",
         "CMETA_COMPONENT_PROVIDES",
-        "salts_component_provider_binding",
+        "salts_configurator_provider_binding",
+        "SALTS_CONFIGURATOR_PROVIDER_BINDING_ABI_VERSION",
+        "salts_service_host_provider",
         "WasmRuntime.Calculator",
         "cmeta_object_borrow(",
-        "SALTS_COMPONENT_PROVIDER_CONTRACT_ID",
-        "SALTS_COMPONENT_PROVIDER_CONTRACT_VERSION",
+        "SALTS_SERVICE_HOST_PROVIDER_CONTRACT_ID",
+        "SALTS_SERVICE_HOST_PROVIDER_CONTRACT_VERSION",
         "CMETA_PLUGIN_DECLARE(",
     ):
         if token not in source:

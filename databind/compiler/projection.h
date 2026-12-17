@@ -6,6 +6,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -160,6 +161,49 @@ int databind_compiler_projection_run(
     size_t request_count,
     const databind_compiler_projection_backend *backends,
     size_t backend_count);
+
+/*
+ * Shared compiler output staging and atomic publish/rollback transaction.
+ *
+ * Every stage and backup is an exclusive O_EXCL + UUID sibling file in the
+ * destination directory so rename stays atomic and never clobbers concurrent
+ * files or crosses legacy Windows path limits with nested suffixes.
+ */
+enum { DATABIND_COMPILER_TXN_OUTPUT_LIMIT = 32u };
+
+typedef struct databind_compiler_staged_output {
+  const char *final_path;
+  char *staging_path;
+  char *backup_path;
+  int backup_reserved;
+  int had_original;
+  int original_moved;
+  int published;
+} databind_compiler_staged_output;
+
+typedef struct databind_compiler_output_txn {
+  databind_compiler_staged_output items[DATABIND_COMPILER_TXN_OUTPUT_LIMIT];
+  size_t count;
+} databind_compiler_output_txn;
+
+int databind_compiler_create_temporary_output(
+    const char *output_path,
+    char **out_temporary_path,
+    FILE **out_file);
+
+int databind_compiler_output_txn_add(
+    databind_compiler_output_txn *txn,
+    const char *final_path);
+
+int databind_compiler_output_txn_commit(
+    databind_compiler_output_txn *txn);
+
+int databind_compiler_output_txn_abort(
+    databind_compiler_output_txn *txn);
+
+int databind_compiler_output_stage_reserved_empty(const char *path);
+
+int databind_compiler_output_close_file(FILE **file);
 
 #ifdef __cplusplus
 }

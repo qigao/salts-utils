@@ -23,10 +23,10 @@ static_assert(
 
 int main() {
   Client client = ERRORPLUGIN_STOREPLUGIN_PLUGIN_CLIENT_INIT;
-  Error error = databind_11_ErrorPlugin_5_Store_4_Read__ERROR_INIT;
+  Error error = {};
   return client.registry == nullptr &&
-                 error.kind ==
-                     databind_11_ErrorPlugin_5_Store_4_Read__ERROR_NONE
+                 error.tag ==
+                     databind_11_ErrorPlugin_5_Store_4_Read__error_None
              ? 0
              : 1;
 }

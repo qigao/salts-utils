@@ -140,7 +140,7 @@ CMETA_DEFINE_DATA_TRAITS({{native_enum_symbol}}, {{native_enum_symbol}}DataProvi
 static const cmeta_type_identity {{native_enum_symbol}}Id =
     CMETA_TYPE_ID_ATOM_INIT("tbe.native.{{schema.schema_name}}.{{enum_name}}_t");
 static const cmeta_type_desc {{native_enum_symbol}}Type = {
-    "{{enum_name}}_t", sizeof({{enum_name}}_t), _Alignof({{enum_name}}_t),
+    "{{enum_name}}_t", sizeof({{enum_name}}_t), CMETA_ALIGNOF({{enum_name}}_t),
     CMETA_T_INTEGER, NULL,
     {{#native_enum_supported}}&cmeta_traits_{{native_enum_symbol}}{{/native_enum_supported}}{{^native_enum_supported}}NULL{{/native_enum_supported}},
     &{{native_enum_symbol}}Id
@@ -264,7 +264,7 @@ CMETA_DEFINE_DATA_TRAITS({{name}}, &{{name}}_CMETA_DATA);
 static const cmeta_type_identity {{name}}_CMETA_ID =
     CMETA_TYPE_ID_ATOM_INIT("tbe.native.{{schema.schema_name}}.{{name}}_t");
 {{#cmeta_graph_supported}}TBE_GENERATED_API {{/cmeta_graph_supported}}{{^cmeta_graph_supported}}static {{/cmeta_graph_supported}}const cmeta_type_desc {{name}}_CMETA_TYPE = {
-    "{{name}}_t", sizeof({{name}}_t), _Alignof({{name}}_t),
+    "{{name}}_t", sizeof({{name}}_t), CMETA_ALIGNOF({{name}}_t),
     CMETA_T_OBJECT, NULL,
     {{#cmeta_lifecycle_supported}}&cmeta_traits_{{name}}{{/cmeta_lifecycle_supported}}{{^cmeta_lifecycle_supported}}NULL{{/cmeta_lifecycle_supported}},
     &{{name}}_CMETA_ID
@@ -286,14 +286,14 @@ static const cmeta_declared_type {{native_declared_type_symbol}} = {
 {{/fields}}
 #define {{name}}_CMETA_FIELD_SCHEMA(M) \
 {{#fields}}{{#cmeta_schema_first}}    Schema(M, \
-{{/cmeta_schema_first}}        ({{cmeta_field_index}}, {{owner_name}}, {{c_name}}, "{{name}}", "{{native_c_type}}", {{#native_c_type}}_Alignof({{native_c_type}}){{/native_c_type}}{{^native_c_type}}1u{{/native_c_type}}, {{#native_type_symbol}}&{{native_type_symbol}}{{/native_type_symbol}}{{^native_type_symbol}}NULL{{/native_type_symbol}}, {{#native_data_symbol}}&{{native_data_symbol}}{{/native_data_symbol}}{{^native_data_symbol}}NULL{{/native_data_symbol}}, {{#native_declared_type_symbol}}&{{native_declared_type_symbol}}{{/native_declared_type_symbol}}{{^native_declared_type_symbol}}NULL{{/native_declared_type_symbol}}){{#cmeta_schema_last}}){{/cmeta_schema_last}}{{^cmeta_schema_last}},{{/cmeta_schema_last}} \
+{{/cmeta_schema_first}}        ({{cmeta_field_index}}, {{owner_name}}, {{c_name}}, "{{name}}", "{{native_c_type}}", {{#native_c_type}}CMETA_ALIGNOF({{native_c_type}}){{/native_c_type}}{{^native_c_type}}1u{{/native_c_type}}, {{#native_type_symbol}}&{{native_type_symbol}}{{/native_type_symbol}}{{^native_type_symbol}}NULL{{/native_type_symbol}}, {{#native_data_symbol}}&{{native_data_symbol}}{{/native_data_symbol}}{{^native_data_symbol}}NULL{{/native_data_symbol}}, {{#native_declared_type_symbol}}&{{native_declared_type_symbol}}{{/native_declared_type_symbol}}{{^native_declared_type_symbol}}NULL{{/native_declared_type_symbol}}){{#cmeta_schema_last}}){{/cmeta_schema_last}}{{^cmeta_schema_last}},{{/cmeta_schema_last}} \
 {{/fields}}
 
 enum { {{name}}_CMETA_FIELD_COUNT = 0 Replay({{name}}_CMETA_FIELD_SCHEMA, DATABIND_RECORD_COUNT) };
 static cmeta_field_desc {{name}}_CMETA_LAYOUT_FIELDS[{{name}}_CMETA_FIELD_COUNT ? {{name}}_CMETA_FIELD_COUNT : 1u];
 static cmeta_data_field_desc {{name}}_CMETA_FIELDS[{{name}}_CMETA_FIELD_COUNT ? {{name}}_CMETA_FIELD_COUNT : 1u];
 static const cmeta_struct_desc {{name}}_CMETA_LAYOUT = {
-    "{{name}}_t", sizeof({{name}}_t), _Alignof({{name}}_t),
+    "{{name}}_t", sizeof({{name}}_t), CMETA_ALIGNOF({{name}}_t),
     {{name}}_CMETA_LAYOUT_FIELDS, {{name}}_CMETA_FIELD_COUNT
 };
 static void {{name}}_CMETA_INIT_FIELDS(void) {

@@ -106,7 +106,7 @@ DataBindStatus data_bind_service_native_error_restore_zero(
   unsigned char *base = (unsigned char *)error_envelope;
   const DataBindNativeErrorBinding *active = NULL;
   const cmeta_data_desc *active_data = NULL;
-  uint32_t kind = 0u;
+  int64_t tag = 0;
   size_t i;
 
   service_native_error_clear(error);
@@ -136,7 +136,7 @@ DataBindStatus data_bind_service_native_error_restore_zero(
   if (binding->errors == NULL ||
       binding->error_count > UINT32_MAX ||
       binding->error_envelope_bytes == 0u ||
-      binding->error_kind_bytes != sizeof(uint32_t) ||
+      binding->error_kind_bytes != sizeof(int64_t) ||
       binding->error_kind_offset > binding->error_envelope_bytes ||
       binding->error_envelope_bytes - binding->error_kind_offset <
           binding->error_kind_bytes)
@@ -171,13 +171,15 @@ DataBindStatus data_bind_service_native_error_restore_zero(
           "Typed-error variant metadata is not canonical");
   }
 
-  memcpy(&kind, base + binding->error_kind_offset, sizeof(kind));
-  if (kind == 0u) return DATA_BIND_OK;
+  memcpy(&tag, base + binding->error_kind_offset, sizeof(tag));
+  if (tag == 0) return DATA_BIND_OK;
 
-  for (i = 0u; i < binding->error_count; ++i) {
-    if (binding->errors[i].kind_value == kind) {
-      active = &binding->errors[i];
-      break;
+  if (tag > 0 && (uint64_t)tag <= UINT32_MAX) {
+    for (i = 0u; i < binding->error_count; ++i) {
+      if ((int64_t)binding->errors[i].kind_value == tag) {
+        active = &binding->errors[i];
+        break;
+      }
     }
   }
   if (active == NULL)
@@ -975,7 +977,7 @@ static DataBindStatus plan_compile_errors(
       native->error_count != operation->error_count ||
       native->error_param_index >= native->function->param_count ||
       native->error_envelope_bytes == 0u ||
-      native->error_kind_bytes != sizeof(uint32_t) ||
+      native->error_kind_bytes != sizeof(int64_t) ||
       native->error_kind_offset > native->error_envelope_bytes ||
       native->error_envelope_bytes - native->error_kind_offset <
           native->error_kind_bytes)
@@ -2658,7 +2660,7 @@ static DataBindStatus plan_read_typed_error_kind(
     const DataBindBindingPlan *plan, const DataBindBindingCallFrame *frame,
     uint32_t *out_kind, DataBindBindingPlanDiagnostic *diagnostic) {
   const unsigned char *base;
-  uint32_t kind = 0u;
+  int64_t tag = 0;
 
   if (out_kind == NULL)
     return plan_diag_fail(diagnostic, DATA_BIND_ERR_INVALID_ARG, NULL, NULL,
@@ -2666,7 +2668,7 @@ static DataBindStatus plan_read_typed_error_kind(
   *out_kind = 0u;
   if (!plan->has_error_param) return DATA_BIND_OK;
 
-  if (plan->error_kind_bytes != sizeof(kind) ||
+  if (plan->error_kind_bytes != sizeof(tag) ||
       plan->error_param_index >= frame->param_count ||
       frame->params == NULL || frame->param_bytes == NULL ||
       frame->params[plan->error_param_index] == NULL ||
@@ -2678,15 +2680,16 @@ static DataBindStatus plan_read_typed_error_kind(
         "Typed-error envelope staging storage is unavailable");
 
   base = (const unsigned char *)frame->params[plan->error_param_index];
-  memcpy(&kind, base + plan->error_kind_offset, sizeof(kind));
-  if (kind > plan->error_count)
+  memcpy(&tag, base + plan->error_kind_offset, sizeof(tag));
+  if (tag < 0 || (uint64_t)tag > plan->error_count ||
+      (uint64_t)tag > UINT32_MAX)
     return plan_diag_fail(
         diagnostic, DATA_BIND_ERR_SCHEMA, NULL,
         plan->function->params[plan->error_param_index].name,
-        "Typed-error kind %u is outside the compiled throws contract",
-        (unsigned)kind);
+        "Typed-error tag %lld is outside the compiled throws contract",
+        (long long)tag);
 
-  *out_kind = kind;
+  *out_kind = (uint32_t)tag;
   return DATA_BIND_OK;
 }
 
@@ -2916,7 +2919,7 @@ DataBindStatus data_bind_binding_plan_bind_outcome(
     unsigned char *envelope;
     void *payload;
     size_t payload_bytes;
-    uint32_t kind;
+    int64_t tag;
 
     if (!plan->has_error_param ||
         outcome->native_status != 0 ||
@@ -2994,8 +2997,8 @@ DataBindStatus data_bind_binding_plan_bind_outcome(
       goto typed_error_fail;
     }
 
-    kind = (uint32_t)(outcome->typed_error_index + 1u);
-    memcpy(envelope + plan->error_kind_offset, &kind, sizeof(kind));
+    tag = (int64_t)(outcome->typed_error_index + 1u);
+    memcpy(envelope + plan->error_kind_offset, &tag, sizeof(tag));
     plan_diag_clear(diagnostic);
     return DATA_BIND_OK;
 

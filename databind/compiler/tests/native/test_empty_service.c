@@ -71,13 +71,12 @@ spec("DataBind empty Service messages") {
 
   it("binds empty request and response roots with typed errors") {
     Empty_t request = {0}, response = {0};
-    databind_12_EmptyService_5_Probe_4_Ping__error outcome =
-        databind_12_EmptyService_5_Probe_4_Ping__ERROR_INIT;
+    databind_12_EmptyService_5_Probe_4_Ping__error outcome = {0};
     check_equal(sizeof(request), (size_t)1u);
     check_empty_service("Ping", databind_12_EmptyService_5_Probe_4_Ping__databind_native_binding,
         databind_12_EmptyService_5_Probe_4_Ping__databind_execution(),
         &request, &response, &outcome, 0u, 0u);
-    check_equal(outcome.kind, 0u);
+    check_equal(outcome.tag, 0);
   }
 
   it("binds an empty request to a populated status response") {

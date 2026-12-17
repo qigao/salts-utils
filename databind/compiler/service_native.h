@@ -20,7 +20,9 @@ typedef databind_compiler_message_native_state
 
 typedef struct databind_compiler_service_native_error_field {
   char *member_name;
+  char *c_type;
   char *native_data_symbol;
+  size_t fixed_bytes_length;
 } databind_compiler_service_native_error_field;
 
 typedef struct databind_compiler_service_native_error {

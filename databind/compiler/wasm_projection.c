@@ -10,7 +10,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 typedef struct wasm_buffer {
   unsigned char *data;
@@ -1263,18 +1262,6 @@ static int wasm_write_host_header_adapter(
   return wasm_write_host_header(file, config, views, view_count);
 }
 
-/* Stages are exclusive zero-byte reservations owned by the compiler.
- * Never overwrite a pre-populated file or a non-regular path. */
-static int wasm_stage_reserved_empty(const char *path) {
-  struct stat info;
-  if (path == NULL || stat(path, &info) != 0) return 0;
-#ifdef _WIN32
-  return (info.st_mode & _S_IFMT) == _S_IFREG && info.st_size == 0;
-#else
-  return S_ISREG(info.st_mode) && info.st_size == 0;
-#endif
-}
-
 /* Render the complete Wasm artifact set into coordinator-owned stage paths.
  * The config retains final names for semantic identifiers and includes.
  * On failure the coordinator owns removal of any partially written stages.
@@ -1319,7 +1306,7 @@ int databind_compiler_wasm_render_staged(
         return -1;
   }
   for (i = 0u; i < 4u; ++i)
-    if (!wasm_stage_reserved_empty(paths[i])) return -1;
+    if (!databind_compiler_output_stage_reserved_empty(paths[i])) return -1;
   return wasm_generate_impl(input, request, NULL, paths);
 }
 
@@ -1335,6 +1322,8 @@ static int wasm_generate_impl(
   (void)context;
   const IdlComponent *component;
   databind_compiler_service_native_ir ir = {0};
+  databind_compiler_output_txn txn = {0};
+  const char *write_paths[4] = {0};
   wasm_operation_view *views = NULL;
   size_t view_count = 0u;
   unsigned char *core_module = NULL;
@@ -1388,42 +1377,47 @@ static int wasm_generate_impl(
           core_module, core_module_size, &component_binary))
     goto cleanup;
 
+  if (stages != NULL) {
+    size_t k;
+    for (k = 0u; k < 4u; ++k) write_paths[k] = stages[k];
+  } else {
+    const char *finals[4] = {
+        request->output, config->host_header_output,
+        config->host_source_output, config->guest_header_output};
+    size_t k;
+    for (k = 0u; k < 4u; ++k) {
+      if (databind_compiler_output_txn_add(&txn, finals[k]) != 0)
+        goto cleanup;
+      write_paths[k] = txn.items[k].staging_path;
+    }
+  }
+
   if (!wasm_write_file(
-          stages != NULL ? stages[0] : request->output,
-          component_binary.data, component_binary.size) ||
+          write_paths[0], component_binary.data, component_binary.size) ||
       !wasm_write_text_output(
-          stages != NULL ? stages[1] : config->host_header_output,
-          wasm_write_host_header_adapter,
+          write_paths[1], wasm_write_host_header_adapter,
           input->contract, &rendering_config, views, view_count) ||
       !wasm_write_text_output(
-          stages != NULL ? stages[2] : config->host_source_output,
-          wasm_write_host_source,
+          write_paths[2], wasm_write_host_source,
           input->contract, &rendering_config, views, view_count) ||
       !wasm_write_text_output(
-          stages != NULL ? stages[3] : config->guest_header_output,
-          wasm_write_guest_header,
+          write_paths[3], wasm_write_guest_header,
           input->contract, &rendering_config, views, view_count))
+    goto cleanup;
+
+  if (stages == NULL && databind_compiler_output_txn_commit(&txn) != 0)
     goto cleanup;
 
   ok = 1;
 
 cleanup:
-  if (!ok) {
-    if (stages != NULL) {
-      size_t k;
-      for (k = 0u; k < 4u; ++k)
-        if (stages[k] != NULL) (void)fs_unlink(stages[k]);
-    } else if (request != NULL && request->output != NULL)
-      (void)fs_unlink(request->output);
-    if (stages == NULL && config != NULL) {
-      if (config->host_header_output != NULL)
-        (void)fs_unlink(config->host_header_output);
-      if (config->host_source_output != NULL)
-        (void)fs_unlink(config->host_source_output);
-      if (config->guest_header_output != NULL)
-        (void)fs_unlink(config->guest_header_output);
-    }
+  if (!ok && stages != NULL) {
+    size_t k;
+    for (k = 0u; k < 4u; ++k)
+      if (stages[k] != NULL) (void)fs_unlink(stages[k]);
   }
+  if (txn.count != 0u && databind_compiler_output_txn_abort(&txn) != 0)
+    ok = 0;
   wasm_buffer_destroy(&component_binary);
   free(core_module);
   free(views);

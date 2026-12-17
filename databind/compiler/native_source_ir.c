@@ -1,61 +1,125 @@
 #include "native_source_ir.h"
 
+#include "schema_cmeta.h"
+#include <cmeta/core_data.h>
+
+#include <errno.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct native_scalar_map {
-  const char *idl;
-  const char *c;
-} native_scalar_map;
-
-static const native_scalar_map NATIVE_SCALARS[] = {
-    {"uint8", "uint8_t"}, {"uint16", "uint16_t"},
-    {"uint32", "uint32_t"}, {"uint64", "uint64_t"},
-    {"int8", "int8_t"}, {"int16", "int16_t"},
-    {"int32", "int32_t"}, {"int64", "int64_t"},
-    {"bool", "bool"}, {"float", "float"}, {"double", "double"},
-    {"u8", "uint8_t"}, {"u16", "uint16_t"},
-    {"u32", "uint32_t"}, {"u64", "uint64_t"},
-    {"i8", "int8_t"}, {"i16", "int16_t"},
-    {"i32", "int32_t"}, {"i64", "int64_t"},
-    {"f32", "float"}, {"f64", "double"},
+enum {
+  DATABIND_NATIVE_FIXED_EXTENT_MAX = 65536u,
+  DATABIND_NATIVE_CMETA_PP_LIMIT = 16u
 };
 
-static const char *native_scalar(const char *type) {
-  size_t i;
-  if (type == NULL) return NULL;
-  for (i = 0u; i < sizeof(NATIVE_SCALARS)/sizeof(NATIVE_SCALARS[0]); ++i)
-    if (strcmp(type, NATIVE_SCALARS[i].idl) == 0)
-      return NATIVE_SCALARS[i].c;
-  return NULL;
+typedef struct native_scalar_desc {
+  const char *c_type;
+  const char *cmeta_type_symbol;
+  const char *cmeta_data_symbol;
+} native_scalar_desc;
+
+/* Resolve every IDL scalar alias and canonical C fixed-width type through
+ * schema_cmeta_builtin_data() so NativeSourceIR never maintains a private
+ * scalar alias table. Only C11 self-contained scalars are admitted here;
+ * domain types like uuid stay fail-closed until explicitly projected. */
+static int native_scalar_from_data(
+    const cmeta_data_desc *data, native_scalar_desc *out) {
+  if (data == NULL || out == NULL) return 0;
+  if (cmeta_data_desc_equal(data, &cmeta_data_bool)) {
+    *out = (native_scalar_desc){"bool", "cmeta_type_bool", "cmeta_data_bool"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_int8)) {
+    *out = (native_scalar_desc){"int8_t", "cmeta_type_int8", "cmeta_data_int8"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_uint8)) {
+    *out = (native_scalar_desc){"uint8_t", "cmeta_type_uint8", "cmeta_data_uint8"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_int16)) {
+    *out = (native_scalar_desc){"int16_t", "cmeta_type_int16", "cmeta_data_int16"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_uint16)) {
+    *out = (native_scalar_desc){"uint16_t", "cmeta_type_uint16", "cmeta_data_uint16"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_int32)) {
+    *out = (native_scalar_desc){"int32_t", "cmeta_type_int32", "cmeta_data_int32"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_uint32)) {
+    *out = (native_scalar_desc){"uint32_t", "cmeta_type_uint32", "cmeta_data_uint32"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_int64)) {
+    *out = (native_scalar_desc){"int64_t", "cmeta_type_int64", "cmeta_data_int64"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_uint64)) {
+    *out = (native_scalar_desc){"uint64_t", "cmeta_type_uint64", "cmeta_data_uint64"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_float)) {
+    *out = (native_scalar_desc){"float", "cmeta_type_float", "cmeta_data_float"};
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_double)) {
+    *out = (native_scalar_desc){"double", "cmeta_type_double", "cmeta_data_double"};
+    return 1;
+  }
+  return 0;
 }
 
-/* These spellings are the exported Salts CMeta scalar descriptors, not
- * compiler-owned substitutes. A type without a canonical descriptor stays
- * unadmitted until an explicit provider contract exists. */
+static int native_scalar_lookup(const char *type, native_scalar_desc *out) {
+  if (type == NULL || out == NULL) return 0;
+  return native_scalar_from_data(schema_cmeta_builtin_data(type), out);
+}
+
+static const char *native_scalar(const char *type) {
+  native_scalar_desc desc;
+  return native_scalar_lookup(type, &desc) ? desc.c_type : NULL;
+}
+
 static const char *native_sequence_cmeta_symbol(const char *type) {
-  static const native_scalar_map descriptors[] = {
-      {"int8", "cmeta_type_int8"}, {"i8", "cmeta_type_int8"},
-      {"uint8", "cmeta_type_uint8"}, {"u8", "cmeta_type_uint8"},
-      {"int16", "cmeta_type_int16"}, {"i16", "cmeta_type_int16"},
-      {"uint16", "cmeta_type_uint16"}, {"u16", "cmeta_type_uint16"},
-      {"int32", "cmeta_type_int32"}, {"i32", "cmeta_type_int32"},
-      {"uint32", "cmeta_type_uint32"}, {"u32", "cmeta_type_uint32"},
-      {"int64", "cmeta_type_int64"}, {"i64", "cmeta_type_int64"},
-      {"uint64", "cmeta_type_uint64"}, {"u64", "cmeta_type_uint64"},
-      {"bool", "cmeta_type_bool"},
-      {"float", "cmeta_type_float"}, {"f32", "cmeta_type_float"},
-      {"double", "cmeta_type_double"}, {"f64", "cmeta_type_double"},
-  };
-  size_t i;
+  native_scalar_desc desc;
   if (type == NULL) return NULL;
   if (strcmp(type, "string") == 0) return "databind_native_text_cmeta_type";
   if (strcmp(type, "bytes") == 0) return "databind_native_bytes_cmeta_type";
-  for (i = 0u; i < sizeof(descriptors) / sizeof(descriptors[0]); ++i)
-    if (strcmp(type, descriptors[i].idl) == 0) return descriptors[i].c;
-  return NULL;
+  return native_scalar_lookup(type, &desc) ? desc.cmeta_type_symbol : NULL;
+}
+
+static int native_parse_fixed_extent(const char *text, size_t *out) {
+  const unsigned char *p;
+  unsigned long long value;
+  char *end = NULL;
+  if (text == NULL || text[0] == '\0' || out == NULL) return 0;
+  for (p = (const unsigned char *)text; *p != '\0'; ++p)
+    if (*p < '0' || *p > '9') return 0;
+  errno = 0;
+  value = strtoull(text, &end, 10);
+  if (errno == ERANGE || end == NULL || *end != '\0' ||
+      value == 0ull || value > DATABIND_NATIVE_FIXED_EXTENT_MAX)
+    return 0;
+  *out = (size_t)value;
+  return 1;
+}
+
+static int native_parse_flag_bits(const char *text, uint64_t *out) {
+  unsigned long long value;
+  char *end = NULL;
+  if (text == NULL || text[0] == '\0' || text[0] == '-' || text[0] == '+' ||
+      out == NULL)
+    return 0;
+  errno = 0;
+  value = strtoull(text, &end, 0);
+  if (errno == ERANGE || end == NULL || *end != '\0') return 0;
+  *out = (uint64_t)value;
+  return 1;
 }
 
 /* Build an ownership plan even for types the current renderer cannot emit.
@@ -65,7 +129,7 @@ static int native_field_ownership(
   size_t i;
   if (field->collection_kind != IDL_COLLECTION_NONE) {
     switch (field->collection_kind) {
-      case IDL_COLLECTION_ARRAY:
+      case IDL_COLLECTION_ARRAY: return DATABIND_NATIVE_FIXED_ARRAY;
       case IDL_COLLECTION_LIST: return DATABIND_NATIVE_OWNED_SEQUENCE;
       case IDL_COLLECTION_SET: return DATABIND_NATIVE_OWNED_SET;
       case IDL_COLLECTION_MAP: return DATABIND_NATIVE_OWNED_MAP;
@@ -75,14 +139,20 @@ static int native_field_ownership(
   if (native_scalar(field->type_name) != NULL) return DATABIND_NATIVE_TRIVIAL;
   if (field->type_name == NULL) return -1;
   if (strcmp(field->type_name, "string") == 0)
-    return DATABIND_NATIVE_OWNED_TEXT;
+    return field->length == NULL ? DATABIND_NATIVE_OWNED_TEXT : -1;
   if (strcmp(field->type_name, "bytes") == 0)
-    return DATABIND_NATIVE_OWNED_BYTES;
+    return field->length != NULL ? DATABIND_NATIVE_FIXED_BYTES
+                                 : DATABIND_NATIVE_OWNED_BYTES;
   for (i = 0u; i < contract->data_count; ++i) {
     const IdlDataDecl *decl = &contract->data[i];
-    if (decl->name != NULL && strcmp(decl->name, field->type_name) == 0 &&
-        (decl->kind == IDL_DATA_MESSAGE || decl->kind == IDL_DATA_COMPOSITE))
+    if (decl->name == NULL || strcmp(decl->name, field->type_name) != 0)
+      continue;
+    if (decl->kind == IDL_DATA_MESSAGE || decl->kind == IDL_DATA_COMPOSITE)
       return DATABIND_NATIVE_OWNED_RECORD;
+    if (decl->kind == IDL_DATA_ENUM && decl->flags != 0)
+      return DATABIND_NATIVE_FLAGS;
+    if (decl->kind == IDL_DATA_UNION)
+      return DATABIND_NATIVE_UNION;
   }
   return -1;
 }
@@ -179,6 +249,26 @@ static int native_record_declared(const databind_native_source_ir *ir,
   return 0;
 }
 
+static int native_flags_declared(const databind_native_source_ir *ir,
+                                 const char *name) {
+  size_t i;
+  if (ir == NULL || name == NULL) return 0;
+  for (i = 0u; i < ir->flags_count; ++i)
+    if (ir->flags[i].name != NULL && strcmp(ir->flags[i].name, name) == 0)
+      return 1;
+  return 0;
+}
+
+static int native_union_declared(const databind_native_source_ir *ir,
+                                 const char *name) {
+  size_t i;
+  if (ir == NULL || name == NULL) return 0;
+  for (i = 0u; i < ir->union_count; ++i)
+    if (ir->unions[i].name != NULL && strcmp(ir->unions[i].name, name) == 0)
+      return 1;
+  return 0;
+}
+
 static const char *native_collection_c_type(
     const databind_native_source_ir *ir, const char *type_name,
     const char *cmeta_symbol) {
@@ -190,19 +280,12 @@ static const char *native_collection_c_type(
     if (native_record_declared(ir, type_name)) return type_name;
   }
   if (cmeta_symbol != NULL) {
-    static const native_scalar_map by_symbol[] = {
-        {"cmeta_type_int8", "int8_t"}, {"cmeta_type_uint8", "uint8_t"},
-        {"cmeta_type_int16", "int16_t"}, {"cmeta_type_uint16", "uint16_t"},
-        {"cmeta_type_int32", "int32_t"}, {"cmeta_type_uint32", "uint32_t"},
-        {"cmeta_type_int64", "int64_t"}, {"cmeta_type_uint64", "uint64_t"},
-        {"cmeta_type_bool", "bool"},
-        {"cmeta_type_float", "float"}, {"cmeta_type_double", "double"},
-        {"databind_native_text_cmeta_type", "databind_native_text"},
-        {"databind_native_bytes_cmeta_type", "databind_native_bytes"},
-    };
-    size_t i;
-    for (i = 0u; i < sizeof(by_symbol) / sizeof(by_symbol[0]); ++i)
-      if (strcmp(cmeta_symbol, by_symbol[i].idl) == 0) return by_symbol[i].c;
+    if (strcmp(cmeta_symbol, "databind_native_text_cmeta_type") == 0)
+      return "databind_native_text";
+    if (strcmp(cmeta_symbol, "databind_native_bytes_cmeta_type") == 0)
+      return "databind_native_bytes";
+    if (strncmp(cmeta_symbol, "cmeta_type_", 11u) == 0)
+      return native_scalar(cmeta_symbol + 11u);
   }
   return NULL;
 }
@@ -245,6 +328,12 @@ void databind_native_source_ir_destroy(databind_native_source_ir *ir) {
   for (i = 0u; i < ir->record_count; ++i)
     free(ir->records[i].fields);
   free(ir->records);
+  for (i = 0u; i < ir->flags_count; ++i)
+    free(ir->flags[i].items);
+  free(ir->flags);
+  for (i = 0u; i < ir->union_count; ++i)
+    free(ir->unions[i].cases);
+  free(ir->unions);
   *ir = (databind_native_source_ir){0};
 }
 
@@ -252,12 +341,15 @@ int databind_native_source_ir_build_diagnosed(
     const IdlContract *contract,
     databind_native_source_ir *out,
     databind_native_source_diagnostic *diagnostic) {
-  size_t i, j, count = 0u, index = 0u;
+  size_t i, j;
+  size_t record_count = 0u, flags_count = 0u, union_count = 0u;
+  size_t record_index = 0u, flags_index = 0u, union_index = 0u;
   databind_native_source_ir plan = {0};
   native_diag_clear(diagnostic);
   if (contract == NULL || out == NULL || out->records != NULL ||
       out->record_count != 0u || out->schema_name != NULL ||
-      out->schema_version != NULL)
+      out->schema_version != NULL || out->flags != NULL ||
+      out->flags_count != 0u || out->unions != NULL || out->union_count != 0u)
     return native_diag_fail(diagnostic, NULL, NULL,
                             "invalid NativeSourceIR build arguments");
   if (contract->name == NULL || contract->name[0] == '\0')
@@ -266,108 +358,281 @@ int databind_native_source_ir_build_diagnosed(
         "Contract-only C requires an explicit 'schema <Name>;' declaration");
   for (i = 0u; i < contract->data_count; ++i) {
     const IdlDataDecl *decl = &contract->data[i];
-    if (decl->kind != IDL_DATA_MESSAGE && decl->kind != IDL_DATA_COMPOSITE)
+    if (decl->kind == IDL_DATA_MESSAGE || decl->kind == IDL_DATA_COMPOSITE) {
+      ++record_count;
+    } else if (decl->kind == IDL_DATA_ENUM && decl->flags != 0) {
+      ++flags_count;
+    } else if (decl->kind == IDL_DATA_UNION) {
+      ++union_count;
+    } else {
       return native_diag_fail(
           diagnostic, decl->name, NULL,
-          "declaration kind is not admitted by NativeSourceIR (use --binary-codec for enum/group/union wire types)");
-    ++count;
+          "declaration kind is not admitted by NativeSourceIR (use --binary-codec for enum/group wire types)");
+    }
   }
-  if (count > SIZE_MAX / sizeof(*plan.records))
+  if (record_count > SIZE_MAX / sizeof(*plan.records) ||
+      flags_count > SIZE_MAX / sizeof(*plan.flags) ||
+      union_count > SIZE_MAX / sizeof(*plan.unions))
     return native_diag_fail(diagnostic, NULL, NULL,
-                            "record count overflows allocation size");
-  plan.records = (databind_native_source_record *)calloc(
-      count != 0u ? count : 1u, sizeof(*plan.records));
-  if (plan.records == NULL)
-    return native_diag_fail(diagnostic, NULL, NULL,
-                            "out of memory allocating native records");
-  plan.record_count = count;
+                            "declaration count overflows allocation size");
+  if (record_count != 0u) {
+    plan.records = (databind_native_source_record *)calloc(
+        record_count, sizeof(*plan.records));
+    if (plan.records == NULL)
+      return native_diag_fail(diagnostic, NULL, NULL,
+                              "out of memory allocating native records");
+  }
+  if (flags_count != 0u) {
+    plan.flags = (databind_native_source_flags *)calloc(
+        flags_count, sizeof(*plan.flags));
+    if (plan.flags == NULL) {
+      native_diag_fail(diagnostic, NULL, NULL,
+                       "out of memory allocating native flags");
+      goto fail;
+    }
+  }
+  if (union_count != 0u) {
+    plan.unions = (databind_native_source_union *)calloc(
+        union_count, sizeof(*plan.unions));
+    if (plan.unions == NULL) {
+      native_diag_fail(diagnostic, NULL, NULL,
+                       "out of memory allocating native unions");
+      goto fail;
+    }
+  }
+  plan.record_count = record_count;
+  plan.flags_count = flags_count;
+  plan.union_count = union_count;
   plan.schema_name = contract->name;
   plan.schema_version = contract->version;
+
   for (i = 0u; i < contract->data_count; ++i) {
     const IdlDataDecl *decl = &contract->data[i];
-    databind_native_source_record *record = &plan.records[index++];
-    if (decl->name == NULL || decl->name[0] == '\0' ||
-        decl->field_count > SIZE_MAX / sizeof(*record->fields)) {
-      native_diag_fail(diagnostic, decl->name, NULL,
-                       "invalid record name or field count");
-      goto fail;
-    }
-    record->name = decl->name;
-    record->field_count = decl->field_count;
-    record->fields = (databind_native_source_field *)calloc(
-        decl->field_count != 0u ? decl->field_count : 1u,
-        sizeof(*record->fields));
-    if (record->fields == NULL) {
-      native_diag_fail(diagnostic, decl->name, NULL,
-                       "out of memory allocating native fields");
-      goto fail;
-    }
-    for (j = 0u; j < decl->field_count; ++j) {
-      const IdlField *field = &decl->fields[j];
-      const int ownership = native_field_ownership(contract, field);
-      const char *type = native_scalar(field->type_name);
-      if (field->name == NULL || field->name[0] == '\0') {
-        native_diag_fail(diagnostic, decl->name, NULL, "missing field name");
+    if (decl->kind == IDL_DATA_ENUM && decl->flags != 0) {
+      databind_native_source_flags *flags_decl = &plan.flags[flags_index++];
+      if (decl->name == NULL || decl->name[0] == '\0') {
+        native_diag_fail(diagnostic, decl->name, NULL, "missing flags name");
         goto fail;
       }
-      if (field->default_value != NULL) {
-        native_diag_fail(
-            diagnostic, decl->name, field->name,
-            "field defaults are not admitted by Contract-only NativeSourceIR");
-        goto fail;
-      }
-      /* IDL_COLLECTION_ARRAY is fixed-size in the source grammar. The
-       * current native renderer only has an owning dynamic vec_t layout;
-       * silently lowering an inline array would discard its cardinality
-       * and storage contract. Keep fixed arrays fail-closed until Native
-       * IR carries and emits the fixed-size representation explicitly. */
-      if (field->collection_kind == IDL_COLLECTION_ARRAY) {
-        native_diag_fail(
-            diagnostic, decl->name, field->name,
-            "fixed-size arrays are not admitted by NativeSourceIR yet");
-        goto fail;
-      }
-      if (ownership < 0) {
-        native_diag_fail(
-            diagnostic, decl->name, field->name,
-            "field type is not admitted by Contract-only NativeSourceIR");
-        goto fail;
-      }
-      record->fields[j].name = field->name;
-      record->fields[j].c_type = type != NULL ? type :
-          (ownership == DATABIND_NATIVE_OWNED_TEXT ? "databind_native_text" :
-           ownership == DATABIND_NATIVE_OWNED_BYTES ? "databind_native_bytes" :
-           ownership == DATABIND_NATIVE_OWNED_RECORD ? field->type_name :
-           ownership == DATABIND_NATIVE_OWNED_SEQUENCE ? "vec_t" :
-           ownership == DATABIND_NATIVE_OWNED_MAP ? "map_t" :
-           ownership == DATABIND_NATIVE_OWNED_SET ? "set_t" : NULL);
-      record->fields[j].optional = field->optional != 0;
-      record->fields[j].nullable = field->nullable != 0;
-      record->fields[j].ownership = (databind_native_source_ownership)ownership;
-      if (ownership == DATABIND_NATIVE_OWNED_SEQUENCE ||
-          ownership == DATABIND_NATIVE_OWNED_SET) {
-        const char *element = field->inner_type;
-        if (element == NULL || element[0] == '\0') {
-          native_diag_fail(diagnostic, decl->name, field->name,
-                           "collection element type is missing");
+      if (decl->underlying_type != NULL && decl->underlying_type[0] != '\0') {
+        const cmeta_data_desc *underlying =
+            schema_cmeta_builtin_data(decl->underlying_type);
+        if (underlying == NULL ||
+            !cmeta_data_desc_equal(underlying, &cmeta_data_uint64)) {
+          native_diag_fail(
+              diagnostic, decl->name, NULL,
+              "NativeSourceIR cmeta_flags requires 64-bit unsigned flags (omit underlying type or use uint64/u64)");
           goto fail;
         }
-        record->fields[j].element_type = element;
-        record->fields[j].element_is_trivial = native_scalar(element) != NULL;
-        record->fields[j].element_cmeta_symbol =
-            native_sequence_cmeta_symbol(element);
       }
-      if (ownership == DATABIND_NATIVE_OWNED_MAP) {
-        record->fields[j].key_type = field->key_type;
-        record->fields[j].value_type = field->value_type;
-        record->fields[j].key_cmeta_symbol =
-            native_sequence_cmeta_symbol(field->key_type);
-        record->fields[j].value_cmeta_symbol =
-            native_sequence_cmeta_symbol(field->value_type);
-        if (field->key_type == NULL || field->value_type == NULL) {
-          native_diag_fail(diagnostic, decl->name, field->name,
-                           "map key or value type is missing");
+      if (decl->enum_item_count == 0u ||
+          decl->enum_item_count > DATABIND_NATIVE_CMETA_PP_LIMIT) {
+        native_diag_fail(
+            diagnostic, decl->name, NULL,
+            "NativeSourceIR cmeta_flags requires 1 to 16 flag items");
+        goto fail;
+      }
+      flags_decl->name = decl->name;
+      flags_decl->item_count = decl->enum_item_count;
+      flags_decl->items = (databind_native_source_flag_item *)calloc(
+          decl->enum_item_count, sizeof(*flags_decl->items));
+      if (flags_decl->items == NULL) {
+        native_diag_fail(diagnostic, decl->name, NULL,
+                         "out of memory allocating flag items");
+        goto fail;
+      }
+      for (j = 0u; j < decl->enum_item_count; ++j) {
+        const IdlEnumItem *item = &decl->enum_items[j];
+        uint64_t bits = 0u;
+        if (item->name == NULL || item->name[0] == '\0') {
+          native_diag_fail(diagnostic, decl->name, NULL, "missing flag item name");
           goto fail;
+        }
+        if (!native_parse_flag_bits(item->value, &bits)) {
+          native_diag_fail(
+              diagnostic, decl->name, item->name,
+              "flag item requires an explicit unsigned 64-bit integer value");
+          goto fail;
+        }
+        flags_decl->items[j].name = item->name;
+        flags_decl->items[j].bits = bits;
+      }
+      continue;
+    }
+
+    if (decl->kind == IDL_DATA_UNION) {
+      databind_native_source_union *union_decl = &plan.unions[union_index++];
+      if (decl->name == NULL || decl->name[0] == '\0') {
+        native_diag_fail(diagnostic, decl->name, NULL, "missing union name");
+        goto fail;
+      }
+      if (decl->field_count == 0u ||
+          decl->field_count > DATABIND_NATIVE_CMETA_PP_LIMIT) {
+        native_diag_fail(
+            diagnostic, decl->name, NULL,
+            "NativeSourceIR cmeta_variant requires 1 to 16 union cases");
+        goto fail;
+      }
+      union_decl->name = decl->name;
+      union_decl->case_count = decl->field_count;
+      union_decl->cases = (databind_native_source_union_case *)calloc(
+          decl->field_count, sizeof(*union_decl->cases));
+      if (union_decl->cases == NULL) {
+        native_diag_fail(diagnostic, decl->name, NULL,
+                         "out of memory allocating union cases");
+        goto fail;
+      }
+      for (j = 0u; j < decl->field_count; ++j) {
+        const IdlField *field = &decl->fields[j];
+        native_scalar_desc scalar;
+        if (field->name == NULL || field->name[0] == '\0') {
+          native_diag_fail(diagnostic, decl->name, NULL, "missing union case name");
+          goto fail;
+        }
+        if (field->collection_kind != IDL_COLLECTION_NONE ||
+            field->optional || field->nullable ||
+            field->default_value != NULL || field->length != NULL) {
+          native_diag_fail(
+              diagnostic, decl->name, field->name,
+              "union case modifiers, defaults, lengths, and collections are not admitted by NativeSourceIR");
+          goto fail;
+        }
+        union_decl->cases[j].name = field->name;
+        union_decl->cases[j].tag = (int64_t)(j + 1u);
+        if (native_scalar_lookup(field->type_name, &scalar)) {
+          union_decl->cases[j].c_type = scalar.c_type;
+          union_decl->cases[j].ownership = DATABIND_NATIVE_TRIVIAL;
+          union_decl->cases[j].cmeta_data_symbol = scalar.cmeta_data_symbol;
+        } else if (field->type_name != NULL &&
+                   strcmp(field->type_name, "string") == 0) {
+          union_decl->cases[j].c_type = "databind_native_text";
+          union_decl->cases[j].ownership = DATABIND_NATIVE_OWNED_TEXT;
+          union_decl->cases[j].cmeta_data_symbol = "databind_native_text_cmeta_data";
+        } else if (field->type_name != NULL &&
+                   strcmp(field->type_name, "bytes") == 0) {
+          union_decl->cases[j].c_type = "databind_native_bytes";
+          union_decl->cases[j].ownership = DATABIND_NATIVE_OWNED_BYTES;
+          union_decl->cases[j].cmeta_data_symbol = "databind_native_bytes_cmeta_data";
+        } else {
+          native_diag_fail(
+              diagnostic, decl->name, field->name,
+              "union case type is not admitted by NativeSourceIR cmeta_variant");
+          goto fail;
+        }
+      }
+      continue;
+    }
+
+    {
+      databind_native_source_record *record = &plan.records[record_index++];
+      if (decl->name == NULL || decl->name[0] == '\0' ||
+          decl->field_count > SIZE_MAX / sizeof(*record->fields)) {
+        native_diag_fail(diagnostic, decl->name, NULL,
+                         "invalid record name or field count");
+        goto fail;
+      }
+      record->name = decl->name;
+      record->field_count = decl->field_count;
+      record->fields = (databind_native_source_field *)calloc(
+          decl->field_count != 0u ? decl->field_count : 1u,
+          sizeof(*record->fields));
+      if (record->fields == NULL) {
+        native_diag_fail(diagnostic, decl->name, NULL,
+                         "out of memory allocating native fields");
+        goto fail;
+      }
+      for (j = 0u; j < decl->field_count; ++j) {
+        const IdlField *field = &decl->fields[j];
+        const int ownership = native_field_ownership(contract, field);
+        const char *type = native_scalar(field->type_name);
+        if (field->name == NULL || field->name[0] == '\0') {
+          native_diag_fail(diagnostic, decl->name, NULL, "missing field name");
+          goto fail;
+        }
+        if (field->default_value != NULL) {
+          native_diag_fail(
+              diagnostic, decl->name, field->name,
+              "field defaults are not admitted by Contract-only NativeSourceIR");
+          goto fail;
+        }
+        if (ownership < 0) {
+          native_diag_fail(
+              diagnostic, decl->name, field->name,
+              "field type is not admitted by Contract-only NativeSourceIR");
+          goto fail;
+        }
+        record->fields[j].name = field->name;
+        record->fields[j].optional = field->optional != 0;
+        record->fields[j].nullable = field->nullable != 0;
+        record->fields[j].ownership = (databind_native_source_ownership)ownership;
+        if (ownership == DATABIND_NATIVE_FIXED_BYTES) {
+          size_t extent = 0u;
+          if (!native_parse_fixed_extent(field->length, &extent)) {
+            native_diag_fail(
+                diagnostic, decl->name, field->name,
+                "fixed bytes field requires a positive literal byte count (1..65536)");
+            goto fail;
+          }
+          record->fields[j].c_type = "uint8_t";
+          record->fields[j].fixed_length = extent;
+          continue;
+        }
+        if (ownership == DATABIND_NATIVE_FIXED_ARRAY) {
+          size_t extent = 0u;
+          native_scalar_desc elem_scalar;
+          if (!native_parse_fixed_extent(field->length, &extent)) {
+            native_diag_fail(
+                diagnostic, decl->name, field->name,
+                "fixed-size array requires a positive literal element count (1..65536)");
+            goto fail;
+          }
+          if (!native_scalar_lookup(field->inner_type, &elem_scalar)) {
+            native_diag_fail(
+                diagnostic, decl->name, field->name,
+                "fixed-size array element type is not admitted by NativeSourceIR");
+            goto fail;
+          }
+          record->fields[j].c_type = elem_scalar.c_type;
+          record->fields[j].element_type = field->inner_type;
+          record->fields[j].element_is_trivial = 1;
+          record->fields[j].element_cmeta_symbol = elem_scalar.cmeta_type_symbol;
+          record->fields[j].fixed_length = extent;
+          continue;
+        }
+        record->fields[j].c_type = type != NULL ? type :
+            (ownership == DATABIND_NATIVE_OWNED_TEXT ? "databind_native_text" :
+             ownership == DATABIND_NATIVE_OWNED_BYTES ? "databind_native_bytes" :
+             ownership == DATABIND_NATIVE_OWNED_RECORD ? field->type_name :
+             ownership == DATABIND_NATIVE_FLAGS ? field->type_name :
+             ownership == DATABIND_NATIVE_UNION ? field->type_name :
+             ownership == DATABIND_NATIVE_OWNED_SEQUENCE ? "vec_t" :
+             ownership == DATABIND_NATIVE_OWNED_MAP ? "map_t" :
+             ownership == DATABIND_NATIVE_OWNED_SET ? "set_t" : NULL);
+        if (ownership == DATABIND_NATIVE_OWNED_SEQUENCE ||
+            ownership == DATABIND_NATIVE_OWNED_SET) {
+          const char *element = field->inner_type;
+          if (element == NULL || element[0] == '\0') {
+            native_diag_fail(diagnostic, decl->name, field->name,
+                             "collection element type is missing");
+            goto fail;
+          }
+          record->fields[j].element_type = element;
+          record->fields[j].element_is_trivial = native_scalar(element) != NULL;
+          record->fields[j].element_cmeta_symbol =
+              native_sequence_cmeta_symbol(element);
+        }
+        if (ownership == DATABIND_NATIVE_OWNED_MAP) {
+          record->fields[j].key_type = field->key_type;
+          record->fields[j].value_type = field->value_type;
+          record->fields[j].key_cmeta_symbol =
+              native_sequence_cmeta_symbol(field->key_type);
+          record->fields[j].value_cmeta_symbol =
+              native_sequence_cmeta_symbol(field->value_type);
+          if (field->key_type == NULL || field->value_type == NULL) {
+            native_diag_fail(diagnostic, decl->name, field->name,
+                             "map key or value type is missing");
+            goto fail;
+          }
         }
       }
     }
@@ -390,11 +655,8 @@ int databind_native_source_ir_build(
  * The Contract-only renderer admits only scalar and owning layouts whose
  * CMeta/CSTL lifecycle and provider identity are explicitly known. */
 static int native_c_type(const char *name) {
-  size_t i;
-  if (name == NULL) return 0;
-  for (i = 0u; i < sizeof(NATIVE_SCALARS)/sizeof(NATIVE_SCALARS[0]); ++i)
-    if (strcmp(name, NATIVE_SCALARS[i].c) == 0) return 1;
-  return 0;
+  native_scalar_desc desc;
+  return native_scalar_lookup(name, &desc) && strcmp(name, desc.c_type) == 0;
 }
 
 static int native_field_collides(const databind_native_source_record *record,
@@ -481,6 +743,196 @@ static int native_format_stable_id(
   return count >= 0 && (size_t)count < capacity;
 }
 
+static int native_emit_owned_buffer_cmeta_data(
+    FILE *out, int emit_text, int emit_bytes) {
+  if (emit_text &&
+      fputs(
+        "#ifndef DATABIND_NATIVE_TEXT_CMETA_DATA_DEFINED\n"
+        "#define DATABIND_NATIVE_TEXT_CMETA_DATA_DEFINED\n"
+        "/* Compiler-private owned text DataDesc; independent of Binary format. */\n"
+        "static const cmeta_type_identity databind_native_text_data_identity =\n"
+        "    CMETA_TYPE_ID_ATOM_INIT(\"tbe.native.owned_text.v1\");\n"
+        "static const cmeta_type_desc databind_native_text_data_cmeta_type = {\n"
+        "    \"databind_native_text\", sizeof(databind_native_text),\n"
+        "    CMETA_ALIGNOF(databind_native_text), CMETA_T_OBJECT, NULL, NULL,\n"
+        "    &databind_native_text_data_identity\n"
+        "};\n"
+        "static bool databind_native_text_data_is_zero(const void *object) {\n"
+        "    const databind_native_text *v = (const databind_native_text *)object;\n"
+        "    return v != NULL && v->data == NULL && v->size == 0u;\n"
+        "}\n"
+        "static cmeta_status databind_native_text_data_init_zero(void *object) {\n"
+        "    if (!object) return CMETA_INVALID_ARGUMENT;\n"
+        "    const databind_native_text zero = {0};\n"
+        "    *(databind_native_text *)object = zero;\n"
+        "    return CMETA_OK;\n"
+        "}\n"
+        "static cmeta_status databind_native_text_data_assign(void *object,\n"
+        "    const unsigned char *data, size_t size, size_t max_bytes) {\n"
+        "    databind_native_text *value = (databind_native_text *)object;\n"
+        "    char *copy;\n"
+        "    if (!value || (size && !data)) return CMETA_INVALID_ARGUMENT;\n"
+        "    if (size > max_bytes || size == SIZE_MAX)\n"
+        "        return CMETA_CAPACITY_EXCEEDED;\n"
+        "    if (!databind_native_text_data_is_zero(value)) return CMETA_INVALID_ARGUMENT;\n"
+        "    if (size == 0u) return CMETA_OK;\n"
+        "    copy = (char *)malloc(size + 1u);\n"
+        "    if (!copy) return CMETA_OUT_OF_MEMORY;\n"
+        "    memcpy(copy, data, size);\n"
+        "    copy[size] = '\\0';\n"
+        "    value->data = copy;\n"
+        "    value->size = size;\n"
+        "    return CMETA_OK;\n"
+        "}\n"
+        "static cmeta_status databind_native_text_data_read(const void *object,\n"
+        "    const unsigned char **data, size_t *size) {\n"
+        "    const databind_native_text *value = (const databind_native_text *)object;\n"
+        "    if (!value || !data || !size) return CMETA_INVALID_ARGUMENT;\n"
+        "    if (value->size && !value->data) return CMETA_CALLBACK_ERROR;\n"
+        "    *data = (const unsigned char *)value->data;\n"
+        "    *size = value->size;\n"
+        "    return CMETA_OK;\n"
+        "}\n"
+        "static void databind_native_text_data_restore_zero(void *object) {\n"
+        "    databind_native_text *value = (databind_native_text *)object;\n"
+        "    if (!value) return;\n"
+        "    free(value->data);\n"
+        "    const databind_native_text zero = {0};\n"
+        "    *value = zero;\n"
+        "}\n"
+        "static void databind_native_text_data_move(void *destination, void *source) {\n"
+        "    databind_native_text *dst = (databind_native_text *)destination;\n"
+        "    databind_native_text *src = (databind_native_text *)source;\n"
+        "    if (!dst || !src || dst == src) abort();\n"
+        "    *dst = *src;\n"
+        "    const databind_native_text zero = {0};\n"
+        "    *src = zero;\n"
+        "}\n"
+        "static const cmeta_data_buffer_shape databind_native_text_data_shape = {\n"
+        "    CMETA_DATA_BUFFER_OWNED\n"
+        "};\n"
+        "static const cmeta_data_buffer_ops databind_native_text_data_ops = {\n"
+        "    sizeof(cmeta_data_buffer_ops), CMETA_DATA_BUFFER_OPS_ABI_VERSION,\n"
+        "    &databind_native_text_data_cmeta_type, CMETA_DATA_BUFFER_OWNED,\n"
+        "    databind_native_text_data_is_zero, databind_native_text_data_assign,\n"
+        "    databind_native_text_data_restore_zero, databind_native_text_data_read,\n"
+        "    databind_native_text_data_init_zero, databind_native_text_data_move\n"
+        "};\n"
+        "static const cmeta_data_desc databind_native_text_cmeta_data = {\n"
+        "    sizeof(cmeta_data_desc), CMETA_DATA_DESC_ABI_VERSION,\n"
+        "    \"tbe.native.owned_text.v1.data\", \"databind_native_text\",\n"
+        "    CMETA_DATA_STRING, &databind_native_text_data_cmeta_type,\n"
+        "    &databind_native_text_data_shape, &databind_native_text_data_ops,\n"
+        "    NULL, NULL, NULL, NULL, NULL, NULL, NULL\n"
+        "};\n"
+        "#endif /* DATABIND_NATIVE_TEXT_CMETA_DATA_DEFINED */\n",
+        out) == EOF)
+    return 0;
+  if (emit_bytes &&
+      fputs(
+        "#ifndef DATABIND_NATIVE_BYTES_CMETA_DATA_DEFINED\n"
+        "#define DATABIND_NATIVE_BYTES_CMETA_DATA_DEFINED\n"
+        "/* Compiler-private owned bytes DataDesc; independent of Binary format. */\n"
+        "static const cmeta_type_identity databind_native_bytes_data_identity =\n"
+        "    CMETA_TYPE_ID_ATOM_INIT(\"tbe.native.owned_bytes.v1\");\n"
+        "static const cmeta_type_desc databind_native_bytes_data_cmeta_type = {\n"
+        "    \"databind_native_bytes\", sizeof(databind_native_bytes),\n"
+        "    CMETA_ALIGNOF(databind_native_bytes), CMETA_T_OBJECT, NULL, NULL,\n"
+        "    &databind_native_bytes_data_identity\n"
+        "};\n"
+        "static bool databind_native_bytes_data_is_zero(const void *object) {\n"
+        "    const databind_native_bytes *v = (const databind_native_bytes *)object;\n"
+        "    return v != NULL && v->data == NULL && v->size == 0u;\n"
+        "}\n"
+        "static cmeta_status databind_native_bytes_data_init_zero(void *object) {\n"
+        "    if (!object) return CMETA_INVALID_ARGUMENT;\n"
+        "    const databind_native_bytes zero = {0};\n"
+        "    *(databind_native_bytes *)object = zero;\n"
+        "    return CMETA_OK;\n"
+        "}\n"
+        "static cmeta_status databind_native_bytes_data_assign(void *object,\n"
+        "    const unsigned char *data, size_t size, size_t max_bytes) {\n"
+        "    databind_native_bytes *value = (databind_native_bytes *)object;\n"
+        "    unsigned char *copy;\n"
+        "    if (!value || (size && !data)) return CMETA_INVALID_ARGUMENT;\n"
+        "    if (size > max_bytes)\n"
+        "        return CMETA_CAPACITY_EXCEEDED;\n"
+        "    if (!databind_native_bytes_data_is_zero(value)) return CMETA_INVALID_ARGUMENT;\n"
+        "    if (size == 0u) return CMETA_OK;\n"
+        "    copy = (unsigned char *)malloc(size);\n"
+        "    if (!copy) return CMETA_OUT_OF_MEMORY;\n"
+        "    memcpy(copy, data, size);\n"
+        "    value->data = copy;\n"
+        "    value->size = size;\n"
+        "    return CMETA_OK;\n"
+        "}\n"
+        "static cmeta_status databind_native_bytes_data_read(const void *object,\n"
+        "    const unsigned char **data, size_t *size) {\n"
+        "    const databind_native_bytes *value = (const databind_native_bytes *)object;\n"
+        "    if (!value || !data || !size) return CMETA_INVALID_ARGUMENT;\n"
+        "    if (value->size && !value->data) return CMETA_CALLBACK_ERROR;\n"
+        "    *data = (const unsigned char *)value->data;\n"
+        "    *size = value->size;\n"
+        "    return CMETA_OK;\n"
+        "}\n"
+        "static void databind_native_bytes_data_restore_zero(void *object) {\n"
+        "    databind_native_bytes *value = (databind_native_bytes *)object;\n"
+        "    if (!value) return;\n"
+        "    free(value->data);\n"
+        "    const databind_native_bytes zero = {0};\n"
+        "    *value = zero;\n"
+        "}\n"
+        "static void databind_native_bytes_data_move(void *destination, void *source) {\n"
+        "    databind_native_bytes *dst = (databind_native_bytes *)destination;\n"
+        "    databind_native_bytes *src = (databind_native_bytes *)source;\n"
+        "    if (!dst || !src || dst == src) abort();\n"
+        "    *dst = *src;\n"
+        "    const databind_native_bytes zero = {0};\n"
+        "    *src = zero;\n"
+        "}\n"
+        "static const cmeta_data_buffer_shape databind_native_bytes_data_shape = {\n"
+        "    CMETA_DATA_BUFFER_OWNED\n"
+        "};\n"
+        "static const cmeta_data_buffer_ops databind_native_bytes_data_ops = {\n"
+        "    sizeof(cmeta_data_buffer_ops), CMETA_DATA_BUFFER_OPS_ABI_VERSION,\n"
+        "    &databind_native_bytes_data_cmeta_type, CMETA_DATA_BUFFER_OWNED,\n"
+        "    databind_native_bytes_data_is_zero, databind_native_bytes_data_assign,\n"
+        "    databind_native_bytes_data_restore_zero, databind_native_bytes_data_read,\n"
+        "    databind_native_bytes_data_init_zero, databind_native_bytes_data_move\n"
+        "};\n"
+        "static const cmeta_data_desc databind_native_bytes_cmeta_data = {\n"
+        "    sizeof(cmeta_data_desc), CMETA_DATA_DESC_ABI_VERSION,\n"
+        "    \"tbe.native.owned_bytes.v1.data\", \"databind_native_bytes\",\n"
+        "    CMETA_DATA_BYTES, &databind_native_bytes_data_cmeta_type,\n"
+        "    &databind_native_bytes_data_shape, &databind_native_bytes_data_ops,\n"
+        "    NULL, NULL, NULL, NULL, NULL, NULL, NULL\n"
+        "};\n"
+        "#endif /* DATABIND_NATIVE_BYTES_CMETA_DATA_DEFINED */\n",
+        out) == EOF)
+    return 0;
+  return 1;
+}
+
+static int native_field_storage_type(
+    const databind_native_source_record *record,
+    const databind_native_source_field *field,
+    char *buffer, size_t capacity) {
+  int written;
+  if (record == NULL || field == NULL || buffer == NULL || capacity == 0u)
+    return 0;
+  if (field->ownership == DATABIND_NATIVE_FIXED_BYTES) {
+    written = snprintf(buffer, capacity, "%s_%s_bytes", record->name, field->name);
+    return written > 0 && (size_t)written < capacity;
+  }
+  if (field->ownership == DATABIND_NATIVE_FIXED_ARRAY) {
+    written = snprintf(buffer, capacity, "%s_%s_array", record->name, field->name);
+    return written > 0 && (size_t)written < capacity;
+  }
+  if (field->c_type == NULL) return 0;
+  written = snprintf(buffer, capacity, "%s", field->c_type);
+  return written > 0 && (size_t)written < capacity;
+}
+
 static int native_source_ir_render(
     const databind_native_source_ir *ir,
     const char *path,
@@ -491,9 +943,13 @@ static int native_source_ir_render(
   int failed = 0;
   int has_unsupported_reflection = 0;
   int needs_text_value = 0, needs_bytes_value = 0;
+  int needs_fixed_array = 0;
+  int union_needs_text = 0, union_needs_bytes = 0;
   native_diag_clear(diagnostic);
   if (ir == NULL || (stream == NULL && (path == NULL || path[0] == '\0')) ||
-      (ir->record_count != 0u && ir->records == NULL))
+      (ir->record_count != 0u && ir->records == NULL) ||
+      (ir->flags_count != 0u && ir->flags == NULL) ||
+      (ir->union_count != 0u && ir->unions == NULL))
     return native_diag_fail(diagnostic, NULL, NULL,
                             "invalid NativeSourceIR render arguments");
   if (!native_identifier(ir->schema_name))
@@ -502,6 +958,63 @@ static int native_source_ir_render(
   if (!native_version_token(ir->schema_version))
     return native_diag_fail(diagnostic, NULL, NULL,
                             "schema version contains unsupported characters");
+  for (i = 0u; i < ir->flags_count; ++i) {
+    const databind_native_source_flags *fl = &ir->flags[i];
+    char stable_type_id[1024];
+    if (!native_identifier(fl->name) || fl->items == NULL ||
+        fl->item_count == 0u || fl->item_count > DATABIND_NATIVE_CMETA_PP_LIMIT)
+      return native_diag_fail(diagnostic, fl->name, NULL,
+                              "invalid flags declaration for NativeSourceIR");
+    if (!native_format_stable_id(ir, fl->name, stable_type_id, sizeof(stable_type_id)))
+      return native_diag_fail(diagnostic, fl->name, NULL,
+                              "canonical stable type ID exceeds capacity");
+    for (j = 0u; j < i; ++j)
+      if (strcmp(ir->flags[j].name, fl->name) == 0)
+        return native_diag_fail(diagnostic, fl->name, NULL,
+                                "duplicate flags declaration name");
+    for (j = 0u; j < fl->item_count; ++j) {
+      size_t k;
+      if (!native_identifier(fl->items[j].name))
+        return native_diag_fail(diagnostic, fl->name, fl->items[j].name,
+                                "flag item name is reserved or not a valid C identifier");
+      for (k = 0u; k < j; ++k)
+        if (strcmp(fl->items[k].name, fl->items[j].name) == 0)
+          return native_diag_fail(diagnostic, fl->name, fl->items[j].name,
+                                  "duplicate flag item name");
+    }
+  }
+  for (i = 0u; i < ir->union_count; ++i) {
+    const databind_native_source_union *un = &ir->unions[i];
+    char stable_type_id[1024];
+    if (!native_identifier(un->name) || un->cases == NULL ||
+        un->case_count == 0u || un->case_count > DATABIND_NATIVE_CMETA_PP_LIMIT)
+      return native_diag_fail(diagnostic, un->name, NULL,
+                              "invalid union declaration for NativeSourceIR");
+    if (!native_format_stable_id(ir, un->name, stable_type_id, sizeof(stable_type_id)))
+      return native_diag_fail(diagnostic, un->name, NULL,
+                              "canonical stable type ID exceeds capacity");
+    if (native_flags_declared(ir, un->name))
+      return native_diag_fail(diagnostic, un->name, NULL,
+                              "union name collides with flags declaration");
+    for (j = 0u; j < i; ++j)
+      if (strcmp(ir->unions[j].name, un->name) == 0)
+        return native_diag_fail(diagnostic, un->name, NULL,
+                                "duplicate union declaration name");
+    for (j = 0u; j < un->case_count; ++j) {
+      size_t k;
+      const databind_native_source_union_case *c = &un->cases[j];
+      if (!native_identifier(c->name) || c->tag <= 0 ||
+          c->c_type == NULL || c->cmeta_data_symbol == NULL)
+        return native_diag_fail(diagnostic, un->name, c->name,
+                                "invalid union case for cmeta_variant");
+      for (k = 0u; k < j; ++k)
+        if (strcmp(un->cases[k].name, c->name) == 0 || un->cases[k].tag == c->tag)
+          return native_diag_fail(diagnostic, un->name, c->name,
+                                  "duplicate union case name or tag");
+      if (c->ownership == DATABIND_NATIVE_OWNED_TEXT) union_needs_text = 1;
+      if (c->ownership == DATABIND_NATIVE_OWNED_BYTES) union_needs_bytes = 1;
+    }
+  }
   for (i = 0u; i < ir->record_count; ++i) {
     const databind_native_source_record *record = &ir->records[i];
     char stable_type_id[1024];
@@ -515,6 +1028,11 @@ static int native_source_ir_render(
       return native_diag_fail(
           diagnostic, record->name, NULL,
           "record name is reserved or not a valid C identifier");
+    if (native_flags_declared(ir, record->name) ||
+        native_union_declared(ir, record->name))
+      return native_diag_fail(
+          diagnostic, record->name, NULL,
+          "record name collides with flags or union declaration");
     /* A record typedef must not collide with another record's generated
      * lifecycle functions. _init and _clear have different suffix sizes. */
     for (j = 0u; j < i; ++j) {
@@ -558,6 +1076,17 @@ static int native_source_ir_render(
             (record->fields[j].ownership == DATABIND_NATIVE_OWNED_BYTES &&
              record->fields[j].c_type != NULL &&
              strcmp(record->fields[j].c_type, "databind_native_bytes") == 0) ||
+            (record->fields[j].ownership == DATABIND_NATIVE_FIXED_BYTES &&
+             record->fields[j].fixed_length != 0u &&
+             record->fields[j].fixed_length <= DATABIND_NATIVE_FIXED_EXTENT_MAX) ||
+            (record->fields[j].ownership == DATABIND_NATIVE_FIXED_ARRAY &&
+             record->fields[j].fixed_length != 0u &&
+             record->fields[j].fixed_length <= DATABIND_NATIVE_FIXED_EXTENT_MAX &&
+             native_c_type(record->fields[j].c_type)) ||
+            (record->fields[j].ownership == DATABIND_NATIVE_FLAGS &&
+             native_flags_declared(ir, record->fields[j].c_type)) ||
+            (record->fields[j].ownership == DATABIND_NATIVE_UNION &&
+             native_union_declared(ir, record->fields[j].c_type)) ||
             (record->fields[j].ownership == DATABIND_NATIVE_OWNED_SEQUENCE &&
              record->fields[j].c_type != NULL &&
              strcmp(record->fields[j].c_type, "vec_t") == 0 &&
@@ -607,6 +1136,46 @@ static int native_source_ir_render(
       "typedef struct databind_native_text { char *data; size_t size; } databind_native_text;\n"
       "typedef struct databind_native_bytes { unsigned char *data; size_t size; } databind_native_bytes;\n\n") < 0)
     failed = 1;
+  if (!failed && ir->flags_count != 0u &&
+      fprintf(out, "#include <cmeta/flags.h>\n\n") < 0)
+    failed = 1;
+  if (!failed && ir->union_count != 0u &&
+      fprintf(out, "#include <cmeta/core_data.h>\n#include <cmeta/variant.h>\n\n") < 0)
+    failed = 1;
+  if (!failed && (union_needs_text || union_needs_bytes) &&
+      !native_emit_owned_buffer_cmeta_data(out, union_needs_text, union_needs_bytes))
+    failed = 1;
+  for (i = 0u; i < ir->flags_count && !failed; ++i) {
+    const databind_native_source_flags *fl = &ir->flags[i];
+    char stable_type_id[1024];
+    if (!native_format_stable_id(ir, fl->name, stable_type_id, sizeof(stable_type_id)) ||
+        fprintf(out, "cmeta_flags(%s, \"%s\",", fl->name, stable_type_id) < 0) {
+      failed = 1;
+      break;
+    }
+    for (j = 0u; j < fl->item_count && !failed; ++j)
+      if (fprintf(out, "\n    cmeta_flag(%s, UINT64_C(%" PRIu64 "), \"%s\")",
+                  fl->items[j].name, fl->items[j].bits, fl->items[j].name) < 0)
+        failed = 1;
+    if (!failed && fprintf(out, ");\ntypedef %s %s_t;\n\n", fl->name, fl->name) < 0)
+      failed = 1;
+  }
+  for (i = 0u; i < ir->union_count && !failed; ++i) {
+    const databind_native_source_union *un = &ir->unions[i];
+    char stable_type_id[1024];
+    if (!native_format_stable_id(ir, un->name, stable_type_id, sizeof(stable_type_id)) ||
+        fprintf(out, "cmeta_variant(%s, \"%s\",", un->name, stable_type_id) < 0) {
+      failed = 1;
+      break;
+    }
+    for (j = 0u; j < un->case_count && !failed; ++j)
+      if (fprintf(out, "\n    cmeta_case(%s, %" PRId64 ", %s, &%s)",
+                  un->cases[j].name, un->cases[j].tag,
+                  un->cases[j].c_type, un->cases[j].cmeta_data_symbol) < 0)
+        failed = 1;
+    if (!failed && fprintf(out, ");\ntypedef %s %s_t;\n\n", un->name, un->name) < 0)
+      failed = 1;
+  }
   for (i = 0u; i < ir->record_count; ++i) {
     for (j = 0u; j < ir->records[i].field_count; ++j)
       if (ir->records[i].fields[j].ownership == DATABIND_NATIVE_OWNED_SEQUENCE)
@@ -761,7 +1330,18 @@ static int native_source_ir_render(
                 ir->records[i].name) < 0) failed = 1;
   for (i = 0u; i < ir->record_count && !failed; ++i) {
     const databind_native_source_record *record = &ir->records[i];
-    if (fprintf(out, "typedef struct %s {\n", record->name) < 0)
+    for (j = 0u; j < record->field_count && !failed; ++j) {
+      const databind_native_source_field *field = &record->fields[j];
+      if (field->ownership == DATABIND_NATIVE_FIXED_BYTES &&
+          fprintf(out, "typedef uint8_t %s_%s_bytes[%zuu];\n",
+                  record->name, field->name, field->fixed_length) < 0)
+        failed = 1;
+      if (field->ownership == DATABIND_NATIVE_FIXED_ARRAY &&
+          fprintf(out, "typedef %s %s_%s_array[%zuu];\n",
+                  field->c_type, record->name, field->name, field->fixed_length) < 0)
+        failed = 1;
+    }
+    if (!failed && fprintf(out, "typedef struct %s {\n", record->name) < 0)
       failed = 1;
     if (record->field_count == 0u && fprintf(out,
         "    /* Native storage only; the logical record has no fields. */\n"
@@ -769,11 +1349,16 @@ static int native_source_ir_render(
       failed = 1;
     for (j = 0u; j < record->field_count && !failed; ++j) {
       const databind_native_source_field *field = &record->fields[j];
+      char field_type[256];
+      if (!native_field_storage_type(record, field, field_type, sizeof(field_type))) {
+        failed = 1;
+        break;
+      }
       if (field->optional && fprintf(out, "    bool has_%s;\n", field->name) < 0)
         failed = 1;
       if (field->nullable && fprintf(out, "    bool is_null_%s;\n", field->name) < 0)
         failed = 1;
-      if (!failed && fprintf(out, "    %s %s;\n", field->c_type,
+      if (!failed && fprintf(out, "    %s %s;\n", field_type,
                              field->name) < 0)
         failed = 1;
     }
@@ -797,6 +1382,9 @@ static int native_source_ir_render(
       if (field->ownership == DATABIND_NATIVE_OWNED_RECORD)
         if (fprintf(out, "    %s_clear(&value->%s);\n",
                     field->c_type, field->name) < 0) failed = 1;
+      if (field->ownership == DATABIND_NATIVE_UNION)
+        if (fprintf(out, "    %s_destroy(&value->%s);\n",
+                    field->c_type, field->name) < 0) failed = 1;
       if (field->ownership == DATABIND_NATIVE_OWNED_SEQUENCE)
         if (fprintf(out, "    vec_destroy(&value->%s);\n",
                     field->name) < 0) failed = 1;
@@ -819,6 +1407,11 @@ static int native_source_ir_render(
       const databind_native_source_field *field = &record->fields[j];
       if (field->ownership == DATABIND_NATIVE_OWNED_RECORD) {
         if (fprintf(out, "    %s_init(&tmp.%s);\n",
+                    field->c_type, field->name) < 0) failed = 1;
+        continue;
+      }
+      if (field->ownership == DATABIND_NATIVE_UNION) {
+        if (fprintf(out, "    { const %s zero = {0}; tmp.%s = zero; }\n",
                     field->c_type, field->name) < 0) failed = 1;
         continue;
       }
@@ -851,6 +1444,12 @@ static int native_source_ir_render(
         if (fprintf(out,
             "    if (%s_clone(&tmp.%s, &src->%s) != 0) goto native_clone_fail;\n",
             field->c_type, field->name, field->name) < 0) failed = 1;
+        continue;
+      }
+      if (field->ownership == DATABIND_NATIVE_UNION) {
+        if (fprintf(out,
+            "    if (src->%s.tag != 0 && %s_copy(&tmp.%s, &src->%s) != CMETA_OK) goto native_clone_fail;\n",
+            field->name, field->c_type, field->name, field->name) < 0) failed = 1;
         continue;
       }
       if (field->ownership == DATABIND_NATIVE_OWNED_MAP) {
@@ -1122,7 +1721,12 @@ static int native_source_ir_render(
         needs_text_value = 1;
       else if (field->ownership == DATABIND_NATIVE_OWNED_BYTES)
         needs_bytes_value = 1;
-      else if (field->ownership != DATABIND_NATIVE_TRIVIAL)
+      else if (field->ownership == DATABIND_NATIVE_FIXED_ARRAY)
+        needs_fixed_array = 1;
+      else if (field->ownership != DATABIND_NATIVE_TRIVIAL &&
+               field->ownership != DATABIND_NATIVE_FIXED_BYTES &&
+               field->ownership != DATABIND_NATIVE_FLAGS &&
+               field->ownership != DATABIND_NATIVE_UNION)
         has_unsupported_reflection = 1;
     }
   }
@@ -1133,167 +1737,19 @@ static int native_source_ir_render(
   if (!failed && fprintf(out,
       "#ifdef DATABIND_NATIVE_ENABLE_CMETA\n"
       "#include <cmeta/core_data.h>\n"
+      "%s"
       "#ifdef DATABIND_NATIVE_ENABLE_DATABIND\n"
       "#include <data_bind_native_binding.h>\n"
-      "#endif /* DATABIND_NATIVE_ENABLE_DATABIND */\n") < 0)
+      "#endif /* DATABIND_NATIVE_ENABLE_DATABIND */\n",
+      needs_fixed_array ? "#include <cmeta/fixed_array.h>\n" : "") < 0)
     failed = 1;
-  if (!failed && needs_text_value &&
-      fputs(
-        "/* Compiler-private owned text DataDesc; independent of Binary format. */\n"
-        "static const cmeta_type_identity databind_native_text_data_identity =\n"
-        "    CMETA_TYPE_ID_ATOM_INIT(\"tbe.native.owned_text.v1\");\n"
-        "static const cmeta_type_desc databind_native_text_cmeta_type = {\n"
-        "    \"databind_native_text\", sizeof(databind_native_text),\n"
-        "    CMETA_ALIGNOF(databind_native_text), CMETA_T_OBJECT, NULL, NULL,\n"
-        "    &databind_native_text_data_identity\n"
-        "};\n"
-        "static bool databind_native_text_data_is_zero(const void *object) {\n"
-        "    const databind_native_text *v = (const databind_native_text *)object;\n"
-        "    return v != NULL && v->data == NULL && v->size == 0u;\n"
-        "}\n"
-        "static cmeta_status databind_native_text_data_init_zero(void *object) {\n"
-        "    if (!object) return CMETA_INVALID_ARGUMENT;\n"
-        "    const databind_native_text zero = {0};\n"
-        "    *(databind_native_text *)object = zero;\n"
-        "    return CMETA_OK;\n"
-        "}\n"
-        "static cmeta_status databind_native_text_data_assign(void *object,\n"
-        "    const unsigned char *data, size_t size, size_t max_bytes) {\n"
-        "    databind_native_text *value = (databind_native_text *)object;\n"
-        "    char *copy;\n"
-        "    if (!value || (size && !data)) return CMETA_INVALID_ARGUMENT;\n"
-        "    if (size > max_bytes || size == SIZE_MAX)\n"
-        "        return CMETA_CAPACITY_EXCEEDED;\n"
-        "    if (!databind_native_text_data_is_zero(value)) return CMETA_INVALID_ARGUMENT;\n"
-        "    if (size == 0u) return CMETA_OK;\n"
-        "    copy = (char *)malloc(size + 1u);\n"
-        "    if (!copy) return CMETA_OUT_OF_MEMORY;\n"
-        "    memcpy(copy, data, size);\n"
-        "    copy[size] = '\\0';\n"
-        "    value->data = copy;\n"
-        "    value->size = size;\n"
-        "    return CMETA_OK;\n"
-        "}\n"
-        "static cmeta_status databind_native_text_data_read(const void *object,\n"
-        "    const unsigned char **data, size_t *size) {\n"
-        "    const databind_native_text *value = (const databind_native_text *)object;\n"
-        "    if (!value || !data || !size) return CMETA_INVALID_ARGUMENT;\n"
-        "    if (value->size && !value->data) return CMETA_CALLBACK_ERROR;\n"
-        "    *data = (const unsigned char *)value->data;\n"
-        "    *size = value->size;\n"
-        "    return CMETA_OK;\n"
-        "}\n"
-        "static void databind_native_text_data_restore_zero(void *object) {\n"
-        "    databind_native_text *value = (databind_native_text *)object;\n"
-        "    if (!value) return;\n"
-        "    free(value->data);\n"
-        "    const databind_native_text zero = {0};\n"
-        "    *value = zero;\n"
-        "}\n"
-        "static void databind_native_text_data_move(void *destination, void *source) {\n"
-        "    databind_native_text *dst = (databind_native_text *)destination;\n"
-        "    databind_native_text *src = (databind_native_text *)source;\n"
-        "    if (!dst || !src || dst == src) abort();\n"
-        "    *dst = *src;\n"
-        "    const databind_native_text zero = {0};\n"
-        "    *src = zero;\n"
-        "}\n"
-        "static const cmeta_data_buffer_shape databind_native_text_data_shape = {\n"
-        "    CMETA_DATA_BUFFER_OWNED\n"
-        "};\n"
-        "static const cmeta_data_buffer_ops databind_native_text_data_ops = {\n"
-        "    sizeof(cmeta_data_buffer_ops), CMETA_DATA_BUFFER_OPS_ABI_VERSION,\n"
-        "    &databind_native_text_cmeta_type, CMETA_DATA_BUFFER_OWNED,\n"
-        "    databind_native_text_data_is_zero, databind_native_text_data_assign,\n"
-        "    databind_native_text_data_restore_zero, databind_native_text_data_read,\n"
-        "    databind_native_text_data_init_zero, databind_native_text_data_move\n"
-        "};\n"
-        "static const cmeta_data_desc databind_native_text_cmeta_data = {\n"
-        "    sizeof(cmeta_data_desc), CMETA_DATA_DESC_ABI_VERSION,\n"
-        "    \"tbe.native.owned_text.v1.data\", \"databind_native_text\",\n"
-        "    CMETA_DATA_STRING, &databind_native_text_cmeta_type,\n"
-        "    &databind_native_text_data_shape, &databind_native_text_data_ops,\n"
-        "    NULL, NULL, NULL, NULL, NULL, NULL, NULL\n"
-        "};\n",
-        out) == EOF) failed = 1;
-  if (!failed && needs_bytes_value &&
-      fputs(
-        "/* Compiler-private owned bytes DataDesc; independent of Binary format. */\n"
-        "static const cmeta_type_identity databind_native_bytes_data_identity =\n"
-        "    CMETA_TYPE_ID_ATOM_INIT(\"tbe.native.owned_bytes.v1\");\n"
-        "static const cmeta_type_desc databind_native_bytes_cmeta_type = {\n"
-        "    \"databind_native_bytes\", sizeof(databind_native_bytes),\n"
-        "    CMETA_ALIGNOF(databind_native_bytes), CMETA_T_OBJECT, NULL, NULL,\n"
-        "    &databind_native_bytes_data_identity\n"
-        "};\n"
-        "static bool databind_native_bytes_data_is_zero(const void *object) {\n"
-        "    const databind_native_bytes *v = (const databind_native_bytes *)object;\n"
-        "    return v != NULL && v->data == NULL && v->size == 0u;\n"
-        "}\n"
-        "static cmeta_status databind_native_bytes_data_init_zero(void *object) {\n"
-        "    if (!object) return CMETA_INVALID_ARGUMENT;\n"
-        "    const databind_native_bytes zero = {0};\n"
-        "    *(databind_native_bytes *)object = zero;\n"
-        "    return CMETA_OK;\n"
-        "}\n"
-        "static cmeta_status databind_native_bytes_data_assign(void *object,\n"
-        "    const unsigned char *data, size_t size, size_t max_bytes) {\n"
-        "    databind_native_bytes *value = (databind_native_bytes *)object;\n"
-        "    unsigned char *copy;\n"
-        "    if (!value || (size && !data)) return CMETA_INVALID_ARGUMENT;\n"
-        "    if (size > max_bytes)\n"
-        "        return CMETA_CAPACITY_EXCEEDED;\n"
-        "    if (!databind_native_bytes_data_is_zero(value)) return CMETA_INVALID_ARGUMENT;\n"
-        "    if (size == 0u) return CMETA_OK;\n"
-        "    copy = (unsigned char *)malloc(size);\n"
-        "    if (!copy) return CMETA_OUT_OF_MEMORY;\n"
-        "    memcpy(copy, data, size);\n"
-        "    value->data = copy;\n"
-        "    value->size = size;\n"
-        "    return CMETA_OK;\n"
-        "}\n"
-        "static cmeta_status databind_native_bytes_data_read(const void *object,\n"
-        "    const unsigned char **data, size_t *size) {\n"
-        "    const databind_native_bytes *value = (const databind_native_bytes *)object;\n"
-        "    if (!value || !data || !size) return CMETA_INVALID_ARGUMENT;\n"
-        "    if (value->size && !value->data) return CMETA_CALLBACK_ERROR;\n"
-        "    *data = (const unsigned char *)value->data;\n"
-        "    *size = value->size;\n"
-        "    return CMETA_OK;\n"
-        "}\n"
-        "static void databind_native_bytes_data_restore_zero(void *object) {\n"
-        "    databind_native_bytes *value = (databind_native_bytes *)object;\n"
-        "    if (!value) return;\n"
-        "    free(value->data);\n"
-        "    const databind_native_bytes zero = {0};\n"
-        "    *value = zero;\n"
-        "}\n"
-        "static void databind_native_bytes_data_move(void *destination, void *source) {\n"
-        "    databind_native_bytes *dst = (databind_native_bytes *)destination;\n"
-        "    databind_native_bytes *src = (databind_native_bytes *)source;\n"
-        "    if (!dst || !src || dst == src) abort();\n"
-        "    *dst = *src;\n"
-        "    const databind_native_bytes zero = {0};\n"
-        "    *src = zero;\n"
-        "}\n"
-        "static const cmeta_data_buffer_shape databind_native_bytes_data_shape = {\n"
-        "    CMETA_DATA_BUFFER_OWNED\n"
-        "};\n"
-        "static const cmeta_data_buffer_ops databind_native_bytes_data_ops = {\n"
-        "    sizeof(cmeta_data_buffer_ops), CMETA_DATA_BUFFER_OPS_ABI_VERSION,\n"
-        "    &databind_native_bytes_cmeta_type, CMETA_DATA_BUFFER_OWNED,\n"
-        "    databind_native_bytes_data_is_zero, databind_native_bytes_data_assign,\n"
-        "    databind_native_bytes_data_restore_zero, databind_native_bytes_data_read,\n"
-        "    databind_native_bytes_data_init_zero, databind_native_bytes_data_move\n"
-        "};\n"
-        "static const cmeta_data_desc databind_native_bytes_cmeta_data = {\n"
-        "    sizeof(cmeta_data_desc), CMETA_DATA_DESC_ABI_VERSION,\n"
-        "    \"tbe.native.owned_bytes.v1.data\", \"databind_native_bytes\",\n"
-        "    CMETA_DATA_BYTES, &databind_native_bytes_cmeta_type,\n"
-        "    &databind_native_bytes_data_shape, &databind_native_bytes_data_ops,\n"
-        "    NULL, NULL, NULL, NULL, NULL, NULL, NULL\n"
-        "};\n",
-        out) == EOF) failed = 1;
+  {
+    int emit_text_value = needs_text_value && !union_needs_text;
+    int emit_bytes_value = needs_bytes_value && !union_needs_bytes;
+    if (!failed && (emit_text_value || emit_bytes_value) &&
+        !native_emit_owned_buffer_cmeta_data(out, emit_text_value, emit_bytes_value))
+      failed = 1;
+  }
   for (i = 0u; i < ir->record_count && !failed; ++i) {
     const databind_native_source_record *record = &ir->records[i];
     char stable_type_id[1024];
@@ -1301,6 +1757,29 @@ static int native_source_ir_render(
                                  sizeof(stable_type_id))) {
       failed = 1;
       break;
+    }
+    for (j = 0u; j < record->field_count && !failed; ++j) {
+      const databind_native_source_field *field = &record->fields[j];
+      if (field->ownership == DATABIND_NATIVE_FIXED_BYTES &&
+          fprintf(out,
+              "CMETA_DEFINE_FIXED_BYTES(%s_%s_fixed_bytes, %s_%s_bytes, %zuu, "
+              "\"%s.%s\", \"%s.%s\");\n",
+              record->name, field->name, record->name, field->name,
+              field->fixed_length, stable_type_id, field->name,
+              record->name, field->name) < 0)
+        failed = 1;
+      if (field->ownership == DATABIND_NATIVE_FIXED_ARRAY) {
+        native_scalar_desc elem_scalar;
+        if (!native_scalar_lookup(field->c_type, &elem_scalar) ||
+            fprintf(out,
+                "CMETA_DEFINE_FIXED_ARRAY(%s_%s_fixed_array, %s_%s_array, %s, %zuu, "
+                "&%s, \"%s.%s\", \"%s.%s\");\n",
+                record->name, field->name, record->name, field->name,
+                elem_scalar.c_type, field->fixed_length,
+                elem_scalar.cmeta_data_symbol, stable_type_id, field->name,
+                record->name, field->name) < 0)
+          failed = 1;
+      }
     }
     if (record->field_count == 0u) {
       if (fprintf(out,
@@ -1348,11 +1827,13 @@ static int native_source_ir_render(
         failed = 1;
       for (j = 0u; j < record->field_count && !failed; ++j) {
         const databind_native_source_field *field = &record->fields[j];
-        if (fprintf(out,
-            "    {\"%s\", \"%s\", offsetof(%s, %s), "
-            "sizeof(((%s *)0)->%s), CMETA_ALIGNOF(%s), NULL, NULL},\n",
-            field->name, field->name, record->name, field->name,
-            record->name, field->name, field->c_type) < 0)
+        char field_type[256];
+        if (!native_field_storage_type(record, field, field_type, sizeof(field_type)) ||
+            fprintf(out,
+                "    {\"%s\", \"%s\", offsetof(%s, %s), "
+                "sizeof(((%s *)0)->%s), CMETA_ALIGNOF(%s), NULL, NULL},\n",
+                field->name, field->name, record->name, field->name,
+                record->name, field->name, field_type) < 0)
           failed = 1;
       }
       if (!failed && fprintf(out, "};\n") < 0)
@@ -1375,41 +1856,35 @@ static int native_source_ir_render(
         failed = 1;
       for (j = 0u; j < record->field_count && !failed; ++j) {
         const databind_native_source_field *field = &record->fields[j];
-        const char *scalar = NULL;
-        size_t k;
-        for (k = 0u; k < sizeof(NATIVE_SCALARS)/sizeof(NATIVE_SCALARS[0]); ++k)
-          if (strcmp(field->c_type, NATIVE_SCALARS[k].c) == 0) {
-            scalar = NATIVE_SCALARS[k].idl;
-            break;
-          }
-        if (scalar == NULL &&
-            field->ownership == DATABIND_NATIVE_OWNED_TEXT)
-          scalar = "native_text";
-        if (scalar == NULL &&
-            field->ownership == DATABIND_NATIVE_OWNED_BYTES)
-          scalar = "native_bytes";
-        if (scalar == NULL) {
+        char data_expr[256];
+        native_scalar_desc scalar;
+        if (field->ownership == DATABIND_NATIVE_TRIVIAL &&
+            native_scalar_lookup(field->c_type, &scalar)) {
+          snprintf(data_expr, sizeof(data_expr), "&%s", scalar.cmeta_data_symbol);
+        } else if (field->ownership == DATABIND_NATIVE_OWNED_TEXT) {
+          snprintf(data_expr, sizeof(data_expr), "&databind_native_text_cmeta_data");
+        } else if (field->ownership == DATABIND_NATIVE_OWNED_BYTES) {
+          snprintf(data_expr, sizeof(data_expr), "&databind_native_bytes_cmeta_data");
+        } else if (field->ownership == DATABIND_NATIVE_FIXED_BYTES) {
+          snprintf(data_expr, sizeof(data_expr), "&%s_%s_fixed_bytes_cmeta_data",
+                   record->name, field->name);
+        } else if (field->ownership == DATABIND_NATIVE_FIXED_ARRAY) {
+          snprintf(data_expr, sizeof(data_expr), "&%s_%s_fixed_array_cmeta_data",
+                   record->name, field->name);
+        } else if (field->ownership == DATABIND_NATIVE_FLAGS ||
+                   field->ownership == DATABIND_NATIVE_UNION) {
+          snprintf(data_expr, sizeof(data_expr), "%s_cmeta_data()", field->c_type);
+        } else {
           failed = 1;
-        } else if (strcmp(scalar, "native_text") == 0 ||
-                   strcmp(scalar, "native_bytes") == 0) {
-          const char *symbol = field->ownership == DATABIND_NATIVE_OWNED_TEXT
-              ? "databind_native_text_cmeta_data" : "databind_native_bytes_cmeta_data";
-          if (fprintf(out,
-              "    { const cmeta_data_field_desc entry = {"
-              "\"%s.%s\", \"%s\", offsetof(%s, %s), &%s};\n"
-              "      out[%zuu] = entry; }\n",
-              stable_type_id, field->name, field->name,
-              record->name, field->name, symbol, j) < 0)
-            failed = 1;
-        } else if (fprintf(out,
+          break;
+        }
+        if (fprintf(out,
             "    { const cmeta_data_field_desc entry = {"
-            "\"%s.%s\", \"%s\", offsetof(%s, %s), "
-            "&cmeta_data_%s};\n"
+            "\"%s.%s\", \"%s\", offsetof(%s, %s), %s};\n"
             "      out[%zuu] = entry; }\n",
             stable_type_id, field->name, field->name,
-            record->name, field->name, scalar, j) < 0) {
+            record->name, field->name, data_expr, j) < 0)
           failed = 1;
-        }
       }
       if (!failed && fprintf(out, "    return 0;\n}\n") < 0)
         failed = 1;
@@ -1630,7 +2105,11 @@ static int native_source_ir_render(
         const databind_native_source_field *field = &record->fields[j];
         if ((field->ownership != DATABIND_NATIVE_TRIVIAL &&
              field->ownership != DATABIND_NATIVE_OWNED_TEXT &&
-             field->ownership != DATABIND_NATIVE_OWNED_BYTES) ||
+             field->ownership != DATABIND_NATIVE_OWNED_BYTES &&
+             field->ownership != DATABIND_NATIVE_FIXED_BYTES &&
+             field->ownership != DATABIND_NATIVE_FIXED_ARRAY &&
+             field->ownership != DATABIND_NATIVE_FLAGS &&
+             field->ownership != DATABIND_NATIVE_UNION) ||
             field->optional || field->nullable) {
           native_value_complete = 0;
           break;

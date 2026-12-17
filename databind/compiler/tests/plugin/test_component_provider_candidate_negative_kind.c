@@ -19,14 +19,14 @@ static const cmeta_plugin_export negative_provider_exports[] = {
   {
     CMETA_PLUGIN_EXPORT_SIZE,
     CMETA_PLUGIN_EXPORT_FUNCTION,
-    SALTS_COMPONENT_PROVIDER_CONTRACT_VERSION,
+    SALTS_SERVICE_HOST_PROVIDER_CONTRACT_VERSION,
     UINT64_C(0),
     "component-provider",
-    SALTS_COMPONENT_PROVIDER_CONTRACT_ID,
+    SALTS_SERVICE_HOST_PROVIDER_CONTRACT_ID,
     {
       .function = {
-        &salts_component_provider_get_binding__function_meta,
-        &salts_component_provider_get_binding__function_abi_meta,
+        &salts_service_host_provider_get_binding__function_meta,
+        &salts_service_host_provider_get_binding__function_abi_meta,
         NULL,
         negative_provider_invoke
       }

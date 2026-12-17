@@ -3,6 +3,7 @@
 #include "schema_cmeta.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -194,6 +195,7 @@ static void native_error_fields_clear(
   if (fields == NULL) return;
   for (i = 0u; i < count; ++i) {
     free(fields[i].member_name);
+    free(fields[i].c_type);
     free(fields[i].native_data_symbol);
   }
   free(fields);
@@ -239,14 +241,96 @@ static const char *native_field_member_name(const IdlField *field) {
   return override != NULL && override[0] != '\0' ? override : field->name;
 }
 
+static int native_parse_positive_size(const char *text, size_t *out) {
+  unsigned long long value;
+  char *end = NULL;
+  if (!native_decimal_literal(text) || out == NULL) return 0;
+  errno = 0;
+  value = strtoull(text, &end, 10);
+  if (errno != 0 || end == NULL || *end != '\0' || value == 0u ||
+      value > (unsigned long long)SIZE_MAX)
+    return 0;
+  *out = (size_t)value;
+  return 1;
+}
+
+static int native_scalar_c_and_data(
+    const cmeta_data_desc *data,
+    const char **out_c_type,
+    const char **out_data_symbol) {
+  if (data == NULL) return 0;
+  if (cmeta_data_desc_equal(data, &cmeta_data_bool)) {
+    if (out_c_type != NULL) *out_c_type = "uint8_t";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_bool8_cmeta_data";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_int8)) {
+    if (out_c_type != NULL) *out_c_type = "int8_t";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_int8";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_uint8)) {
+    if (out_c_type != NULL) *out_c_type = "uint8_t";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_uint8";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_int16)) {
+    if (out_c_type != NULL) *out_c_type = "int16_t";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_int16";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_uint16)) {
+    if (out_c_type != NULL) *out_c_type = "uint16_t";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_uint16";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_int32)) {
+    if (out_c_type != NULL) *out_c_type = "int32_t";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_int32";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_uint32)) {
+    if (out_c_type != NULL) *out_c_type = "uint32_t";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_uint32";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_int64)) {
+    if (out_c_type != NULL) *out_c_type = "int64_t";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_int64";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_uint64)) {
+    if (out_c_type != NULL) *out_c_type = "uint64_t";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_uint64";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_float)) {
+    if (out_c_type != NULL) *out_c_type = "float";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_float";
+    return 1;
+  }
+  if (cmeta_data_desc_equal(data, &cmeta_data_double)) {
+    if (out_c_type != NULL) *out_c_type = "double";
+    if (out_data_symbol != NULL) *out_data_symbol = "cmeta_data_double";
+    return 1;
+  }
+  return 0;
+}
+
 static int native_error_field_admitted(
     const IdlContract *contract,
     const IdlField *field,
-    const char **out_lifecycle_data_symbol) {
+    char **out_c_type,
+    const char **out_data_symbol,
+    size_t *out_fixed_bytes_length) {
   schema_cmeta_field_type semantic;
   const IdlDataDecl *decl;
+  const char *c_type = NULL;
+  const char *data_symbol = NULL;
 
-  if (out_lifecycle_data_symbol != NULL) *out_lifecycle_data_symbol = NULL;
+  if (out_c_type != NULL) *out_c_type = NULL;
+  if (out_data_symbol != NULL) *out_data_symbol = NULL;
+  if (out_fixed_bytes_length != NULL) *out_fixed_bytes_length = 0u;
   if (contract == NULL || field == NULL || field->type_name == NULL)
     return 0;
 
@@ -259,33 +343,88 @@ static int native_error_field_admitted(
     return 0;
 
   if (strcmp(field->type_name, "string") == 0) {
-    if (out_lifecycle_data_symbol != NULL)
-      *out_lifecycle_data_symbol = "cmeta_tstr_cmeta_data";
+    if (out_c_type != NULL) {
+      *out_c_type = native_strdup("tstr");
+      if (*out_c_type == NULL) return 0;
+    }
+    if (out_data_symbol != NULL)
+      *out_data_symbol = "cmeta_tstr_cmeta_data";
     return 1;
   }
 
   if (strcmp(field->type_name, "bytes") == 0) {
-    if (native_decimal_literal(field->length))
+    if (field->length != NULL && field->length[0] != '\0') {
+      size_t fixed_length = 0u;
+      if (!native_parse_positive_size(field->length, &fixed_length))
+        return 0;
+      if (out_fixed_bytes_length != NULL)
+        *out_fixed_bytes_length = fixed_length;
       return 1;
-    if (out_lifecycle_data_symbol != NULL)
-      *out_lifecycle_data_symbol = "stl_byte_buffer_cmeta_data";
+    }
+    if (out_c_type != NULL) {
+      *out_c_type = native_strdup("stl_byte_buffer");
+      if (*out_c_type == NULL) return 0;
+    }
+    if (out_data_symbol != NULL)
+      *out_data_symbol = "stl_byte_buffer_cmeta_data";
     return 1;
   }
 
-  if (strcmp(field->type_name, "uuid") == 0)
+  if (strcmp(field->type_name, "uuid") == 0) {
+    if (out_c_type != NULL) {
+      *out_c_type = native_strdup("uuid_t");
+      if (*out_c_type == NULL) return 0;
+    }
+    if (out_data_symbol != NULL)
+      *out_data_symbol = "cmeta_uuid_cmeta_data";
     return 1;
+  }
 
   decl = idl_contract_find_data(contract, field->type_name);
-  if (decl != NULL && decl->kind == IDL_DATA_ENUM)
+  if (decl != NULL && decl->kind == IDL_DATA_ENUM) {
+    if (decl->underlying_type != NULL && decl->underlying_type[0] != '\0') {
+      const cmeta_data_desc *underlying =
+          schema_cmeta_builtin_data(decl->underlying_type);
+      if (underlying == NULL ||
+          (underlying->kind != CMETA_DATA_SINT &&
+           underlying->kind != CMETA_DATA_UINT) ||
+          !native_scalar_c_and_data(underlying, NULL, &data_symbol))
+        return 0;
+    } else {
+      data_symbol = decl->flags ? "cmeta_data_uint32" : "cmeta_data_int32";
+    }
+    if (out_c_type != NULL) {
+      size_t len = strlen(decl->name);
+      char *enum_c_type = (char *)malloc(len + 3u);
+      if (enum_c_type == NULL) return 0;
+      memcpy(enum_c_type, decl->name, len);
+      memcpy(enum_c_type + len, "_t", 3u);
+      *out_c_type = enum_c_type;
+    }
+    if (out_data_symbol != NULL)
+      *out_data_symbol = data_symbol;
     return 1;
+  }
 
   if (!schema_cmeta_field_resolve(contract, field, &semantic))
     return 0;
 
-  return semantic.kind == CMETA_DATA_BOOL ||
-         semantic.kind == CMETA_DATA_SINT ||
-         semantic.kind == CMETA_DATA_UINT ||
-         semantic.kind == CMETA_DATA_FLOAT;
+  if (semantic.kind != CMETA_DATA_BOOL &&
+      semantic.kind != CMETA_DATA_SINT &&
+      semantic.kind != CMETA_DATA_UINT &&
+      semantic.kind != CMETA_DATA_FLOAT)
+    return 0;
+
+  if (!native_scalar_c_and_data(semantic.data, &c_type, &data_symbol))
+    return 0;
+
+  if (out_c_type != NULL) {
+    *out_c_type = native_strdup(c_type);
+    if (*out_c_type == NULL) return 0;
+  }
+  if (out_data_symbol != NULL)
+    *out_data_symbol = data_symbol;
+  return 1;
 }
 
 static int native_error_fields_build(
@@ -314,21 +453,28 @@ static int native_error_fields_build(
   for (i = 0u; i < message->field_count; ++i) {
     const IdlField *field = &message->fields[i];
     const char *member = native_field_member_name(field);
-    const char *lifecycle_data_symbol = NULL;
+    char *c_type = NULL;
+    const char *data_symbol = NULL;
+    size_t fixed_bytes_length = 0u;
 
     if (member == NULL || !native_identifier_valid(member) ||
-        !native_error_field_admitted(contract, field, &lifecycle_data_symbol)) {
+        !native_error_field_admitted(
+            contract, field, &c_type, &data_symbol, &fixed_bytes_length)) {
+      free(c_type);
       native_error_fields_clear(result, message->field_count);
       return 0;
     }
 
     result[i].member_name = native_strdup(member);
-    if (lifecycle_data_symbol != NULL)
-      result[i].native_data_symbol = native_strdup(lifecycle_data_symbol);
+    result[i].c_type = c_type;
+    result[i].fixed_bytes_length = fixed_bytes_length;
+    if (data_symbol != NULL)
+      result[i].native_data_symbol = native_strdup(data_symbol);
 
     if (result[i].member_name == NULL ||
-        (lifecycle_data_symbol != NULL &&
-         result[i].native_data_symbol == NULL)) {
+        (data_symbol != NULL && result[i].native_data_symbol == NULL) ||
+        (fixed_bytes_length == 0u &&
+         (result[i].c_type == NULL || result[i].native_data_symbol == NULL))) {
       native_error_fields_clear(result, message->field_count);
       return 0;
     }
@@ -355,7 +501,8 @@ static int native_errors_build(
   *out_errors = NULL;
   *out_count = 0u;
   if (operation->error_count == 0u) return 1;
-  if (operation->error_types == NULL) return 0;
+  /* cmeta_variant supports 1..16 cases. */
+  if (operation->error_types == NULL || operation->error_count > 16u) return 0;
 
   result = (databind_compiler_service_native_error *)calloc(
       operation->error_count, sizeof(*result));
@@ -586,243 +733,160 @@ int databind_compiler_service_native_build(
 
 
 
-static int native_emit_error_restore_sequence(
-    FILE *file,
-    const databind_compiler_service_native_error *error,
-    size_t field_limit,
-    const char *payload_expr,
-    const char *status_var,
-    const char *indent) {
-  size_t i;
-  if (file == NULL || error == NULL || payload_expr == NULL ||
-      status_var == NULL || indent == NULL ||
-      field_limit > error->field_count)
-    return -1;
-  for (i = field_limit; i != 0u; --i) {
-    const databind_compiler_service_native_error_field *field =
-        &error->fields[i - 1u];
-    if (field->native_data_symbol == NULL) continue;
-    if (field->member_name == NULL ||
-        fprintf(file,
-                "%sif (cmeta_data_value_restore_zero(&%s, &%s->%s) != CMETA_OK)\n"
-                "%s  %s = DATA_BIND_ERR_RUNTIME;\n",
-                indent, field->native_data_symbol, payload_expr,
-                field->member_name, indent, status_var) < 0)
-      return -1;
-  }
-  return 0;
-}
-
-
-/* Compiler-owned sequence for one failed move at field i:
- * move the accepted prefix back in reverse order, reset copied plain fields,
- * then restore only residual nonzero managed destination fields. */
-static int native_emit_error_move_rollback_sequence(
-    FILE *file,
-    const databind_compiler_service_native_error *error,
-    size_t failed_field_index,
-    const char *destination_expr,
-    const char *source_expr,
-    const char *rollback_status_var,
-    const char *rollback_zero_status_var,
-    const char *rollback_zero_var,
-    const char *indent) {
-  size_t j;
-  if (file == NULL || error == NULL ||
-      failed_field_index >= error->field_count ||
-      destination_expr == NULL || source_expr == NULL ||
-      rollback_status_var == NULL || rollback_zero_status_var == NULL ||
-      rollback_zero_var == NULL || indent == NULL)
-    return -1;
-
-  for (j = failed_field_index; j != 0u; --j) {
-    const databind_compiler_service_native_error_field *prior =
-        &error->fields[j - 1u];
-    if (prior->member_name == NULL) return -1;
-    if (prior->native_data_symbol == NULL) {
-      if (fprintf(file,
-                  "%smemset(&%s->%s, 0, sizeof(%s->%s));\n",
-                  indent, destination_expr, prior->member_name,
-                  destination_expr, prior->member_name) < 0)
-        return -1;
-      continue;
-    }
-    if (fprintf(
-            file,
-            "%sif (cmeta_data_value_move(&%s, &%s->%s, "
-            "&%s->%s) != CMETA_OK)\n"
-            "%s  %s = DATA_BIND_ERR_RUNTIME;\n",
-            indent, prior->native_data_symbol, source_expr,
-            prior->member_name, destination_expr, prior->member_name,
-            indent, rollback_status_var) < 0)
-      return -1;
-  }
-
-  for (j = failed_field_index + 1u; j != 0u; --j) {
-    const databind_compiler_service_native_error_field *cleanup_field =
-        &error->fields[j - 1u];
-    if (cleanup_field->native_data_symbol == NULL) continue;
-    if (cleanup_field->member_name == NULL ||
-        fprintf(
-            file,
-            "%s%s = cmeta_data_value_is_zero(&%s, &%s->%s, &%s);\n"
-            "%sif (%s != CMETA_OK)\n"
-            "%s  %s = DATA_BIND_ERR_RUNTIME;\n"
-            "%sif (%s != CMETA_OK || !%s) {\n"
-            "%s  if (cmeta_data_value_restore_zero(&%s, &%s->%s) != CMETA_OK)\n"
-            "%s    %s = DATA_BIND_ERR_RUNTIME;\n"
-            "%s}\n",
-            indent, rollback_zero_status_var,
-            cleanup_field->native_data_symbol, destination_expr,
-            cleanup_field->member_name, rollback_zero_var,
-            indent, rollback_zero_status_var,
-            indent, rollback_status_var,
-            indent, rollback_zero_status_var, rollback_zero_var,
-            indent, cleanup_field->native_data_symbol, destination_expr,
-            cleanup_field->member_name,
-            indent, rollback_status_var, indent) < 0)
-      return -1;
-  }
-  return 0;
-}
-
-static int native_emit_error_variant_helpers(
+static int native_emit_error_payload_metadata(
     FILE *file,
     const databind_compiler_service_native_operation *operation,
     const databind_compiler_service_native_error *error,
     size_t ordinal) {
   size_t i;
+  char layout_fields_ref[720];
+  char data_fields_ref[720];
 
   if (file == NULL || operation == NULL || error == NULL ||
       operation->symbol == NULL || error->type_name == NULL ||
-      ordinal == 0u)
-    return -1;
-
-  if (fprintf(
-          file,
-          "static inline DataBindStatus %s__error_%zu_init(%s_t *payload) {\n"
-          "  if (payload == NULL) return DATA_BIND_ERR_INVALID_ARG;\n"
-          "  memset(payload, 0, sizeof(*payload));\n",
-          operation->symbol, ordinal, error->type_name) < 0)
+      error->type_identity == NULL || ordinal == 0u)
     return -1;
 
   for (i = 0u; i < error->field_count; ++i) {
     const databind_compiler_service_native_error_field *field =
         &error->fields[i];
-    if (field->native_data_symbol == NULL) continue;
-    if (field->member_name == NULL || field->native_data_symbol == NULL)
-      return -1;
-    if (fprintf(
+    if (field->fixed_bytes_length == 0u) continue;
+    if (field->member_name == NULL ||
+        fprintf(
             file,
-            "  if (cmeta_data_value_init_zero(&%s, &payload->%s) != CMETA_OK) {\n"
-            "    DataBindStatus cleanup_status = DATA_BIND_OK;\n",
-            field->native_data_symbol, field->member_name) < 0)
-      return -1;
-    /* The failing init operation did not establish a live field. Roll back
-     * only the successfully initialized prefix, in reverse order. */
-    if (native_emit_error_restore_sequence(
-            file, error, i, "payload", "cleanup_status", "    ") != 0)
-      return -1;
-    if (fputs(
-            "    if (cleanup_status != DATA_BIND_OK)\n"
-            "      return cleanup_status;\n"
-            "    return DATA_BIND_ERR_RUNTIME;\n"
-            "  }\n",
-            file) == EOF)
+            "typedef uint8_t %s__error_%zu_f%zu_bytes[%zuu];\n"
+            "CMETA_DEFINE_FIXED_BYTES(\n"
+            "    %s__error_%zu_f%zu, %s__error_%zu_f%zu_bytes,\n"
+            "    sizeof(%s__error_%zu_f%zu_bytes),\n"
+            "    \"%s.%s\", \"%s_t.%s\");\n",
+            operation->symbol, ordinal, i + 1u, field->fixed_bytes_length,
+            operation->symbol, ordinal, i + 1u,
+            operation->symbol, ordinal, i + 1u,
+            operation->symbol, ordinal, i + 1u,
+            error->type_identity, field->member_name,
+            error->type_name, field->member_name) < 0)
       return -1;
   }
 
-  if (fputs("  return DATA_BIND_OK;\n}\n", file) == EOF)
-    return -1;
-
-  if (fprintf(
-          file,
-          "static inline DataBindStatus %s__error_%zu_clear(%s_t *payload) {\n"
-          "  DataBindStatus status = DATA_BIND_OK;\n"
-          "  if (payload == NULL) return DATA_BIND_ERR_INVALID_ARG;\n",
-          operation->symbol, ordinal, error->type_name) < 0)
-    return -1;
-
-  if (native_emit_error_restore_sequence(
-          file, error, error->field_count, "payload", "status", "  ") != 0)
-    return -1;
-
-  {
-    int has_plain_fields = 0;
-    for (i = 0u; i < error->field_count; ++i)
-      if (error->fields[i].native_data_symbol == NULL)
-        has_plain_fields = 1;
-    if (has_plain_fields &&
-        fputs("  if (status == DATA_BIND_OK) {\n", file) == EOF)
+  if (error->field_count != 0u) {
+    if (fprintf(
+            file,
+            "CMETA_LOCAL const cmeta_field_desc "
+            "%s__error_%zu_layout_fields[] = {\n",
+            operation->symbol, ordinal) < 0)
       return -1;
     for (i = 0u; i < error->field_count; ++i) {
       const databind_compiler_service_native_error_field *field =
           &error->fields[i];
-      if (field->native_data_symbol != NULL) continue;
-      if (field->member_name == NULL ||
-          fprintf(file,
-                  "    memset(&payload->%s, 0, sizeof(payload->%s));\n",
-                  field->member_name, field->member_name) < 0)
-        return -1;
+      if (field->member_name == NULL) return -1;
+      if (field->fixed_bytes_length != 0u) {
+        if (fprintf(
+                file,
+                "  {\"%s\", \"%s__error_%zu_f%zu_bytes\", "
+                "offsetof(%s_t, %s), "
+                "CMETA_STRUCT_FIELD_SIZE(%s_t, %s), "
+                "CMETA_ALIGNOF(%s__error_%zu_f%zu_bytes), NULL, NULL},\n",
+                field->member_name,
+                operation->symbol, ordinal, i + 1u,
+                error->type_name, field->member_name,
+                error->type_name, field->member_name,
+                operation->symbol, ordinal, i + 1u) < 0)
+          return -1;
+      } else {
+        if (field->c_type == NULL ||
+            fprintf(
+                file,
+                "  {\"%s\", \"%s\", offsetof(%s_t, %s), "
+                "CMETA_STRUCT_FIELD_SIZE(%s_t, %s), "
+                "CMETA_ALIGNOF(%s), NULL, NULL},\n",
+                field->member_name, field->c_type,
+                error->type_name, field->member_name,
+                error->type_name, field->member_name,
+                field->c_type) < 0)
+          return -1;
+      }
     }
-    if (has_plain_fields && fputs("  }\n", file) == EOF) return -1;
-  }
-  if (fputs("  return status;\n}\n", file) == EOF) return -1;
+    if (fputs("};\n", file) == EOF) return -1;
 
-  if (fprintf(
-          file,
-          "static inline DataBindStatus %s__error_%zu_move(\n"
-          "    %s_t *destination, %s_t *source) {\n"
-          "  DataBindStatus status;\n"
-          "  if (destination == NULL || source == NULL)\n"
-          "    return DATA_BIND_ERR_INVALID_ARG;\n"
-          "  if (destination == source) return DATA_BIND_OK;\n"
-          "  status = %s__error_%zu_init(destination);\n"
-          "  if (status != DATA_BIND_OK) return status;\n",
-          operation->symbol, ordinal,
-          error->type_name, error->type_name,
-          operation->symbol, ordinal) < 0)
-    return -1;
-
-  for (i = 0u; i < error->field_count; ++i) {
-    const databind_compiler_service_native_error_field *field =
-        &error->fields[i];
-    if (field->member_name == NULL) return -1;
-    if (field->native_data_symbol == NULL) {
-      if (fprintf(
-              file,
-              "  memcpy(&destination->%s, &source->%s, "
-              "sizeof(destination->%s));\n",
-              field->member_name, field->member_name,
-              field->member_name) < 0)
-        return -1;
-      continue;
-    }
-    if (field->native_data_symbol == NULL) return -1;
     if (fprintf(
             file,
-            "  if (cmeta_data_value_move(&%s, &destination->%s, "
-            "&source->%s) != CMETA_OK) {\n"
-            "    DataBindStatus rollback_status = DATA_BIND_OK;\n"
-            "    cmeta_status rollback_zero_status = CMETA_OK;\n"
-            "    bool rollback_zero = false;\n",
-            field->native_data_symbol, field->member_name,
-            field->member_name) < 0)
+            "CMETA_LOCAL const cmeta_data_field_desc "
+            "%s__error_%zu_data_fields[] = {\n",
+            operation->symbol, ordinal) < 0)
       return -1;
-    if (native_emit_error_move_rollback_sequence(
-            file, error, i, "destination", "source", "rollback_status",
-            "rollback_zero_status", "rollback_zero", "    ") != 0)
+    for (i = 0u; i < error->field_count; ++i) {
+      const databind_compiler_service_native_error_field *field =
+          &error->fields[i];
+      if (field->fixed_bytes_length != 0u) {
+        if (fprintf(
+                file,
+                "  {\"%s.%s\", \"%s\", offsetof(%s_t, %s), "
+                "&%s__error_%zu_f%zu_cmeta_data},\n",
+                error->type_identity, field->member_name,
+                field->member_name,
+                error->type_name, field->member_name,
+                operation->symbol, ordinal, i + 1u) < 0)
+          return -1;
+      } else {
+        if (field->native_data_symbol == NULL ||
+            fprintf(
+                file,
+                "  {\"%s.%s\", \"%s\", offsetof(%s_t, %s), &%s},\n",
+                error->type_identity, field->member_name,
+                field->member_name,
+                error->type_name, field->member_name,
+                field->native_data_symbol) < 0)
+          return -1;
+      }
+    }
+    if (fputs("};\n", file) == EOF) return -1;
+
+    if (snprintf(layout_fields_ref, sizeof(layout_fields_ref),
+                 "%s__error_%zu_layout_fields",
+                 operation->symbol, ordinal) <= 0 ||
+        snprintf(data_fields_ref, sizeof(data_fields_ref),
+                 "%s__error_%zu_data_fields",
+                 operation->symbol, ordinal) <= 0)
       return -1;
-    if (fputs(
-            "    if (rollback_status != DATA_BIND_OK)\n"
-            "      return rollback_status;\n"
-            "    return DATA_BIND_ERR_RUNTIME;\n"
-            "  }\n",
-            file) == EOF)
-      return -1;
+  } else {
+    snprintf(layout_fields_ref, sizeof(layout_fields_ref), "NULL");
+    snprintf(data_fields_ref, sizeof(data_fields_ref), "NULL");
   }
 
-  return fputs("  return DATA_BIND_OK;\n}\n", file) == EOF ? -1 : 0;
+  return fprintf(
+             file,
+             "CMETA_LOCAL const cmeta_struct_desc %s__error_%zu_layout = {\n"
+             "  \"%s_t\", sizeof(%s_t), CMETA_ALIGNOF(%s_t),\n"
+             "  %s, %zuu};\n"
+             "CMETA_LOCAL const cmeta_type_identity %s__error_%zu_cmeta_id =\n"
+             "  CMETA_TYPE_ID_ATOM_INIT(\"%s\");\n"
+             "CMETA_LOCAL const cmeta_type_desc %s__error_%zu_cmeta_type = {\n"
+             "  \"%s_t\", sizeof(%s_t), CMETA_ALIGNOF(%s_t),\n"
+             "  CMETA_T_OBJECT, NULL, NULL, &%s__error_%zu_cmeta_id};\n"
+             "CMETA_LOCAL const cmeta_data_struct_shape "
+             "%s__error_%zu_cmeta_shape = {\n"
+             "  &%s__error_%zu_layout, %s, %zuu};\n"
+             "CMETA_LOCAL const cmeta_data_desc %s__error_%zu_cmeta_data = {\n"
+             "  sizeof(cmeta_data_desc), CMETA_DATA_DESC_ABI_VERSION,\n"
+             "  \"%s.data\", \"%s_t\", CMETA_DATA_STRUCT,\n"
+             "  &%s__error_%zu_cmeta_type, &%s__error_%zu_cmeta_shape,\n"
+             "  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};\n",
+             operation->symbol, ordinal,
+             error->type_name, error->type_name, error->type_name,
+             layout_fields_ref, error->field_count,
+             operation->symbol, ordinal,
+             error->type_identity,
+             operation->symbol, ordinal,
+             error->type_name, error->type_name, error->type_name,
+             operation->symbol, ordinal,
+             operation->symbol, ordinal,
+             operation->symbol, ordinal, data_fields_ref, error->field_count,
+             operation->symbol, ordinal,
+             error->type_identity, error->type_name,
+             operation->symbol, ordinal,
+             operation->symbol, ordinal) < 0
+             ? -1
+             : 0;
 }
 
 int databind_compiler_service_native_emit_prototype(
@@ -832,6 +896,7 @@ int databind_compiler_service_native_emit_prototype(
 
   if (file == NULL || operation == NULL ||
       operation->symbol == NULL ||
+      operation->qualified_operation == NULL ||
       operation->request_type == NULL ||
       operation->response_type == NULL)
     return -1;
@@ -847,164 +912,36 @@ int databind_compiler_service_native_emit_prototype(
                : 0;
   }
 
-  if (operation->errors == NULL) return -1;
-
-  if (fprintf(
-          file,
-          "typedef uint32_t %s__error_kind;\n"
-          "enum {\n"
-          "  %s__ERROR_NONE = 0",
-          operation->symbol, operation->symbol) < 0)
-    return -1;
+  if (operation->errors == NULL || operation->error_count > 16u) return -1;
 
   for (i = 0u; i < operation->error_count; ++i) {
     if (operation->errors[i].type_name == NULL ||
         operation->errors[i].kind_value != (unsigned)(i + 1u) ||
-        fprintf(
-            file,
-            ",\n  %s__ERROR_%zu = %uu",
-            operation->symbol, i + 1u,
-            operation->errors[i].kind_value) < 0)
+        native_emit_error_payload_metadata(
+            file, operation, &operation->errors[i], i + 1u) != 0)
       return -1;
   }
 
   if (fprintf(
           file,
-          "\n};\n"
-          "#define %s__ERROR_INIT {0}\n"
-          "typedef struct %s__error {\n"
-          "  %s__error_kind kind;\n"
-          "  union {\n",
-          operation->symbol,
-          operation->symbol, operation->symbol) < 0)
+          "cmeta_variant(%s__error, \"tbe.native.%s.error_t\",\n",
+          operation->symbol, operation->qualified_operation) < 0)
     return -1;
 
-  for (i = 0u; i < operation->error_count; ++i)
+  for (i = 0u; i < operation->error_count; ++i) {
     if (fprintf(
             file,
-            "    %s_t error_%zu;\n",
-            operation->errors[i].type_name, i + 1u) < 0)
+            "  cmeta_case(error_%zu, %u, %s_t, &%s__error_%zu_cmeta_data)\n",
+            i + 1u, operation->errors[i].kind_value,
+            operation->errors[i].type_name,
+            operation->symbol, i + 1u) < 0)
       return -1;
+  }
 
   if (fprintf(
           file,
-          "  } payload;\n"
-          "} %s__error;\n",
-          operation->symbol) < 0)
-    return -1;
-
-  for (i = 0u; i < operation->error_count; ++i)
-    if (native_emit_error_variant_helpers(
-            file, operation, &operation->errors[i], i + 1u) != 0)
-      return -1;
-
-  if (fprintf(
-          file,
-          "static inline void %s__error_init(%s__error *error) {\n"
-          "  if (error != NULL) memset(error, 0, sizeof(*error));\n"
-          "}\n"
-          "static inline DataBindStatus %s__error_clear(%s__error *error) {\n"
-          "  DataBindStatus status = DATA_BIND_OK;\n"
-          "  if (error == NULL) return DATA_BIND_ERR_INVALID_ARG;\n"
-          "  switch (error->kind) {\n"
-          "  case %s__ERROR_NONE:\n"
-          "    %s__error_init(error);\n"
-          "    return DATA_BIND_OK;\n",
-          operation->symbol, operation->symbol,
-          operation->symbol, operation->symbol,
-          operation->symbol, operation->symbol) < 0)
-    return -1;
-
-  for (i = 0u; i < operation->error_count; ++i)
-    if (fprintf(
-            file,
-            "  case %s__ERROR_%zu:\n"
-            "    status = %s__error_%zu_clear(&error->payload.error_%zu);\n"
-            "    break;\n",
-            operation->symbol, i + 1u,
-            operation->symbol, i + 1u, i + 1u) < 0)
-      return -1;
-
-  if (fprintf(
-          file,
-          "  default:\n"
-          "    return DATA_BIND_ERR_INVALID_ARG;\n"
-          "  }\n"
-          "  if (status == DATA_BIND_OK) %s__error_init(error);\n"
-          "  return status;\n"
-          "}\n"
-          "static inline DataBindStatus %s__error_select(\n"
-          "    %s__error *error, %s__error_kind kind) {\n"
-          "  DataBindStatus status;\n"
-          "  if (error == NULL) return DATA_BIND_ERR_INVALID_ARG;\n"
-          "  status = %s__error_clear(error);\n"
-          "  if (status != DATA_BIND_OK || kind == %s__ERROR_NONE)\n"
-          "    return status;\n"
-          "  switch (kind) {\n",
-          operation->symbol,
-          operation->symbol, operation->symbol, operation->symbol,
-          operation->symbol, operation->symbol) < 0)
-    return -1;
-
-  for (i = 0u; i < operation->error_count; ++i)
-    if (fprintf(
-            file,
-            "  case %s__ERROR_%zu:\n"
-            "    error->kind = kind;\n"
-            "    status = %s__error_%zu_init(&error->payload.error_%zu);\n"
-            "    break;\n",
-            operation->symbol, i + 1u,
-            operation->symbol, i + 1u, i + 1u) < 0)
-      return -1;
-
-  if (fprintf(
-          file,
-          "  default:\n"
-          "    return DATA_BIND_ERR_INVALID_ARG;\n"
-          "  }\n"
-          "  return status;\n"
-          "}\n"
-          "static inline DataBindStatus %s__error_move(\n"
-          "    %s__error *destination, %s__error *source) {\n"
-          "  %s__error_kind kind;\n"
-          "  DataBindStatus status;\n"
-          "  if (destination == NULL || source == NULL)\n"
-          "    return DATA_BIND_ERR_INVALID_ARG;\n"
-          "  if (destination == source) return DATA_BIND_OK;\n"
-          "  kind = source->kind;\n"
-          "  status = %s__error_clear(destination);\n"
-          "  if (status != DATA_BIND_OK || kind == %s__ERROR_NONE)\n"
-          "    return status;\n"
-          "  switch (kind) {\n",
-          operation->symbol,
-          operation->symbol,
-          operation->symbol, operation->symbol, operation->symbol,
-          operation->symbol) < 0)
-    return -1;
-
-  for (i = 0u; i < operation->error_count; ++i)
-    if (fprintf(
-            file,
-            "  case %s__ERROR_%zu:\n"
-            "    destination->kind = kind;\n"
-            "    status = %s__error_%zu_move(\n"
-            "        &destination->payload.error_%zu, &source->payload.error_%zu);\n"
-            "    break;\n",
-            operation->symbol, i + 1u,
-            operation->symbol, i + 1u, i + 1u, i + 1u) < 0)
-      return -1;
-
-  if (fprintf(
-          file,
-          "  default:\n"
-          "    return DATA_BIND_ERR_INVALID_ARG;\n"
-          "  }\n"
-          "  if (status != DATA_BIND_OK) return status;\n"
-          "  source->kind = %s__ERROR_NONE;\n"
-          "  return DATA_BIND_OK;\n"
-          "}\n"
+          ");\n"
           "int %s(const %s_t *request, %s_t *response, %s__error *error);\n",
-          operation->symbol,
           operation->symbol,
           operation->request_type,
           operation->response_type,
@@ -1040,11 +977,11 @@ int databind_compiler_service_native_emit_reflection(
             "static const cmeta_type_identity %s__request_id =\n"
             "    CMETA_TYPE_ID_ATOM_INIT(\"%s\");\n"
             "static const cmeta_type_desc %s__request_type = {\n"
-            "    \"%s_t\", sizeof(%s_t), _Alignof(%s_t),\n"
+            "    \"%s_t\", sizeof(%s_t), CMETA_ALIGNOF(%s_t),\n"
             "    CMETA_T_OBJECT, NULL, NULL, &%s__request_id};\n"
             "static const cmeta_type_desc %s__request_ptr_type = {\n"
             "    \"const %s_t *\", sizeof(const %s_t *), "
-            "_Alignof(const %s_t *),\n"
+            "CMETA_ALIGNOF(const %s_t *),\n"
             "    CMETA_T_POINTER, &%s__request_type, NULL, NULL};\n",
             operation->symbol,
             operation->request_type_identity,
@@ -1065,10 +1002,10 @@ int databind_compiler_service_native_emit_reflection(
             "static const cmeta_type_identity %s__response_id =\n"
             "    CMETA_TYPE_ID_ATOM_INIT(\"%s\");\n"
             "static const cmeta_type_desc %s__response_type = {\n"
-            "    \"%s_t\", sizeof(%s_t), _Alignof(%s_t),\n"
+            "    \"%s_t\", sizeof(%s_t), CMETA_ALIGNOF(%s_t),\n"
             "    CMETA_T_OBJECT, NULL, NULL, &%s__response_id};\n"
             "static const cmeta_type_desc %s__response_ptr_type = {\n"
-            "    \"%s_t *\", sizeof(%s_t *), _Alignof(%s_t *),\n"
+            "    \"%s_t *\", sizeof(%s_t *), CMETA_ALIGNOF(%s_t *),\n"
             "    CMETA_T_POINTER, &%s__response_type, NULL, NULL};\n",
             operation->symbol,
             operation->response_type_identity,
@@ -1086,22 +1023,10 @@ int databind_compiler_service_native_emit_reflection(
 
     if (fprintf(
             file,
-            "static const cmeta_type_identity %s__error_id =\n"
-            "    CMETA_TYPE_ID_ATOM_INIT(\"tbe.native.%s.error_t\");\n"
-            "static const cmeta_type_desc %s__error_type = {\n"
-            "    \"%s__error\", sizeof(%s__error), _Alignof(%s__error),\n"
-            "    CMETA_T_OBJECT, NULL, NULL, &%s__error_id};\n"
             "static const cmeta_type_desc %s__error_ptr_type = {\n"
             "    \"%s__error *\", sizeof(%s__error *), "
-            "_Alignof(%s__error *),\n"
-            "    CMETA_T_POINTER, &%s__error_type, NULL, NULL};\n",
-            operation->symbol,
-            operation->qualified_operation,
-            operation->symbol,
-            operation->symbol,
-            operation->symbol,
-            operation->symbol,
-            operation->symbol,
+            "CMETA_ALIGNOF(%s__error *),\n"
+            "    CMETA_T_POINTER, &%s__error_cmeta_type, NULL, NULL};\n",
             operation->symbol,
             operation->symbol,
             operation->symbol,
@@ -1154,19 +1079,19 @@ int databind_compiler_service_native_emit_reflection(
           "static const cmeta_type_identity %s__request_id =\n"
           "    CMETA_TYPE_ID_ATOM_INIT(\"%s\");\n"
           "static const cmeta_type_desc %s__request_type = {\n"
-          "    \"%s_t\", sizeof(%s_t), _Alignof(%s_t),\n"
+          "    \"%s_t\", sizeof(%s_t), CMETA_ALIGNOF(%s_t),\n"
           "    CMETA_T_OBJECT, NULL, NULL, &%s__request_id};\n"
           "static const cmeta_type_desc %s__request_ptr_type = {\n"
           "    \"const %s_t *\", sizeof(const %s_t *), "
-          "_Alignof(const %s_t *),\n"
+          "CMETA_ALIGNOF(const %s_t *),\n"
           "    CMETA_T_POINTER, &%s__request_type, NULL, NULL};\n"
           "static const cmeta_type_identity %s__response_id =\n"
           "    CMETA_TYPE_ID_ATOM_INIT(\"%s\");\n"
           "static const cmeta_type_desc %s__response_type = {\n"
-          "    \"%s_t\", sizeof(%s_t), _Alignof(%s_t),\n"
+          "    \"%s_t\", sizeof(%s_t), CMETA_ALIGNOF(%s_t),\n"
           "    CMETA_T_OBJECT, NULL, NULL, &%s__response_id};\n"
           "static const cmeta_type_desc %s__response_ptr_type = {\n"
-          "    \"%s_t *\", sizeof(%s_t *), _Alignof(%s_t *),\n"
+          "    \"%s_t *\", sizeof(%s_t *), CMETA_ALIGNOF(%s_t *),\n"
           "    CMETA_T_POINTER, &%s__response_type, NULL, NULL};\n"
           "CMETA_FUNCTION_METADATA_AS_ABI_RESULT(\n"
           "    %s, \"%s\", unknown, &cmeta_type_int, "

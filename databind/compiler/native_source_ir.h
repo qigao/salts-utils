@@ -18,7 +18,11 @@ typedef enum databind_native_source_ownership {
   DATABIND_NATIVE_OWNED_RECORD,
   DATABIND_NATIVE_OWNED_SEQUENCE,
   DATABIND_NATIVE_OWNED_MAP,
-  DATABIND_NATIVE_OWNED_SET
+  DATABIND_NATIVE_OWNED_SET,
+  DATABIND_NATIVE_FIXED_BYTES,
+  DATABIND_NATIVE_FIXED_ARRAY,
+  DATABIND_NATIVE_FLAGS,
+  DATABIND_NATIVE_UNION
 } databind_native_source_ownership;
 
 typedef struct databind_native_source_field {
@@ -38,7 +42,35 @@ typedef struct databind_native_source_field {
   const char *value_type;
   const char *key_cmeta_symbol;
   const char *value_cmeta_symbol;
+  /* Positive literal extent for DATABIND_NATIVE_FIXED_BYTES (bytes(N)) and
+   * DATABIND_NATIVE_FIXED_ARRAY (T[N]). Zero for all other kinds. */
+  size_t fixed_length;
 } databind_native_source_field;
+
+typedef struct databind_native_source_flag_item {
+  const char *name;
+  uint64_t bits;
+} databind_native_source_flag_item;
+
+typedef struct databind_native_source_flags {
+  const char *name;
+  size_t item_count;
+  databind_native_source_flag_item *items;
+} databind_native_source_flags;
+
+typedef struct databind_native_source_union_case {
+  const char *name;
+  int64_t tag;
+  const char *c_type;
+  databind_native_source_ownership ownership;
+  const char *cmeta_data_symbol;
+} databind_native_source_union_case;
+
+typedef struct databind_native_source_union {
+  const char *name;
+  size_t case_count;
+  databind_native_source_union_case *cases;
+} databind_native_source_union;
 
 typedef struct databind_native_source_record {
   const char *name;
@@ -53,6 +85,10 @@ typedef struct databind_native_source_ir {
    * for stable cross-translation-unit CMeta type identity. */
   const char *schema_name;
   const char *schema_version; /* Optional Contract version, borrowed. */
+  size_t flags_count;
+  databind_native_source_flags *flags;
+  size_t union_count;
+  databind_native_source_union *unions;
 } databind_native_source_ir;
 
 typedef struct databind_native_source_diagnostic {

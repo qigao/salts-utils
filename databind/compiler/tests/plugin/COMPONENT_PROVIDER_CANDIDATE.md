@@ -2,7 +2,8 @@
 
 This is an explicitly opt-in **test-only** projection from the **existing**
 IdlContract + canonical ServiceNativeIR to a CMeta `FR2` service Interface,
-typed `CMETA_IMPLEMENTS` vtable and `salts_component_provider_binding`.
+typed `CMETA_IMPLEMENTS` vtable and `salts_configurator_provider_binding`
+exported as `salts_service_host_provider`.
 It does not introduce a new IDL grammar, Plugin loader, lifecycle authority,
 FFI thunk, fallback path, or public installed artifact.
 
@@ -22,7 +23,7 @@ original NativeSourceIR `AddRequest_native_cmeta_type` and
 FunctionMeta/FunctionAbi remains authoritative; no new atom/type identity is
 synthesized from Binary-facing naming or display strings. The canonical
 `cmeta_component_desc.stable_id` remains `WasmRuntime.Calculator`.
-Its original `salts.component.provider.v1` binding is leased and exercised
+Its `salts.service_host.provider.v2` binding is leased and exercised
 by the canonical Salts ServiceHost generation/Scope/drain host.
 
 **Bounded first slice:** one selected Service with exactly one non-throwing

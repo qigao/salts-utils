@@ -82,18 +82,21 @@ static void lifecycle_descriptors_setup(void) {
 suite("DataBind typed-error cleanup runtime init failure") {
   it("rolls back the accepted prefix when a valid bytes init callback fails") {
     MultiError_t payload = {0};
+    databind_12_CleanupError_5_Store_4_Read__error error = {0};
     bool detail_zero = false;
     bool bytes_zero = false;
-    DataBindStatus status;
+    cmeta_status status;
 
     lifecycle_descriptors_setup();
-    status = databind_12_CleanupError_5_Store_4_Read__error_1_init(&payload);
+    status = cmeta_data_value_init_zero(
+        &databind_12_CleanupError_5_Store_4_Read__error_1_cmeta_data,
+        &payload);
 
-    check_equal(status, DATA_BIND_ERR_RUNTIME);
+    check_equal(status, CMETA_OUT_OF_MEMORY);
     check_equal(tstr_init_calls, 1u);
     check_equal(bytes_init_calls, 1u);
-    /* The CMeta facade cleans the failed bytes slot; generated init then
-     * rolls back the previously accepted string field. */
+    /* The CMeta facade cleans the failed bytes slot; CMETA_DATA_STRUCT init
+     * then rolls back the previously accepted string field. */
     check_equal(bytes_restore_calls, 1u);
     check_equal(tstr_restore_calls, 1u);
     check_equal(lifecycle_event_count, 4u);
@@ -109,5 +112,16 @@ suite("DataBind typed-error cleanup runtime init failure") {
             &stl_byte_buffer_cmeta_data, &payload.payload, &bytes_zero),
         CMETA_OK);
     check_true(bytes_zero);
+
+    /* Selecting the case through cmeta_variant restores tag back to None on
+     * init failure instead of leaving an active uninitialized tag. */
+    lifecycle_descriptors_setup();
+    check_equal(databind_12_CleanupError_5_Store_4_Read__error_init(&error),
+                CMETA_OK);
+    status = databind_12_CleanupError_5_Store_4_Read__error_select(
+        &error, databind_12_CleanupError_5_Store_4_Read__error_error_1);
+    check_equal(status, CMETA_OUT_OF_MEMORY);
+    check_equal(error.tag,
+                databind_12_CleanupError_5_Store_4_Read__error_None);
   }
 }
