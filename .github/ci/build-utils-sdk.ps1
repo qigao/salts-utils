@@ -39,6 +39,7 @@ if ($package.version -cne $version) { throw 'Slate SDK version differs from vcpk
 @{
   schema = 1
   source = $env:GITHUB_SHA
+  cache_source = $env:VCPKG_CACHE_SOURCE
   profile = $env:SDK_PROFILE
   preset = $env:CI_PRESET
   base_version = $env:SALTS_BASE_VERSION

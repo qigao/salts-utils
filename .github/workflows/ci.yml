@@ -1,14 +1,14 @@
 name: SaltsUtils split SDK CI
 permissions:
   contents: read
+  packages: read
 concurrency:
   group: salts-utils-sdk-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 env:
-  VCPKG_CACHE_VERSION: ${{ inputs.vcpkg_cache_version || '0.1.9' }}
   SALTS_BASE_VERSION: ${{ inputs.salts_base_version || '0.1.17' }}
-  CMETA_REF: ${{ inputs.cmeta_ref || '0e28577d353b7172d1e39f47f863ab6f877d7bf5' }}
-  CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.18' }}
+  CMETA_REF: ${{ inputs.cmeta_ref || '38d7869236acee5ef6fe1f2aabc5224492034f70' }}
+  CMETA_VERSION: ${{ inputs.cmeta_version || '0.1.19' }}
   SLATE_VERSION: '0.1.26'
 jobs:
   prepare:
@@ -28,7 +28,7 @@ jobs:
     - uses: actions/checkout@v4
       with:
         repository: qigao/vcpkg-cache
-        ref: v${{ env.VCPKG_CACHE_VERSION }}
+        ref: master
         path: build/ci-infrastructure/vcpkg-cache
         persist-credentials: false
     - uses: actions/checkout@v4
@@ -46,6 +46,10 @@ jobs:
       run: |
         python build/upstream/cmeta/.github/ci/sdk-inputs.py prepare --consumer .
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        foreach ($name in 're2c', 'lemon') {
+          python build/ci-infrastructure/vcpkg-cache/scripts/restore-native-dependency.py download "slates/dependencies/$name.lock.json" --destination build/ci-inputs/blobs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        }
         python .github/ci/cmeta-release.py prepare build/upstream/cmeta/.github/ci/sdk-matrix.json
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $archive = [IO.Path]::GetFullPath('build/ci-inputs/infrastructure.tar')
@@ -180,6 +184,27 @@ jobs:
         "ANDROID_NDK_TOOLCHAIN_DIR=$env:ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64" >> $env:GITHUB_ENV
     - name: Restore the verified target CMeta SDK
       run: python .github/ci/cmeta-release.py restore '${{ matrix.sdk }}'
+    - uses: ./build/ci-infrastructure/vcpkg-cache/.github/actions/setup-vcpkg-curl-cache
+      id: ports
+      env:
+        QIGAO_PREPARED_INPUTS: ''
+      with:
+        triplet: ${{ matrix.triplet }}
+        host-triplet: ${{ startsWith(matrix.platform, 'android-') && 'x64-linux' || matrix.triplet }}
+    - uses: actions/cache@v4
+      with:
+        path: ${{ env.VCPKG_BINARY_CACHE }}
+        key: ports-${{ matrix.sdk }}-${{ steps.ports.outputs.cache_revision }}-${{ hashFiles('vcpkg*.json') }}
+        restore-keys: ports-${{ matrix.sdk }}-
+    - name: Install the product manifest with the shared toolchain
+      env:
+        VCPKG_TARGET_TRIPLET: ${{ matrix.triplet }}
+        HOST_TRIPLET: ${{ startsWith(matrix.platform, 'android-') && 'x64-linux' || matrix.triplet }}
+      run: |
+        $env:VCPKG_INSTALLED_DIR = [IO.Path]::GetFullPath('build/vcpkg-installed')
+        slate exec vcpkg-sync -- "--host-triplet=$env:HOST_TRIPLET"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        "VCPKG_INSTALLED_DIR=$($env:VCPKG_INSTALLED_DIR.Replace('\', '/'))" >> $env:GITHUB_ENV
     - name: Build, test and archive SaltsUtils with Slate
       run: .github/ci/build-utils-sdk.ps1
     - uses: actions/upload-artifact@v4
@@ -216,10 +241,6 @@ jobs:
     - master
   workflow_dispatch:
     inputs:
-      vcpkg_cache_version:
-        description: Exact published vcpkg-cache version
-        required: false
-        type: string
       salts_base_version:
         description: Exact published SaltsBase SDK version
         required: false

@@ -1,5 +1,5 @@
 {
-  "version": "0.1.19",
+  "version": "0.1.20",
   "include": [
     "slates/Platforms.json",
     "slates/Tools.json"
@@ -8,6 +8,8 @@
     "LLVM_MINGW_ROOT",
     "VSDEVCMD_BAT",
     "ANDROID_NDK_TOOLCHAIN_DIR",
+    "VCPKG_ROOT",
+    "VCPKG_TARGET_TRIPLET",
     "VCPKG_INSTALLED_DIR",
     "VCPKG_INSTALLED_DIR_MSVC",
     "SALTS_BASE_ROOT",

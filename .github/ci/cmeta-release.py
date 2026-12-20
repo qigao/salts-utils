@@ -38,7 +38,8 @@ def check_selection(manifest):
             or manifest['version'] != version or manifest['tag'] != tag or manifest['commit'] != commit
             or 'cmeta_cmeta' not in manifest['slatePackages']
             or manifest['dependencies']['SaltsBase'] != os.environ['SALTS_BASE_VERSION']
-            or manifest['dependencies']['vcpkg-cache'] != os.environ['VCPKG_CACHE_VERSION']):
+            or manifest['dependencies']['vcpkg-cache'] != 'master'
+            or not re.fullmatch(r'[0-9a-f]{40}', manifest['cache_source'])):
         raise ValueError('CMeta release does not match the selected SDK inputs')
 
 

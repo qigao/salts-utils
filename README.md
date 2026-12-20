@@ -72,37 +72,16 @@ suites. Module manifests register all fixtures and tests.
 
 ## Upstream dependency versions
 
-Select the upstream SDK release through `VCPKG_CACHE_VERSION` in the parent
-environment (for example, by loading the local `.env`). Use the same version
-for the `VCPKG_CACHE_REPOSITORY_ROOT` checkout. Values contain the version
-without the `v` prefix; missing variables fail rather than choosing `latest`.
-The shared `resolve-release` entry point is required (not present in v0.1.2).
+Set `VCPKG_CACHE_REPOSITORY_ROOT` to a clean
+[vcpkg-cache master](https://github.com/qigao/vcpkg-cache/tree/master) checkout
+and `VCPKG_ROOT` to its matching Microsoft vcpkg tool directory. Set
+`VCPKG_INSTALLED_DIR` to an isolated installation and `VCPKG_TARGET_TRIPLET`
+to the target triplet. Use `slate exec vcpkg-sync -- --host-triplet=<host>`
+to install Lua and QuickJS from the project manifest. vcpkg reuses matching
+ABI packages and builds missing ports from source.
 
-The per-triplet files in `slates/dependencies/` are release descriptors. Their
-historical `.lock.json` suffix is retained; `source.kind=github-release`
-distinguishes them from generated literal URL/hash locks. Resolve the selected
-release into the build directory before restoring it:
-
-```sh
-python "$VCPKG_CACHE_REPOSITORY_ROOT/scripts/restore-native-dependency.py" resolve-release \
-  "slates/dependencies/$VCPKG_TARGET_TRIPLET.lock.json" \
-  --output-lock "build/dependencies/$VCPKG_TARGET_TRIPLET.lock.json"
-python "$VCPKG_CACHE_REPOSITORY_ROOT/scripts/restore-native-dependency.py" locked \
-  "build/dependencies/$VCPKG_TARGET_TRIPLET.lock.json" \
-  --destination "build/dependencies/$VCPKG_TARGET_TRIPLET-$VCPKG_CACHE_VERSION" \
-  --payload vcpkg_installed
-```
-
-Set `VCPKG_INSTALLED_DIR` to the reported root for the selected preset. The
-resolver requires the published asset's SHA-256 digest; the existing restore
-checks downloaded bytes and preserves immutable installations. Changing a
-version never overwrites an old SDK. The build consumes the selected SDKs
-and the exact host-tool package locks.
-
-CI selects local shared actions from the chosen infrastructure checkout.
-PR and master defaults pin the vcpkg-cache 0.1.9, SaltsBase 0.1.17 and CMeta
-0.1.18 releases. `CMETA_REF` pins the CMeta release commit
-`0e28577d353b7172d1e39f47f863ab6f877d7bf5`.
+CI uses SaltsBase 0.1.17 and CMeta 0.1.19. `CMETA_REF` selects the CMeta
+release commit `38d7869236acee5ef6fe1f2aabc5224492034f70`.
 The existing prepare job distributes verified inputs to the full graph.
 Manual dispatch can explicitly select another matched input set.
 
@@ -156,8 +135,7 @@ with the matching compiler and rebuild consumers after switching SDK headers.
 Restore re2c and Lemon from the lock files in `slates/dependencies`.
 `slate exec restore-build-tools` uses the shared
 helper from `VCPKG_CACHE_REPOSITORY_ROOT` to verify the package identities,
-hashes and host files. To use the original archives from the selected
-vcpkg-cache release, pass `--re2c-archive` and `--lemon-archive` after `--`,
+hashes and host files. To use the verified package archives from GitHub Packages, pass `--re2c-archive` and `--lemon-archive` after `--`,
 or export `RE2C_ARCHIVE_FILE` and `LEMON_ARCHIVE_FILE` in the parent shell.
 Set `SLATE_RE2C_ROOT` and `SLATE_LEMON_ROOT` to the respective receipt roots.
 Each root contains `tools/<host-rid>/bin` and `tools/<host-rid>/share`.
